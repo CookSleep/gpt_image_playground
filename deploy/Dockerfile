@@ -20,10 +20,13 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
-RUN npm run build
+RUN npm run build && ./node_modules/.bin/esbuild scripts/embedDefaultConfig.ts --bundle --platform=node --format=esm --outfile=/app/embedDefaultConfig.mjs
 
 # ---- Production stage ----
 FROM nginx:alpine
+
+RUN apk add --no-cache nodejs
+COPY --from=build /app/embedDefaultConfig.mjs /opt/embedDefaultConfig.mjs
 
 ENV HOST=0.0.0.0
 ENV PORT=80

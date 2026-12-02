@@ -47,43 +47,8 @@ escape_js_string() {
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
-DEFAULT_API_URL_TRIMMED=$(printf '%s' "$DEFAULT_API_URL" | sed 's/^[[:space:]]*//')
-case "$DEFAULT_API_URL_TRIMMED" in
-    http://*|https://*)
-        DEFAULT_CONFIG_URL_PATH=${DEFAULT_API_URL_TRIMMED%%\?*}
-        DEFAULT_CONFIG_URL_PATH=${DEFAULT_CONFIG_URL_PATH%%\#*}
-        DEFAULT_CONFIG_URL_PATH_LOWER=$(printf '%s' "$DEFAULT_CONFIG_URL_PATH" | tr '[:upper:]' '[:lower:]')
-        case "$DEFAULT_CONFIG_URL_PATH_LOWER" in
-            *.json)
-                if ! DEFAULT_CONFIG_JSON=$(wget -qO- "$DEFAULT_API_URL_TRIMMED"); then
-                    echo "预置配置请求失败：$DEFAULT_API_URL_TRIMMED" >&2
-                    exit 1
-                fi
-                DEFAULT_API_URL="embedded-config:$(printf '%s' "$DEFAULT_CONFIG_JSON" | base64 | tr -d '\n')"
-                ;;
-        esac
-        ;;
-    file://*)
-        DEFAULT_CONFIG_PATH=${DEFAULT_API_URL_TRIMMED#file://}
-        if [ ! -f "$DEFAULT_CONFIG_PATH" ]; then
-            echo "预置配置文件不存在：$DEFAULT_CONFIG_PATH" >&2
-            exit 1
-        fi
-        DEFAULT_API_URL="embedded-config:$(base64 < "$DEFAULT_CONFIG_PATH" | tr -d '\n')"
-        ;;
-    *)
-        if [ -f "$DEFAULT_API_URL_TRIMMED" ]; then
-            DEFAULT_API_URL="embedded-config:$(base64 < "$DEFAULT_API_URL_TRIMMED" | tr -d '\n')"
-        else
-            case "$DEFAULT_API_URL_TRIMMED" in
-                *.json)
-                    echo "预置配置文件不存在：$DEFAULT_API_URL_TRIMMED" >&2
-                    exit 1
-                    ;;
-            esac
-        fi
-        ;;
-esac
+export DEFAULT_API_URL
+DEFAULT_API_URL=$(node /opt/embedDefaultConfig.mjs) || exit 1
 DEFAULT_API_URL_ESCAPED=$(escape_sed_replacement "$(escape_js_string "$DEFAULT_API_URL")")
 # 默认字体：builtin / system，其他值视为字体名称；留空时前端按 builtin 处理
 DEFAULT_UI_FONT_ESCAPED=$(escape_sed_replacement "$(escape_js_string "$DEFAULT_UI_FONT")")
