@@ -1,7 +1,6 @@
 import type { AgentRound, ResponsesOutputItem, TaskRecord } from '../types'
 import { collectWebSearchCalls, getAgentRoundOutputItems, getWebSearchStatusForCalls, type AgentWebSearchStatus } from './agentWebSearch'
-
-const AGENT_STOPPED_MESSAGE = '已停止生成。'
+import { AGENT_STOPPED_MESSAGE } from './taskState'
 
 export type AgentAssistantBlock =
   | { type: 'web-search'; status: AgentWebSearchStatus; key: string }

@@ -241,7 +241,8 @@ describe('data operation locking', () => {
     expect(hasInterruptibleOperations([task({ status: 'running' })], [], null)).toBe(true)
     expect(hasInterruptibleOperations([task({ status: 'running', apiProvider: 'fal', falRequestId: 'req', falEndpoint: 'fal-ai/x' })], [], null)).toBe(false)
     expect(hasInterruptibleOperations([task({ status: 'running', apiProvider: 'fal', falRequestId: 'req' })], [], null)).toBe(true)
-    expect(hasInterruptibleOperations([task({ status: 'running', customTaskId: 'job' })], [], null)).toBe(false)
+    expect(hasInterruptibleOperations([task({ status: 'running', customTaskId: 'job' })], [], null)).toBe(true)
+    expect(hasInterruptibleOperations([task({ status: 'running', apiProvider: 'custom-example', customTaskId: 'job' })], [], null)).toBe(false)
     expect(hasInterruptibleOperations([task({ falRecoverable: true, apiProvider: 'fal', falRequestId: 'req', falEndpoint: 'fal-ai/x' })], [], null)).toBe(false)
     expect(hasInterruptibleOperations([task()], [agentConversation({
       rounds: [{
@@ -266,7 +267,7 @@ describe('data operation locking', () => {
     expect(hasInterruptibleOperations([], [], null)).toBe(false)
 
     // 批量中尚未开始的提示词只在内存中，即使已开始的任务都可恢复也要提示
-    const recoverable = [task({ status: 'running', customTaskId: 'job' })]
+    const recoverable = [task({ status: 'running', apiProvider: 'custom-example', customTaskId: 'job' })]
     expect(hasInterruptibleOperations(recoverable, [], { total: 3, started: 1, finished: 0 })).toBe(true)
     expect(hasInterruptibleOperations(recoverable, [], { total: 3, started: 3, finished: 2 })).toBe(false)
     expect(hasInterruptibleOperations(recoverable, [], null)).toBe(false)
@@ -493,6 +494,7 @@ describe('task retry', () => {
       error: '上次失败',
       outputErrors: [{ requestIndex: 0, error: '上次失败' }],
       rawResponsePayload: '旧响应',
+      asyncJob: { kind: 'custom', jobId: '旧任务', recoverable: false },
       falRequestId: '旧请求',
       falEndpoint: '旧 endpoint',
       favoriteCollectionIds: ['collection-1'],
@@ -509,6 +511,7 @@ describe('task retry', () => {
     expect(useStore.getState().tasks[0]).toMatchObject({ id: failed.id, status: 'running', error: null, createdAt: failed.createdAt, favoriteCollectionIds: ['collection-1'], isFavorite: true })
     expect(useStore.getState().tasks[0].startedAt).toBeGreaterThan(failed.createdAt)
     expect(useStore.getState().tasks[0].rawResponsePayload).toBeUndefined()
+    expect(useStore.getState().tasks[0].asyncJob).toBeUndefined()
     expect(useStore.getState().tasks[0].falRequestId).toBeUndefined()
     await retryTask(failed)
     expect(callImageApi).toHaveBeenCalledOnce()
@@ -1755,8 +1758,7 @@ describe('Seedream concurrent tasks', () => {
       expect(fetchMock).toHaveBeenCalledOnce()
       const recovered = (await getAllTasks())[0]
       expect(recovered.outputImages).toHaveLength(3)
-      expect(recovered.customTaskId).toBe('job-1')
-      expect(recovered.customRecoverable).toBe(false)
+      expect(recovered.asyncJob).toEqual({ kind: 'custom', jobId: 'job-1', recoverable: false })
     } finally {
       fetchMock.mockRestore()
     }
@@ -1949,14 +1951,14 @@ describe('fal task recovery', () => {
 
     await initStore()
     await vi.waitFor(() => {
-      expect(useStore.getState().tasks.find((item) => item.id === falTask.id)).toMatchObject({ status: 'done', falRecoverable: false })
+      expect(useStore.getState().tasks.find((item) => item.id === falTask.id)).toMatchObject({ status: 'done', asyncJob: { kind: 'fal', recoverable: false } })
     })
 
     expect(removeKeyedBackgroundFromDataUrl).toHaveBeenCalledWith('data:image/png;base64,fal-recovered')
     const recovered = useStore.getState().tasks.find((item) => item.id === falTask.id)
     expect(recovered).toMatchObject({
       status: 'done',
-      falRecoverable: false,
+      asyncJob: { kind: 'fal', recoverable: false },
       transparentOutput: true,
     })
     expect(recovered?.transparentOriginalImages).toHaveLength(1)
@@ -2132,7 +2134,7 @@ describe('fal task recovery', () => {
     await vi.waitFor(() => expect(useStore.getState().agentConversations[0]?.rounds[0]?.status).toBe('done'))
 
     const recoveredTask = useStore.getState().tasks.find((item) => item.id === agentTask.id)
-    expect(recoveredTask).toMatchObject({ status: 'done', falRecoverable: false, actualParams: { n: 1, quality: 'high' } })
+    expect(recoveredTask).toMatchObject({ status: 'done', asyncJob: { kind: 'fal', recoverable: false }, actualParams: { n: 1, quality: 'high' } })
     expect(recoveredTask?.outputImages).toHaveLength(1)
     expect(recoveredTask?.remoteOutputs).toBeUndefined()
     expect(callAgentResponsesApi).toHaveBeenCalledTimes(1)
@@ -2252,7 +2254,7 @@ describe('fal task recovery', () => {
 
     expect(callAgentResponsesApi).not.toHaveBeenCalled()
     const failedTask = useStore.getState().tasks.find((item) => item.id === agentTask.id)
-    expect(failedTask).toMatchObject({ status: 'error', error: 'quota exceeded', falRecoverable: false })
+    expect(failedTask).toMatchObject({ status: 'error', error: 'quota exceeded', asyncJob: { kind: 'fal', recoverable: false } })
     const round = useStore.getState().agentConversations[0].rounds[0]
     expect(round).toMatchObject({ status: 'error', error: 'quota exceeded' })
     const toolOutput = round.responseOutput?.find((item) => item.type === 'function_call_output')
@@ -2411,11 +2413,11 @@ describe('fal task recovery', () => {
 
     await initStore()
     await vi.waitFor(() => {
-      expect(useStore.getState().tasks.find((item) => item.id === agentTask.id)).toMatchObject({ status: 'done', falRecoverable: false })
+      expect(useStore.getState().tasks.find((item) => item.id === agentTask.id)).toMatchObject({ status: 'done', asyncJob: { kind: 'fal', recoverable: false } })
     })
 
     expect(callAgentResponsesApi).not.toHaveBeenCalled()
-    expect(useStore.getState().tasks.find((item) => item.id === agentTask.id)).toMatchObject({ status: 'done', falRecoverable: false })
+    expect(useStore.getState().tasks.find((item) => item.id === agentTask.id)).toMatchObject({ status: 'done', asyncJob: { kind: 'fal', recoverable: false } })
     expect(useStore.getState().agentConversations[0].rounds[0]).toMatchObject({ status: 'error', error: '已停止生成。' })
   })
 
@@ -2488,13 +2490,13 @@ describe('fal task recovery', () => {
     })
     await recovery.promise.catch(() => {})
     await vi.waitFor(() => {
-      expect(useStore.getState().tasks[0]).toMatchObject({ status: 'error', error: '已停止生成。', falRecoverable: false })
+      expect(useStore.getState().tasks[0]).toMatchObject({ status: 'error', error: '已停止生成。', asyncJob: { kind: 'fal', recoverable: false } })
     })
 
     expect(useStore.getState().tasks[0]).toMatchObject({
       status: 'error',
       error: '已停止生成。',
-      falRecoverable: false,
+      asyncJob: { kind: 'fal', recoverable: false },
       outputImages: [],
     })
   })
@@ -2547,7 +2549,7 @@ describe('fal task recovery', () => {
     expect(useStore.getState().tasks[0]).toMatchObject({
       status: 'error',
       error: '已停止生成。',
-      falRecoverable: false,
+      asyncJob: { kind: 'fal', recoverable: false },
     })
     expect(useStore.getState().agentConversations[0].rounds[0]).toMatchObject({
       status: 'error',
@@ -3428,6 +3430,25 @@ describe('data import', () => {
     const stored = await getAllTasks()
     expect(stored.find((item) => item.id === valid.id)?.startedAt).toBe(5)
     expect(stored.find((item) => item.id === invalid.id)?.startedAt).toBeUndefined()
+  })
+
+  it('导入旧版 ZIP 时迁移 fal 和自定义异步回执', async () => {
+    const records = [
+      task({ id: 'fal', apiProvider: 'fal', falRequestId: 'first', falEndpoint: 'example/queue', falRecoverable: true }),
+      task({ id: 'custom', apiProvider: 'custom-example', customTaskId: 'second', customRecoverable: true }),
+    ]
+    expect(await importData(importFile({
+      version: 3, exportedAt: new Date(0).toISOString(), tasks: records, imageFiles: {},
+    }), { importConfig: false, importTasks: true })).toBe(true)
+    const saved = await getAllTasks()
+    for (const tasks of [saved, useStore.getState().tasks]) {
+      const fal = tasks.find((item) => item.id === 'fal')!
+      const custom = tasks.find((item) => item.id === 'custom')!
+      expect(fal.asyncJob).toEqual({ kind: 'fal', jobId: 'first', endpoint: 'example/queue', recoverable: false })
+      expect(custom.asyncJob).toEqual({ kind: 'custom', jobId: 'second', recoverable: false })
+      expect(fal).not.toHaveProperty('falRequestId')
+      expect(custom).not.toHaveProperty('customTaskId')
+    }
   })
 
   it('导入旧备份时清理尺寸类响应字段并持久化，保留请求参数', async () => {
@@ -5590,7 +5611,7 @@ describe('agent built-in image tool failure', () => {
     vi.useFakeTimers()
     try {
       await submitAgentMessage()
-      await vi.waitFor(() => expect(useStore.getState().tasks[0]?.customRecoverable).toBe(true))
+      await vi.waitFor(() => expect(useStore.getState().tasks[0]?.asyncJob).toEqual({ kind: 'custom', jobId: 'example-job', recoverable: true }))
       expect(useStore.getState().tasks[0].params.quality).toBe('low')
       useStore.getState().setParams({ quality: 'medium' })
       const before = useStore.getState().settings
@@ -6363,13 +6384,13 @@ describe('agent built-in image tool failure', () => {
       const state = useStore.getState()
       const recoveryTask = state.tasks.find((item) => item.agentToolCallId === 'recovery-call')
       const responseOutput = JSON.stringify(state.agentConversations[0].rounds[0]?.responseOutput)
-      expect(recoveryTask?.falRecoverable).toBe(true)
+      expect(recoveryTask?.asyncJob?.recoverable).toBe(true)
       expect(responseOutput).not.toContain('ig-deleted-recovery')
     })
 
     const state = useStore.getState()
     const recoveryTask = state.tasks.find((item) => item.agentToolCallId === 'recovery-call')
-    expect(recoveryTask).toMatchObject({ status: 'error', falRecoverable: true })
+    expect(recoveryTask).toMatchObject({ status: 'error', asyncJob: { kind: 'fal', recoverable: true } })
     expect(callAgentResponsesApi).toHaveBeenCalledTimes(1)
     expect(state.agentConversations[0].rounds[0].status).toBe('running')
     expect(JSON.stringify(state.agentConversations[0].rounds[0].responseOutput)).not.toContain('ig-deleted-recovery')
@@ -7339,7 +7360,7 @@ describe('task failure notification', () => {
     await submitTask()
     expect(useStore.getState().batchProgress).toBeNull()
     expect(showBrowserNotification).toHaveBeenCalledWith('批量提交结束', { body: '批量提交结束：成功 1 条，待恢复 1 条。', tag: 'task-completion' })
-    const pending = useStore.getState().tasks.find((t) => t.falRecoverable)!
+    const pending = useStore.getState().tasks.find((t) => t.asyncJob?.recoverable)!
     expect(pending).toMatchObject({ finishedAt: null, elapsed: null })
     expect(taskMatchesFilterStatus(pending, 'running')).toBe(true)
     expect(taskMatchesFilterStatus(pending, 'error')).toBe(false)
@@ -7384,7 +7405,7 @@ describe('task failure notification', () => {
     vi.mocked(getFalQueuedImageResult).mockRejectedValueOnce(new Error('quota exceeded'))
 
     await initStore()
-    await vi.waitFor(() => expect(useStore.getState().tasks[0]).toMatchObject({ status: 'error', error: 'quota exceeded', falRecoverable: false }))
+    await vi.waitFor(() => expect(useStore.getState().tasks[0]).toMatchObject({ status: 'error', error: 'quota exceeded', asyncJob: { kind: 'fal', recoverable: false } }))
 
     expect(showBrowserNotification).toHaveBeenCalledOnce()
     expect(showBrowserNotification).toHaveBeenCalledWith('图像生成失败', { body: '请回到应用查看详情。', tag: 'task-failure' })
@@ -7539,7 +7560,7 @@ describe('client connection errors', () => {
     await submitTask()
     await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('error'))
 
-    expect(useStore.getState().tasks[0]).toMatchObject({ falRecoverable: true, error: '与 fal.ai 的连接已断开，之后会继续查询任务结果。' })
+    expect(useStore.getState().tasks[0]).toMatchObject({ asyncJob: { kind: 'fal', recoverable: true }, error: '与 fal.ai 的连接已断开，之后会继续查询任务结果。' })
     await removeTask(useStore.getState().tasks[0])
   })
 

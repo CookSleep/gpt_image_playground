@@ -351,6 +351,13 @@ export interface RemoteImageOutput {
   revisedPrompt?: string
 }
 
+export interface TaskAsyncJob {
+  kind: 'fal' | 'custom'
+  jobId: string
+  endpoint?: string
+  recoverable: boolean
+}
+
 export interface TaskRecord {
   searchGrounding?: ImageSearchGrounding[]
   /** 请求中附加的图像生成和搜索提示词 */
@@ -372,7 +379,8 @@ export interface TaskRecord {
   apiMode?: ApiMode
   /** 生成时使用的模型 ID */
   apiModel?: string
-  /** fal.ai 队列请求 ID，用于连接断开后的结果恢复 */
+  asyncJob?: TaskAsyncJob
+  /** 旧版 fal.ai 队列请求 ID */
   falRequestId?: string
   /** fal.ai 队列 endpoint，用于连接断开后的状态和结果查询 */
   falEndpoint?: string

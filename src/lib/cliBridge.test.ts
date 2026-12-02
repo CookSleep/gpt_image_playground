@@ -854,7 +854,7 @@ describe('CLI 任务结果', () => {
   })
 
   it('历史区分待恢复任务和最终失败', async () => {
-    const pending = { ...state.tasks[0], status: 'error' as const, outputImages: [], outputErrors: undefined, customTaskId: 'example-id', customRecoverable: true }
+    const pending = { ...state.tasks[0], status: 'error' as const, outputImages: [], outputErrors: undefined, apiProvider: 'custom-example', customTaskId: 'example-id', customRecoverable: true }
     state.tasks = [pending, { ...pending, id: 'example-failed', customRecoverable: false }]
     const reply = await send('list_history', {})
     expect(reply.result.data.tasks.map((t: { status: string }) => t.status)).toEqual(['recovering', 'error'])

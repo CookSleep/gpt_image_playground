@@ -202,16 +202,16 @@ else params = baseParams
 ## 架构约束
 
 - **依赖协议**：只引入 MIT、Apache 2.0、BSD、ISC、Zlib、公有领域等宽松协议的依赖，**不引入 GPL / AGPL / LGPL**。新增依赖前先确认协议；第三方许可清单 `src/assets/third-party-notices.txt` 是提交进仓库的生成文件，在 **「设置 → 关于 → 第三方许可」** 中显示（Web 版与客户端相同），Rust 或前端依赖变化后运行 `npm run notices` 重新生成并一起提交；Rust 依赖中出现新的宽松协议时先确认，再加入 `src-tauri/about.toml` 的 `accepted`；npm 包中没有许可文件时生成会失败，需从上游仓库对应版本取许可原文放进 `third-party-licenses/npm/`。Tauri 等带进来的 MPL-2.0 间接依赖（未修改）可以接受，许可清单中注明其源码位置。
-- 新增纯函数或工具逻辑时，放 `src/lib/` 而非 `src/store.ts`。store 文件已过大，应只包含 state 定义和 action 入口。
+- 新增纯函数优先放在 `src/lib/`，任务执行和恢复逻辑放在 `src/runtime/`。
 - 避免在多处重复定义相同工具函数（如 `blobToDataUrl`），优先复用 `src/lib/` 中已有导出。
 - 新增较大功能时，优先拆成独立模块（lib 函数 + hook + 组件），而非全部塞进现有大文件。
 - 组件超过 800 行时，考虑按逻辑边界拆成子组件或自定义 hook。
 
 ## 注意事项
 
-- `src/store.ts` 是核心状态文件（5000+ 行），修改时注意：
+- `src/store/index.ts` 是状态和运行时的公共入口。修改 `src/store/` 时注意：
   - 持久化逻辑和数据迁移（`persist` middleware + IndexedDB）。
-  - 模块顶部的 `normalize*` 函数用于从 IndexedDB/localStorage 恢复时清洗旧格式数据，修改需保持向后兼容。
+  - 从 IndexedDB 或 localStorage 恢复数据时，保留任务和会话的旧格式迁移。
   - 新增 state 字段时，考虑是否需要持久化以及升级路径。
 - `src/providers/profileConfig.ts` 包含多供应商配置，修改时注意向后兼容。
 - `src/lib/db.ts` 是 IndexedDB 封装层，修改 schema 时需升级 `DB_VERSION` 并处理 `onupgradeneeded`。

@@ -419,6 +419,7 @@ describe('Agent response recovery derivation', () => {
       agentRoundId: 'round-a',
       agentToolCallId: 'pending-call',
       status: 'error',
+      apiProvider: 'custom-example',
       customTaskId: 'example-id',
       outputImages: [],
       finishedAt: null,

@@ -10,6 +10,9 @@ import {
   deriveAgentImageActualParams,
   deriveGalleryActualParams,
   firstActualParams,
+  getRecoverableTaskJob,
+  getTaskAsyncJob,
+  getTaskRecoveryKind,
   getTaskLifecycle,
   mapActualParamsByImage,
   mapRevisedPromptsByImage,
@@ -49,8 +52,6 @@ describe('task lifecycle patches', () => {
     const source = task({ createdAt: 1_000 })
 
     expect(createTaskDonePatch(source, 4_000)).toEqual({
-      falRecoverable: false,
-      customRecoverable: false,
       status: 'done',
       error: null,
       finishedAt: 4_000,
@@ -111,6 +112,56 @@ describe('task lifecycle patches', () => {
     expect(normalizeTaskImageMetadata(unknown)).toMatchObject({ status: 'done', remoteOutputs: [{ url, downloadError: unknown.error }] })
     const noLinks = { ...unknown, rawImageUrls: [] }
     expect(normalizeTaskImageMetadata(noLinks)).toBe(noLinks)
+  })
+
+  it.each(['fal', 'custom'] as const)('迁移旧 %s 回执，统一回执优先且重复清洗保留引用', (kind) => {
+    const fal = kind === 'fal'
+    const legacy = task({
+      status: 'error', apiProvider: fal ? 'fal' : 'custom-example',
+      ...(fal ? { falRequestId: 'old', falEndpoint: 'example/queue', falRecoverable: true }
+        : { customTaskId: 'old', customRecoverable: true }),
+    })
+    const job = { kind, jobId: 'old', ...(fal ? { endpoint: 'example/queue' } : {}), recoverable: true }
+    expect(getTaskAsyncJob(legacy)).toEqual(job)
+    const migrated = normalizeTaskImageMetadata(legacy)
+    expect(migrated.asyncJob).toEqual(job)
+    for (const key of ['falRequestId', 'falEndpoint', 'falRecoverable', 'customTaskId', 'customRecoverable']) {
+      expect(migrated).not.toHaveProperty(key)
+    }
+    expect(getTaskRecoveryKind(migrated)).toBe(kind)
+    expect(normalizeTaskImageMetadata(migrated)).toBe(migrated)
+    const current = { ...job, jobId: 'new', recoverable: false }
+    const mixed = { ...legacy, asyncJob: current }
+    expect(normalizeTaskImageMetadata(mixed).asyncJob).toEqual(current)
+    expect(getTaskRecoveryKind(mixed)).toBeNull()
+    for (const patch of [createTaskDonePatch(legacy, 10), createTaskErrorPatch(legacy, '失败', 10)]) {
+      const terminal = { ...legacy, ...patch }
+      expect(terminal.asyncJob).toEqual({ ...job, recoverable: false })
+      expect(terminal[fal ? 'falRecoverable' : 'customRecoverable']).toBe(false)
+      expect(getTaskRecoveryKind(terminal)).toBeNull()
+    }
+  })
+
+  it('缺少 fal 端点或回执与服务商不匹配时中断任务', () => {
+    const running = task({ status: 'running', apiProvider: 'fal', falRequestId: 'old', falEndpoint: 'old' })
+    const partial = { ...running, asyncJob: { kind: 'fal' as const, jobId: 'new', recoverable: true } }
+    const mismatch = { ...running, asyncJob: { kind: 'custom' as const, jobId: 'new', recoverable: true } }
+    const result = markInterruptedRunningTasks([partial, mismatch], 10)
+    expect(result.interruptedTasks).toHaveLength(2)
+    expect(result.tasks[0].asyncJob?.recoverable).toBe(false)
+    expect(result.tasks.map(normalizeTaskImageMetadata).map(getTaskRecoveryKind)).toEqual([null, null])
+  })
+
+  it.each<Partial<TaskRecord>>([
+    { asyncJob: { kind: 'fal', jobId: 'job', endpoint: 'example/queue', recoverable: true } },
+    { asyncJob: { kind: 'custom', jobId: 'job', recoverable: true } },
+    { falRequestId: 'job', falEndpoint: 'example/queue', falRecoverable: true },
+    { customTaskId: 'job', customRecoverable: true },
+  ])('缺少服务商时不恢复持久化任务 %o', (receipt) => {
+    const running = task({ ...receipt, status: 'running' })
+    expect(getRecoverableTaskJob(running)).toBeNull()
+    expect(markInterruptedRunningTasks([running], 10).tasks[0]).toMatchObject({ status: 'error', error: '请求中断' })
+    expect(getTaskLifecycle({ ...running, status: 'error' })).toBe('error')
   })
 
   it('only treats a disconnected error with matching recovery data as pending', () => {

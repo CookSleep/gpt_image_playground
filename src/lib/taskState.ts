@@ -1,4 +1,4 @@
-import type { ApiProfile, ApiProvider, TaskParams, TaskRecord } from '../types'
+import type { ApiProfile, ApiProvider, TaskAsyncJob, TaskParams, TaskRecord } from '../types'
 import { usesCompatibleImageTaskProtocol } from '../providers/customProviderSchema'
 import type { CallApiResult } from '../providers/imagePipeline'
 import { stripInjectedCodexCliSizePrompt } from './size'
@@ -31,7 +31,6 @@ export function createRunningTask(profile: ApiProfile, prepared: ReturnType<type
   }
 }
 
-type TaskLifecyclePatch = Pick<TaskRecord, 'status' | 'error' | 'finishedAt' | 'elapsed'>
 type ActualParams = Partial<TaskParams>
 
 export function getGeneratedImageCount(task: Pick<TaskRecord, 'outputImages' | 'remoteOutputs'>) {
@@ -55,36 +54,68 @@ export function getTaskOutputSlots(task: TaskRecord) {
   }).filter((slot) => slot.imageId || slot.error || slot.remoteOutput)
 }
 
-export function createTaskDonePatch(task: Pick<TaskRecord, 'createdAt' | 'startedAt'>, now: number): TaskLifecyclePatch & Pick<TaskRecord, 'falRecoverable' | 'customRecoverable'> {
+export const AGENT_STOPPED_MESSAGE = '已停止生成。'
+
+export function getTaskAsyncJob(task: TaskRecord): TaskAsyncJob | null {
+  if (typeof task.apiProvider !== 'string' || !task.apiProvider.trim()) return null
+  const fal = task.apiProvider === 'fal'
+  const job = task.asyncJob ?? (fal
+    ? { kind: 'fal', jobId: task.falRequestId, endpoint: task.falEndpoint, recoverable: task.falRecoverable }
+    : { kind: 'custom', jobId: task.customTaskId, recoverable: task.customRecoverable })
+  if ((job.kind !== 'fal' && job.kind !== 'custom') || fal !== (job.kind === 'fal')) return null
+  if (typeof job.jobId !== 'string' || !job.jobId.trim()) return null
+  const endpoint = typeof job.endpoint === 'string' && job.endpoint.trim() ? job.endpoint : undefined
+  const recoverable = job.recoverable === true && (job.kind !== 'fal' || Boolean(endpoint)) && task.status !== 'done' && task.error !== AGENT_STOPPED_MESSAGE
+  if (task.asyncJob && task.asyncJob.recoverable === recoverable && task.asyncJob.endpoint === endpoint) return task.asyncJob
+  return { kind: job.kind, jobId: job.jobId, ...(endpoint && { endpoint }), recoverable }
+}
+
+export function normalizeTaskAsyncJob(task: TaskRecord): TaskRecord {
+  const job = getTaskAsyncJob(task) ?? undefined
+  if (task.asyncJob === job && !('falRequestId' in task || 'falEndpoint' in task || 'falRecoverable' in task ||
+    'customTaskId' in task || 'customRecoverable' in task)) return task
+  const { asyncJob, falRequestId, falEndpoint, falRecoverable, customTaskId, customRecoverable, ...record } = task
+  return job ? { ...record, asyncJob: job } : record
+}
+
+function getTerminalJobPatch(task: TaskRecord) {
+  const job = getTaskAsyncJob(task)
   return {
-    falRecoverable: false,
-    customRecoverable: false,
-    status: 'done',
+    ...(job && { asyncJob: { ...job, recoverable: false } }),
+    ...('falRecoverable' in task && { falRecoverable: false }),
+    ...('customRecoverable' in task && { customRecoverable: false }),
+  }
+}
+
+export function createTaskDonePatch(task: TaskRecord, now: number) {
+  return {
+    ...getTerminalJobPatch(task),
+    status: 'done' as const,
     error: null,
     finishedAt: now,
     elapsed: now - (task.startedAt ?? task.createdAt),
   }
 }
 
-export function createTaskErrorPatch(task: Pick<TaskRecord, 'createdAt' | 'startedAt'>, error: string, now: number): TaskLifecyclePatch {
+export function createTaskErrorPatch(task: TaskRecord, error: string, now: number) {
   return {
-    status: 'error',
+    ...getTerminalJobPatch(task),
+    status: 'error' as const,
     error,
     finishedAt: now,
     elapsed: now - (task.startedAt ?? task.createdAt),
   }
 }
 
-/** 只有对应服务商的查询回执完整，任务才可在重启后继续。 */
-export function getTaskRecoveryKind(task: TaskRecord) {
-  const fal = task.apiProvider === 'fal'
-  const disconnected = task.status === 'error' && (fal ? task.falRecoverable : task.customRecoverable) === true
-  if (task.status !== 'running' && !disconnected) return null
+/** fal.ai 轮询同时需要请求 ID 和队列端点。 */
+export function getRecoverableTaskJob(task: TaskRecord) {
+  const job = getTaskAsyncJob(task)
+  if (!job || (job.kind === 'fal' && !job.endpoint)) return null
+  return task.status === 'running' || (task.status === 'error' && job.recoverable) ? job : null
+}
 
-  if (fal && (typeof task.falEndpoint !== 'string' || !task.falEndpoint.trim())) return null
-  const id = fal ? task.falRequestId : task.customTaskId
-  if (typeof id !== 'string' || !id.trim()) return null
-  return fal ? 'fal' : 'custom'
+export function getTaskRecoveryKind(task: TaskRecord) {
+  return getRecoverableTaskJob(task)?.kind ?? null
 }
 
 export function getTaskLifecycle(task: TaskRecord) {
@@ -101,13 +132,11 @@ export function markInterruptedRunningTasks(tasks: TaskRecord[], now: number) {
   const updatedTasks = tasks.map((task) => {
     if (task.status !== 'running' || getTaskRecoveryKind(task)) return task
 
-    const updated: TaskRecord = {
+    const updated = normalizeTaskAsyncJob({
       ...task,
       ...createTaskErrorPatch(task, '请求中断', now),
-      falRecoverable: false,
-      customRecoverable: false,
       elapsed: Math.max(0, now - (task.startedAt ?? task.createdAt)),
-    }
+    })
     interruptedTasks.push(updated)
     return updated
   })
@@ -149,6 +178,7 @@ export function normalizeTaskImageMetadata(task: TaskRecord): TaskRecord {
     const downloadError = task.error
     task = { ...task, status: 'done', error: null, remoteOutputs: task.rawImageUrls.map((url, requestIndex) => ({ url, requestIndex, downloadError })) }
   }
+  task = normalizeTaskAsyncJob(task)
   const actualParams = normalizeActualParams(task.actualParams)
   const outputIds = new Set(task.outputImages)
   const entries = Object.entries(task.actualParamsByImage ?? {})
@@ -196,7 +226,7 @@ export function mapRevisedPromptsByImage(outputIds: string[], revisedPrompts: Ar
 }
 
 export function getGalleryResultFields(task: TaskRecord, profile: ApiProfile, result: CallApiResult, outputImages: string[]) {
-  const asyncCustom = Boolean(task.customTaskId) && profile.provider !== 'fal' && !usesCompatibleImageTaskProtocol(profile.provider)
+  const asyncCustom = getTaskAsyncJob(task)?.kind === 'custom' && profile.provider !== 'fal' && !usesCompatibleImageTaskProtocol(profile.provider)
   const requestPrompt = task.transparentOutput && task.transparentPrompt ? task.transparentPrompt : task.prompt
   const displayPrompt = (prompt: string | undefined) => prompt && profile.codexCli
     ? stripInjectedCodexCliSizePrompt(prompt, requestPrompt, task.params.size) : prompt
