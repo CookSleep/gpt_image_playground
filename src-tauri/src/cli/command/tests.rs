@@ -32,6 +32,13 @@ fn generate_parses_complexity_and_gif_flags() {
 }
 
 #[test]
+fn generate_checks_output_count_bounds() {
+    assert!(run_parse(&["generate", "x", "-n", "10"]).is_ok());
+    assert!(run_parse(&["generate", "x", "-n", "11"]).is_err());
+    assert!(run_parse(&["generate", "x", "-n", "0"]).is_err());
+}
+
+#[test]
 fn generate_parses_ratio_and_resolution() {
     let cmd = run_parse(&["generate", "测试", "--aspect-ratio", "16:9", "--resolution", "2K"]).unwrap();
     assert_eq!(cmd.arguments["aspect_ratio"], "16:9");
@@ -41,13 +48,23 @@ fn generate_parses_ratio_and_resolution() {
 
 #[test]
 fn parameters_queries_profiles_without_changing_them() {
-    let cmd = run_parse(&["parameters", "--profile", "custom", "--model", "image-model", "--format", "webp", "--with-images", "--json"]).unwrap();
+    let cmd = run_parse(&[
+        "parameters", "--profile", "custom", "--model", "image-model", "--format", "webp",
+        "--aspect-ratio", "16:9", "--resolution", "2K", "--with-images", "--json",
+    ]).unwrap();
     assert_eq!(cmd.tool, "get_parameters");
     assert!(cmd.json);
     assert_eq!(
         cmd.arguments,
-        json!({ "profile_id": "custom", "model": "image-model", "output_format": "webp", "has_input_images": true }).as_object().unwrap().clone()
+        json!({
+            "profile_id": "custom", "model": "image-model", "output_format": "webp",
+            "aspect_ratio": "16:9", "resolution": "2K", "has_input_images": true
+        }).as_object().unwrap().clone()
     );
+    let query = run_parse(&["parameters", "--input-count", "2", "--format", "jpeg", "--compression", "65"]).unwrap();
+    assert_eq!(query.arguments["input_image_count"], 2);
+    assert_eq!(query.arguments["output_compression"], 65);
+    assert!(run_parse(&["generate", "x", "--input-count", "2"]).is_err());
     assert_eq!(run_parse(&["parameters", "--all"]).unwrap().arguments["all"], true);
     assert!(run_parse(&["parameters"]).unwrap().arguments.is_empty());
     assert!(run_parse(&["parameters", "--all", "--model", "image-model"]).is_err());

@@ -1,5 +1,6 @@
 export interface ReadJsonServerSentEventsOptions {
   signals?: Array<AbortSignal | undefined>
+  isComplete?: () => boolean
   formatErrorMessage?: (message: string) => string
   getEventErrorMessage?: (event: Record<string, unknown>) => string | null
 }
@@ -8,7 +9,7 @@ export function isEventStreamResponse(response: Response): boolean {
   return response.headers.get('Content-Type')?.toLowerCase().includes('text/event-stream') ?? false
 }
 
-export function parseServerSentEventBlock(block: string): string | null {
+function getServerSentEventData(block: string) {
   const dataLines: string[] = []
   for (const line of block.split(/\r?\n/)) {
     if (!line || line.startsWith(':')) continue
@@ -16,7 +17,11 @@ export function parseServerSentEventBlock(block: string): string | null {
     dataLines.push(line.slice(5).replace(/^ /, ''))
   }
 
-  const data = dataLines.join('\n').trim()
+  return dataLines.join('\n').trim()
+}
+
+export function parseServerSentEventBlock(block: string): string | null {
+  const data = getServerSentEventData(block)
   if (!data || data === '[DONE]') return null
   return data
 }
@@ -47,7 +52,8 @@ export async function readJsonServerSentEvents(
 
   const processBlock = async (block: string) => {
     if (block.split(/\r?\n/).some((line) => line.startsWith('data:'))) hasDataLine = true
-    const data = parseServerSentEventBlock(block)
+    const data = getServerSentEventData(block)
+    if (data === '[DONE]') return true
     if (!data) return
 
     let event: unknown
@@ -64,6 +70,7 @@ export async function readJsonServerSentEvents(
     throwIfAborted(...signals)
     await onEvent(event as Record<string, unknown>)
     throwIfAborted(...signals)
+    return options.isComplete?.()
   }
 
   try {
@@ -79,7 +86,10 @@ export async function readJsonServerSentEvents(
         const block = buffer.slice(0, separatorIndex)
         const separator = buffer.match(/\r?\n\r?\n/)?.[0] ?? '\n\n'
         buffer = buffer.slice(separatorIndex + separator.length)
-        await processBlock(block)
+        if (await processBlock(block)) {
+          cancelReader()
+          return
+        }
         separatorIndex = buffer.search(/\r?\n\r?\n/)
       }
     }
@@ -91,7 +101,11 @@ export async function readJsonServerSentEvents(
       const message = '未从流式响应中解析到有效的 data 事件'
       throw new Error(options.formatErrorMessage?.(message) ?? message)
     }
+  } catch (err) {
+    cancelReader()
+    throw err
   } finally {
+    reader.releaseLock()
     for (const signal of signals) signal?.removeEventListener('abort', cancelReader)
   }
 }

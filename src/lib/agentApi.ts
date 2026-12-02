@@ -1,19 +1,28 @@
-import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
-import { assertInputImageLimit } from './inputImageLimits'
+import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
+import { DEFAULT_SETTINGS } from './apiProfiles'
 import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
-import { applyGptImage26Params, appendStreamingFormatHint, createRequestTimeoutError, getApiErrorMessage, getResponsesImageResultBase64, maybeAppendImageToolDroppedHint, maybeAppendStreamingHint, MIME_MAP, normalizeBase64Image, pickActualParams, PROMPT_REWRITE_GUARD_PREFIX } from './imageApiShared'
-import { getImageGenerationModel } from './imageModels'
+import { type CallApiResult, createResponsesImageTool, prepareImageApiRequest, appendStreamingFormatHint, collectGeneratedImages, createRequestTimeoutError, getApiErrorMessage, getResponsesImageResult, isHttpUrl, maybeAppendImageToolDroppedHint, maybeAppendStreamingHint, MIME_MAP, normalizeBase64Image, pickActualParams, PROMPT_REWRITE_GUARD_PREFIX } from './imageApiShared'
 import { apiFetch } from './platform'
 import { normalizeResponsesOutputItems } from './responsesOutputState'
 import { isEventStreamResponse, readJsonServerSentEvents, throwIfAborted } from './serverSentEvents'
 
-export interface AgentApiResultImage {
+export type AgentApiResultImage = ({ dataUrl: string; sourceUrl?: string } | { url: string; downloadError?: string }) & {
   searchGrounding?: ImageSearchGrounding[]
   toolCallId?: string
   action?: string
-  dataUrl: string
   actualParams?: Partial<TaskParams>
   revisedPrompt?: string
+}
+
+export function getHybridAgentImage(result: CallApiResult): AgentApiResultImage | null {
+  const source = result.images[0] ? { dataUrl: result.images[0], sourceUrl: result.downloadedImageUrls?.[0] ?? undefined } : result.remoteOutputs?.[0]
+  if (!source) return null
+  return {
+    ...source,
+    actualParams: 'url' in source ? source.actualParams : result.actualParamsList?.[0] ?? result.actualParams,
+    revisedPrompt: 'url' in source ? source.revisedPrompt : result.revisedPrompts?.[0],
+    searchGrounding: result.searchGrounding,
+  }
 }
 
 export interface AgentApiImageToolFailure {
@@ -110,40 +119,6 @@ function createHeaders(profile: ApiProfile): Record<string, string> {
   }
 }
 
-function createImageTool(params: TaskParams, profile: ApiProfile, maskDataUrl?: string): Record<string, unknown> {
-  const tool: Record<string, unknown> = {
-    type: 'image_generation',
-    action: 'auto',
-    output_format: params.output_format,
-  }
-  const imageModel = getImageGenerationModel(profile)
-  if (imageModel) tool.model = imageModel
-
-  if (!profile.codexCli) {
-    tool.size = params.size
-    tool.quality = params.quality
-    tool.moderation = params.moderation
-  }
-
-  applyGptImage26Params(tool, params, profile)
-
-  if (params.output_format !== 'png' && params.output_compression != null) {
-    tool.output_compression = params.output_compression
-  }
-
-  if (profile.streamImages) {
-    tool.partial_images = profile.streamPartialImages ?? DEFAULT_STREAM_PARTIAL_IMAGES
-  }
-
-  if (maskDataUrl) {
-    tool.input_image_mask = {
-      image_url: maskDataUrl,
-    }
-  }
-
-  return tool
-}
-
 function createGenerateImageFunctionTool() {
   return {
     type: 'function',
@@ -172,10 +147,8 @@ function createGenerateImageFunctionTool() {
   }
 }
 
-function createAgentTools(params: TaskParams, profile: ApiProfile, settings: AppSettings, maskDataUrl?: string): Array<Record<string, unknown>> {
-  const tools: Array<Record<string, unknown>> = settings.agentApiConfigMode === 'hybrid'
-    ? [createGenerateImageFunctionTool()]
-    : [createImageTool(params, profile, maskDataUrl)]
+function createAgentTools(settings: AppSettings, imageTool: Record<string, unknown>): Array<Record<string, unknown>> {
+  const tools = [imageTool]
   const singleImageToolInstruction = settings.agentApiConfigMode === 'hybrid'
     ? 'For single images or prerequisite/base images, use the generate_image tool instead.'
     : 'For single images or prerequisite/base images, use the built-in image_generation tool instead.'
@@ -383,37 +356,34 @@ function parseAgentConversationTitleXml(text: string) {
   return `${chars.slice(0, AGENT_TITLE_MAX_LENGTH - 3).join('')}...`
 }
 
-function extractImages(payload: ResponsesApiResponse, fallbackMime: string): AgentApiResultImage[] {
-  const images: AgentApiResultImage[] = []
-
-  for (const item of payload.output ?? []) {
-    if (item.type !== 'image_generation_call') continue
-
-    const b64 = getResponsesImageResultBase64(item.result)
-    if (!b64) continue
-    images.push({
-      toolCallId: typeof item.id === 'string' ? item.id : undefined,
-      action: typeof item.action === 'string' ? item.action : undefined,
-      dataUrl: normalizeBase64Image(b64, fallbackMime),
-      actualParams: pickActualParams(item),
-      revisedPrompt: typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined,
-    })
-  }
-
-  return images
-}
-
-function extractImageFromOutputItem(item: ResponsesOutputItem, fallbackMime: string): AgentApiResultImage | null {
-  if (item.type !== 'image_generation_call') return null
-
-  const b64 = getResponsesImageResultBase64(item.result)
-  if (!b64) return null
-  return {
-    toolCallId: typeof item.id === 'string' ? item.id : undefined,
-    action: typeof item.action === 'string' ? item.action : undefined,
-    dataUrl: normalizeBase64Image(b64, fallbackMime),
-    actualParams: pickActualParams(item),
-    revisedPrompt: typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined,
+function createAgentImageReader(mime: string, signal: AbortSignal | undefined, timeout: number) {
+  // 流式接口会在工具完成事件和最终响应中重复同一结果。
+  const downloads = new Map<string, ReturnType<typeof collectGeneratedImages>>()
+  return async (items: ResponsesOutputItem[] = []) => {
+    const images: AgentApiResultImage[] = []
+    for (const item of items) {
+      if (item.type !== 'image_generation_call') continue
+      const value = getResponsesImageResult(item.result)
+      if (!value) continue
+      const metadata = {
+        toolCallId: item.id,
+        action: typeof item.action === 'string' ? item.action : undefined,
+        actualParams: pickActualParams(item),
+        revisedPrompt: typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined,
+      }
+      if (!isHttpUrl(value)) {
+        images.push({ ...metadata, dataUrl: normalizeBase64Image(value, mime) })
+        continue
+      }
+      const download = downloads.get(value) ?? collectGeneratedImages([{ value }], mime, signal, timeout)
+      downloads.set(value, download)
+      const { result } = await download
+      throwIfAborted(signal)
+      images.push(result.images.length
+        ? { ...metadata, dataUrl: result.images[0], sourceUrl: value }
+        : { ...metadata, url: value, downloadError: result.remoteOutputs?.[0]?.downloadError })
+    }
+    return images
   }
 }
 
@@ -441,6 +411,7 @@ function getStreamResponsePayload(event: Record<string, unknown>): ResponsesApiR
 async function parseAgentStreamResponse(
   response: Response,
   mime: string,
+  readImages: ReturnType<typeof createAgentImageReader>,
   signal?: AbortSignal,
   callerSignal?: AbortSignal,
   onTextDelta?: (delta: string) => void,
@@ -453,25 +424,32 @@ async function parseAgentStreamResponse(
   let completedPayload: ResponsesApiResponse | null = null
   const outputItems: ResponsesOutputItem[] = []
   let streamedText = ''
+  let receivedFinal = false
+  let receivedImage = false
+  let imageCallbacks = Promise.resolve()
+  let imageCallbackError: unknown
+  const completedIds = new Set<string>()
 
   const publishOutputItems = (items: ResponsesOutputItem[], outputIndices?: Array<number | undefined>) => {
     for (let i = 0; i < items.length; i += 1) {
       const item = items[i]
       const outputIndex = outputIndices?.[i]
       let index = item.id ? outputItems.findIndex((existing) => existing.id === item.id) : -1
-      // `response.completed` snapshots can omit item ids; match by output slot before appending.
-      if (index < 0 && !item.id && typeof outputIndex === "number" && outputIndex >= 0 && outputIndex < outputItems.length) {
+      // 完成快照可能省略 id，同类型的多个结果按输出位置区分。
+      if (index < 0 && !item.id && outputIndex !== undefined) {
         const candidate = outputItems[outputIndex]
         if (candidate?.type === item.type) index = outputIndex
       }
-      if (index < 0 && !item.id && item.type) {
-        // Fallback for snapshots that do not expose output indices.
+      if (index < 0 && !item.id && outputIndex === undefined && item.type && item.type !== 'image_generation_call') {
         const sameTypeIndices = outputItems
           .map((existing, idx) => existing.type === item.type ? idx : -1)
           .filter((idx) => idx >= 0)
         if (sameTypeIndices.length === 1) index = sameTypeIndices[0]
       }
-      if (index >= 0) outputItems[index] = item
+      if (index >= 0 && item.type === 'image_generation_call') {
+        const previous = outputItems[index]
+        outputItems[index] = { ...previous, ...item, id: item.id ?? previous.id, result: item.result ?? previous.result }
+      } else if (index >= 0) outputItems[index] = item
       else outputItems.push(item)
     }
     onOutputItems?.([...outputItems])
@@ -542,8 +520,7 @@ async function parseAgentStreamResponse(
     if (!payload) return
 
     if (Array.isArray(payload.output)) {
-      // `response.completed` uses the output array position as the implicit output index.
-      const indices = type === "response.completed" ? payload.output.map((_, idx) => idx) : undefined
+      const indices = isRecordValue(event.response) ? payload.output.map((_, idx) => idx) : [getNumberValue(event, 'output_index')]
       publishOutputItems(payload.output, indices)
     }
 
@@ -566,21 +543,37 @@ async function parseAgentStreamResponse(
         return
       }
 
-      const image = item ? extractImageFromOutputItem(item, mime) : null
-      if (image) await onImageToolCompleted?.(image)
+      if (item?.type === 'image_generation_call' && getResponsesImageResult(item.result)) {
+        receivedImage = true
+        if (item.id && onImageToolCompleted && !completedIds.has(item.id)) {
+          completedIds.add(item.id)
+          // 图片下载可与读取后续工具事件和文本并行。
+          imageCallbacks = imageCallbacks.then(async () => {
+            const [image] = await readImages([item])
+            throwIfAborted(callerSignal)
+            await onImageToolCompleted(image)
+          }).catch((err) => { imageCallbackError ??= err })
+        }
+      }
       return
     }
 
     if (type === 'response.completed' || isRecordValue(event.response)) {
       completedPayload = payload
+      if (type === 'response.completed') receivedFinal = true
     }
   }, {
     signals: [signal, callerSignal],
     formatErrorMessage: appendStreamingFormatHint,
     getEventErrorMessage: getStreamEventErrorMessage,
-  })
+    isComplete: () => receivedFinal,
+  }).catch((err) => {
+    throwIfAborted(callerSignal)
+    if (!(receivedFinal || receivedImage) || !(signal?.aborted || err instanceof TypeError)) throw err
+  }).finally(() => imageCallbacks)
 
-  throwIfAborted(signal, callerSignal)
+  throwIfAborted(callerSignal)
+  if (imageCallbackError) throw imageCallbackError
   const payload: ResponsesApiResponse | null = completedPayload ?? (outputItems.length ? { output: outputItems } : null)
   if (!payload) throw new Error('Agent 流式接口未返回最终响应数据')
 
@@ -588,8 +581,8 @@ async function parseAgentStreamResponse(
   return {
     responseId: payload.id,
     text,
-    images: extractImages(payload, mime),
-    outputItems: payload.output ?? [],
+    images: await readImages(outputItems),
+    outputItems,
     rawResponsePayload: JSON.stringify(payload, null, 2),
   }
 }
@@ -597,7 +590,8 @@ async function parseAgentStreamResponse(
 export async function callAgentResponsesApi(opts: {
   settings: AppSettings
   profile: ApiProfile
-  imageProfile?: ApiProfile
+  referenceCount?: number
+  prepared?: ReturnType<typeof prepareImageApiRequest>
   params: TaskParams
   input: unknown
   maskDataUrl?: string
@@ -609,8 +603,11 @@ export async function callAgentResponsesApi(opts: {
   onImageToolCompleted?: (image: AgentApiResultImage) => void | Promise<void>
   onImageToolFailed?: (event: AgentApiImageToolFailure) => void | Promise<void>
 }): Promise<AgentApiResult> {
-  const { settings, profile, imageProfile, params, input, maskDataUrl, signal, onTextDelta, onOutputItems, onImageToolStarted, onImagePartialImage, onImageToolCompleted, onImageToolFailed } = opts
-  const mime = MIME_MAP[params.output_format] || 'image/png'
+  const { settings, profile, params, input, maskDataUrl, signal, onTextDelta, onOutputItems, onImageToolStarted, onImagePartialImage, onImageToolCompleted, onImageToolFailed } = opts
+  const prepared = settings.agentApiConfigMode === 'hybrid' ? undefined
+    : prepareImageApiRequest(settings, profile, params, opts.referenceCount ?? 0, { agent: true, maskDataUrl, prepared: opts.prepared })
+  const tool = prepared ? createResponsesImageTool(prepared.params, profile, prepared.output, 'auto', maskDataUrl) : createGenerateImageFunctionTool()
+  const mime = MIME_MAP[prepared?.params.output_format ?? params.output_format] || 'image/png'
   const proxyConfig = readClientDevProxyConfig()
   const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
   const controller = new AbortController()
@@ -622,9 +619,9 @@ export async function callAgentResponsesApi(opts: {
   try {
     const body: Record<string, unknown> = {
       model: profile.model,
-      instructions: createAgentInstructions(settings, (imageProfile ?? profile).codexCli ? params.size : undefined),
+      instructions: createAgentInstructions(settings, prepared?.output.promptSize),
       input,
-      tools: createAgentTools(params, profile, settings, maskDataUrl),
+      tools: createAgentTools(settings, tool),
     }
     if (profile.reasoningEffort) body.reasoning = { effort: profile.reasoningEffort }
     if (profile.streamImages) {
@@ -644,8 +641,9 @@ export async function callAgentResponsesApi(opts: {
       throw new Error(maybeAppendStreamingHint(errorMessage, response.status, profile.streamImages))
     }
 
+    const readImages = createAgentImageReader(mime, signal, profile.timeout)
     if (profile.streamImages && isEventStreamResponse(response)) {
-      return await parseAgentStreamResponse(response, mime, controller.signal, signal, onTextDelta, onOutputItems, onImageToolStarted, onImagePartialImage, onImageToolCompleted, onImageToolFailed)
+      return await parseAgentStreamResponse(response, mime, readImages, controller.signal, signal, onTextDelta, onOutputItems, onImageToolStarted, onImagePartialImage, onImageToolCompleted, onImageToolFailed)
     }
 
     const rawPayload = await response.json() as unknown
@@ -655,7 +653,7 @@ export async function callAgentResponsesApi(opts: {
     return {
       responseId: payload.id,
       text: extractText(payload),
-      images: extractImages(payload, mime),
+      images: await readImages(payload.output),
       outputItems: payload.output,
       rawResponsePayload: JSON.stringify(payload, null, 2),
     }
@@ -735,7 +733,9 @@ export interface BatchImageCallResult {
  * This mirrors the gallery mode's callResponsesImageApiSingle pattern.
  */
 export async function callBatchImageSingle(opts: {
+  settings?: AppSettings
   profile: ApiProfile
+  prepared?: ReturnType<typeof prepareImageApiRequest>
   params: TaskParams
   batchItemId: string
   prompt: string
@@ -749,8 +749,8 @@ export async function callBatchImageSingle(opts: {
   onImageToolCompleted?: (image: AgentApiResultImage) => void | Promise<void>
 }): Promise<BatchImageCallResult> {
   const { profile, params, batchItemId, prompt, referenceImageDataUrls, referenceIds, allowPromptRewrite, signal, onImageToolStarted, onPartialImage, onImageToolCompleted } = opts
-  assertInputImageLimit(profile, referenceImageDataUrls.length)
-  const mime = MIME_MAP[params.output_format] || 'image/png'
+  const prepared = prepareImageApiRequest(opts.settings ?? DEFAULT_SETTINGS, profile, params, referenceImageDataUrls.length, { agent: true, maskDataUrl: opts.maskDataUrl, prepared: opts.prepared })
+  const mime = MIME_MAP[prepared.params.output_format] || 'image/png'
   const proxyConfig = readClientDevProxyConfig()
   const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
   const controller = new AbortController()
@@ -781,8 +781,7 @@ export async function callBatchImageSingle(opts: {
       input = guardedPrompt
     }
 
-    const tool = createImageTool(params, profile, opts.maskDataUrl)
-    if (referenceImageDataUrls.length === 0) tool.action = 'generate'
+    const tool = createResponsesImageTool(prepared.params, profile, prepared.output, referenceImageDataUrls.length ? 'auto' : 'generate', opts.maskDataUrl)
 
     const body: Record<string, unknown> = {
       model: profile.model,
@@ -809,6 +808,7 @@ export async function callBatchImageSingle(opts: {
     }
 
     // Handle streaming
+    const readImages = createAgentImageReader(mime, signal, profile.timeout)
     if (profile.streamImages && isEventStreamResponse(response)) {
       await onImageToolStarted?.()
       let completedImage: AgentApiResultImage | null = null
@@ -830,13 +830,12 @@ export async function callBatchImageSingle(opts: {
 
         if (type === 'response.output_item.done') {
           const payload = getStreamResponsePayload(event)
-          const item = payload?.output?.[0]
-          if (item) {
-            const img = extractImageFromOutputItem(item, mime)
-            if (img) {
-              completedImage = img
-              await onImageToolCompleted?.(img)
-            }
+          if (completedImage) return
+          const [image] = await readImages(payload?.output)
+          if (image) {
+            await onImageToolCompleted?.(image)
+            completedImage = image
+            rawPayload = JSON.stringify(payload, null, 2)
           }
           return
         }
@@ -845,10 +844,10 @@ export async function callBatchImageSingle(opts: {
           const payload = getStreamResponsePayload(event)
           if (payload) rawPayload = JSON.stringify(payload, null, 2)
           if (!completedImage && payload) {
-            const images = extractImages(payload, mime)
+            const images = await readImages(payload.output)
             if (images.length > 0) {
+              await onImageToolCompleted?.(images[0])
               completedImage = images[0]
-              await onImageToolCompleted?.(completedImage)
             }
           }
         }
@@ -856,6 +855,10 @@ export async function callBatchImageSingle(opts: {
         signals: [controller.signal, signal],
         formatErrorMessage: appendStreamingFormatHint,
         getEventErrorMessage: getStreamEventErrorMessage,
+        isComplete: () => Boolean(completedImage),
+      }).catch((err) => {
+        throwIfAborted(signal)
+        if (!completedImage || !(controller.signal.aborted || err instanceof TypeError)) throw err
       })
 
       return {
@@ -869,7 +872,7 @@ export async function callBatchImageSingle(opts: {
     // Non-streaming
     const payload = normalizeResponsePayload(await response.json())
     if (!payload) throw new Error('图像接口返回格式无效')
-    const images = extractImages(payload, mime)
+    const images = await readImages(payload.output)
     const image = images[0] ?? null
     if (image) await onImageToolCompleted?.(image)
     return {

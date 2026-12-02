@@ -123,7 +123,7 @@ describe('Seedream 5.5', () => {
     const settings = normalizeSettings({ profiles: [profile], activeProfileId: profile.id })
     const params = normalizeParamsForSettings({ ...DEFAULT_PARAMS, size, aspect_ratio: 'custom', resolution: '4K' }, settings)
     expect(params).toMatchObject({ size, aspect_ratio: 'custom', resolution: undefined })
-    expect(getSeedreamSize(profile, params)).toBe(size)
+    expect(getSeedreamSize(params)).toBe(size)
   })
 
   it.each(['1x1', '1x100000', '100000x1', '10000x10000', '100x100', '999999999999x999999999999'])('normalizes out-of-range custom dimensions %s', (size) => {
@@ -175,7 +175,7 @@ describe('Seedream 5.5', () => {
     const options = getImageModelOptions(profile)
     for (const resolution of options.resolutions) {
       for (const aspect_ratio of options.ratios) {
-        const size = getSeedreamSize(profile, { ...DEFAULT_PARAMS, resolution, aspect_ratio })
+        const size = getSeedreamSize({ ...DEFAULT_PARAMS, resolution, aspect_ratio })
         if (aspect_ratio === 'auto') {
           expect(size).toBe(resolution)
           continue

@@ -81,20 +81,20 @@
 | `name` | 配置名称 |
 | `provider` | `openai`（OpenAI 兼容接口）、`google`（Google）、`xai`（xAI）、`bytedance`（字节跳动）、`sb2api-async`（sub2api 异步）、`fal`（fal.ai），或自定义服务商的 id。改服务商时，应用会恢复该配置在这个服务商下保存过的地址和模型 |
 | `baseUrl` | API 地址，如 `https://api.openai.com/v1`。末尾带 `/` 时直接在该地址后拼接口路径，不补 `/v1` |
+| `apiProxy` | 使用部署端的 API 代理（网页版功能，客户端不使用） |
 | `apiKey` | API Key，只能写入 |
+| `apiMode` | `images`（Images API）或 `responses`（Responses API，需要支持 `image_generation` 工具的文本模型） |
 | `model` | 模型 ID 列表，多个以 `, ` 分隔 |
 | `selectedModel` | 该配置当前选中的模型，启用配置后用于生成，值须在 `model` 列表中 |
-| `apiMode` | `images`（Images API）或 `responses`（Responses API，需要支持 `image_generation` 工具的文本模型） |
+| `reasoningEffort` | Responses API 的推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
 | `imageGenerationModel` | Responses API 下 `image_generation` 工具使用的图像模型；留空时使用接口默认值 |
 | `svgModel` | SVG 编写模型；Images API 留空使用 `gpt-6.1-sol`，Responses API 留空由接口使用外层 Responses 模型或默认编写模型 |
 | `svgReasoningEffort` | SVG 编写模型的独立推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；省略时使用编写模型自身默认值 |
-| `reasoningEffort` | Responses API 的推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
-| `timeout` | 请求超时（秒） |
 | `streamImages`、`streamPartialImages` | 流式传输，及请求的中间步骤图数（0–3），仅 OpenAI 兼容接口；Responses API 的 GIF 可流式返回任务状态和最终结果，不请求中间图 |
+| `transparentBackgroundMethod` | 透明背景：`api` 接口原生、`local` 本地后处理 |
 | `responseFormatB64Json` | 要求接口返回 Base64 图片数据；未设置时，客户端默认关闭，网页版仅对 `x.ai`、`volces.com`、`bytepluses.com` 及其子域名默认开启；明确设置后不随地址变化 |
 | `codexCli` | Codex CLI 兼容模式 |
-| `apiProxy` | 使用部署端的 API 代理（网页版功能，客户端不使用） |
-| `transparentBackgroundMethod` | 透明背景：`api` 接口原生、`local` 本地后处理 |
+| `timeout` | 请求超时（秒） |
 
 输出中每个配置另有只读的 `id`、`apiKeySet`（是否已填 API Key）、`models`（模型列表）、`active`（是否启用）、`preset`（是否预置）、`locked`（预置且锁定）。
 

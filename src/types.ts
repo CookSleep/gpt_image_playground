@@ -1,3 +1,5 @@
+import imageParameterRanges from './lib/imageParameterRanges.json'
+
 // ===== 设置 =====
 
 export type ApiMode = 'images' | 'responses'
@@ -22,6 +24,7 @@ export const DEFAULT_STREAM_PARTIAL_IMAGES = 1
 export const DEFAULT_AGENT_MAX_TOOL_ROUNDS = 15
 /** 未配置更低模型限制时的应用参考图数量上限 */
 export const MAX_INPUT_IMAGES = 16
+export const OUTPUT_IMAGE_COUNT_RANGE = imageParameterRanges.n
 
 export type CustomProviderRequestMethod = 'GET' | 'POST'
 export type CustomProviderContentType = 'json' | 'multipart'
@@ -44,6 +47,7 @@ export interface CustomProviderSubmitMapping {
   contentType?: CustomProviderContentType
   query?: Record<string, string>
   body?: Record<string, unknown>
+  disabledParameterValues?: DisabledParameterValues
   omitValues?: Record<string, Array<string | number | boolean>>
   files?: CustomProviderFileMapping[]
   taskIdPath?: string
@@ -68,7 +72,31 @@ export type CustomProviderImageSize = { mode: 'pixels' } | {
   resolutions: string[]
 }
 
-export interface CustomProviderDefinition {
+export type ImageCapabilityValue = string | number | boolean
+export type ImageCapabilityParameter = keyof TaskParams | 'input_image_count' | 'mask'
+export type ImageCapabilityRange = { min?: number; max?: number }
+export interface ImageParameterLimit extends ImageCapabilityRange {
+  allowed?: readonly ImageCapabilityValue[]
+  excluded?: readonly ImageCapabilityValue[]
+  required?: true
+}
+
+export interface ImageCapabilityRule {
+  when?: Partial<Record<ImageCapabilityParameter | 'mode', ImageCapabilityValue | readonly ImageCapabilityValue[] | ImageCapabilityRange>>
+  params: Partial<Record<ImageCapabilityParameter, false | ImageParameterLimit>>
+  reason?: string
+}
+
+export interface CustomProviderModelMapping {
+  capabilityRules?: ImageCapabilityRule[]
+  imageSize?: CustomProviderImageSize
+  disabledParameterValues?: DisabledParameterValues
+  submit: CustomProviderSubmitMapping
+  editSubmit?: CustomProviderSubmitMapping
+  poll?: CustomProviderPollMapping
+}
+
+export interface CustomProviderDefinition extends CustomProviderModelMapping {
   id: string
   name: string
   modelList?: {
@@ -79,18 +107,8 @@ export interface CustomProviderDefinition {
     cursorParam?: string
   }
   template?: CustomProviderTemplate
-  imageSize?: CustomProviderImageSize
-  submit: CustomProviderSubmitMapping
-  editSubmit?: CustomProviderSubmitMapping
-  poll?: CustomProviderPollMapping
   /** 按顺序匹配模型 ID，支持 * 通配符；匹配后使用整套接口映射 */
-  modelOverrides?: Array<{
-    models: string[]
-    imageSize?: CustomProviderImageSize
-    submit: CustomProviderSubmitMapping
-    editSubmit?: CustomProviderSubmitMapping
-    poll?: CustomProviderPollMapping
-  }>
+  modelOverrides?: Array<CustomProviderModelMapping & { models: string[] }>
 }
 
 export interface ApiProfile {
@@ -230,12 +248,25 @@ export interface AppSettings {
 
 export const OUTPUT_FORMATS = ['png', 'jpeg', 'webp', 'svg', 'gif'] as const
 export const IMAGE_COMPLEXITIES = ['auto', 'low', 'medium', 'high'] as const
-export const GIF_FRAME_COUNT_RANGE = { min: 2, max: 16 }
-export const GIF_FRAME_DURATION_RANGE = { min: 20, max: 2000 }
+export const IMAGE_PARAMETER_VALUES = {
+  output_format: OUTPUT_FORMATS,
+  quality: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
+  complexity: IMAGE_COMPLEXITIES,
+  moderation: ['auto', 'low'],
+} as const
+export const IMAGE_THINKING_LEVELS = ['auto', 'minimal', 'low', 'medium', 'high'] as const
+export const IMAGE_BACKGROUNDS = ['auto', 'transparent', 'opaque'] as const
+export type ImageChoiceParameter = keyof typeof IMAGE_PARAMETER_VALUES
+export type DisabledParameterValues = { [K in ImageChoiceParameter]?: Array<typeof IMAGE_PARAMETER_VALUES[K][number]> }
+export const GIF_FRAME_COUNT_RANGE = imageParameterRanges.frame_count
+export const GIF_FRAME_DURATION_RANGE = imageParameterRanges.frame_duration_ms
+export const OUTPUT_COMPRESSION_RANGE = imageParameterRanges.output_compression
 
 /** 参数面板中不可选的项及原因，undefined 表示可选 */
 export interface ParamDisabledReasons {
   outputFormat?: string
+  fixedOutputFormat?: TaskParams['output_format']
+  quality?: string
   moderation?: string
   complexity?: string
   gif?: string
@@ -251,16 +282,16 @@ export interface TaskParams {
   resolution?: string
   google_search?: boolean
   image_search?: boolean
-  thinking_level?: 'auto' | 'minimal' | 'low' | 'medium' | 'high'
-  quality: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  thinking_level?: typeof IMAGE_THINKING_LEVELS[number]
+  quality: typeof IMAGE_PARAMETER_VALUES.quality[number]
   /** auto 表示不发送，由模型使用默认值 */
   complexity: typeof IMAGE_COMPLEXITIES[number]
   output_format: typeof OUTPUT_FORMATS[number]
   output_compression: number | null
-  moderation: 'auto' | 'low'
+  moderation: typeof IMAGE_PARAMETER_VALUES.moderation[number]
   n: number
   transparent_output: boolean
-  background?: 'auto' | 'transparent' | 'opaque'
+  background?: typeof IMAGE_BACKGROUNDS[number]
   watermark?: boolean
   /** 仅 GIF 输出 */
   frame_count: number
@@ -274,6 +305,7 @@ export interface ImageParameterControl {
   options?: Array<{ label: string; value: string; disabledReason?: string }>
   min?: number
   max?: number
+  allowedValues?: number[]
   nullable?: boolean
   hint?: string
 }
@@ -288,6 +320,8 @@ export const DEFAULT_PARAMS: TaskParams = {
   n: 1,
   transparent_output: false,
   background: 'auto',
+  google_search: false,
+  image_search: false,
   frame_count: 9,
   frame_duration_ms: 200,
 }
@@ -333,6 +367,14 @@ export interface ImageSearchGrounding {
   sources: Array<{ uri: string; title: string; imageUri?: string; domain?: string }>
 }
 
+export interface RemoteImageOutput {
+  requestIndex: number
+  url: string
+  downloadError?: string
+  actualParams?: Partial<TaskParams>
+  revisedPrompt?: string
+}
+
 export interface TaskRecord {
   searchGrounding?: ImageSearchGrounding[]
   /** 请求中附加的图像生成和搜索提示词 */
@@ -340,8 +382,10 @@ export interface TaskRecord {
   id: string
   prompt: string
   params: TaskParams
+  /** 接口强制搜索开关时保留复用和重试所需的原始偏好。 */
+  searchPreferences?: Pick<TaskParams, 'google_search' | 'image_search'>
   /** 请求配置支持的可选参数，用于展示默认值 */
-  paramSupport?: { thinking: boolean; complexity: boolean }
+  paramSupport?: { thinking: boolean; complexity: boolean; disabled?: Array<keyof TaskParams> }
   /** 生成时使用的 Provider 类型 */
   apiProvider?: ApiProvider
   /** 生成时使用的 API 配置 ID */
@@ -386,6 +430,10 @@ export interface TaskRecord {
   removedOutputImageIndices?: number[]
   /** 并发多图中失败的输出槽位，requestIndex 为从 0 开始的请求序号 */
   outputErrors?: Array<{ requestIndex: number; error: string }>
+  /** 已生成但未下载的输出，按结果序号排列 */
+  remoteOutputs?: RemoteImageOutput[]
+  /** 已下载结果对应的原始链接，与 outputImages 对齐 */
+  downloadedImageUrls?: (string | null)[]
   /** 流式生成的中间步骤图片 id 列表，仅失败时保留供排查/下载 */
   streamPartialImageIds?: string[]
   /** API 返回的原始图片 HTTP URL（非 base64 时记录） */
@@ -465,6 +513,12 @@ export interface AgentRound {
   maskTargetImageId?: string | null
   maskImageId?: string | null
   outputTaskIds: string[]
+  /** 混合 Agent 恢复时沿用的文本配置，图像配置由对应任务记录。 */
+  textProfile?: { id: string; model: string }
+  /** 混合 Agent 按每个工具调用的实际输入计算图像参数。 */
+  requestedParams?: TaskParams
+  /** 仅保存了搜索偏好的回合使用此字段恢复。 */
+  searchPreferences?: { google_search: boolean; image_search: boolean }
   /** 共用任务在本轮历史中的提示词，图像引用按当前分支编号 */
   outputTaskPrompts?: Record<string, string>
   /** 已删除任务在本轮历史中占用的图号数量 */
@@ -582,6 +636,7 @@ export interface ResponsesOutputItem {
     }>
   }>
   result?: string | null | {
+    url?: string
     b64_json?: string
     base64?: string
     image?: string

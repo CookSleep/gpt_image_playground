@@ -8,6 +8,8 @@ import type {
   AgentApiConfigMode,
   CustomProviderContentType,
   CustomProviderDefinition,
+  DisabledParameterValues,
+  CustomProviderModelMapping,
   CustomProviderFileMapping,
   CustomProviderPollMapping,
   CustomProviderRequestMethod,
@@ -17,7 +19,9 @@ import type {
   ReferenceImageEditAction,
   RetryMode,
 } from '../types'
-import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_STREAM_PARTIAL_IMAGES, DEFAULT_ZIP_DOWNLOAD_ROUTES, ZIP_DOWNLOAD_ROUTE_VALUES } from '../types'
+import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_STREAM_PARTIAL_IMAGES, DEFAULT_ZIP_DOWNLOAD_ROUTES, IMAGE_PARAMETER_VALUES, ZIP_DOWNLOAD_ROUTE_VALUES } from '../types'
+import { isRecord } from './isRecord'
+import { assertImageCapabilityRules } from './imageCapabilityRules'
 import { customProviderSupportsNativeTransparentBackground } from './customProviderCapabilities'
 import { shouldUseApiProxy } from './devProxy'
 import { normalizeReasoningEffort, normalizeStreamPartialImages, parseDefaultApiUrl } from './defaultApiUrl'
@@ -213,10 +217,6 @@ function normalizeStringArray(value: unknown, fallback: string[]): string[] {
     : fallback
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
-
 function normalizeRequestMethod(value: unknown, fallback: CustomProviderRequestMethod = 'POST'): CustomProviderRequestMethod {
   return value === 'GET' || value === 'POST' ? value : fallback
 }
@@ -255,6 +255,17 @@ function normalizeResultMapping(value: unknown, fallback: CustomProviderResultMa
   }
 }
 
+function normalizeDisabledParameterValues(value: unknown): DisabledParameterValues | undefined {
+  if (!isRecord(value)) return undefined
+  const entries = Object.entries(IMAGE_PARAMETER_VALUES).flatMap(([key, choices]) => {
+    const input = value[key]
+    if (!Array.isArray(input)) return []
+    const disabled = choices.filter((choice) => input.includes(choice))
+    return disabled.length ? [[key, disabled]] : []
+  })
+  return Object.fromEntries(entries)
+}
+
 function normalizeSubmitMapping(value: unknown, fallback: CustomProviderSubmitMapping): CustomProviderSubmitMapping {
   const record = isRecord(value) ? value : {}
   const contentType = normalizeContentType(record.contentType, fallback.contentType ?? 'json')
@@ -269,6 +280,7 @@ function normalizeSubmitMapping(value: unknown, fallback: CustomProviderSubmitMa
     contentType,
     query: normalizeStringRecord(record.query) ?? fallback.query,
     body: normalizeBodyTemplate(record.body, fallback.body ?? (contentType === 'multipart' ? DEFAULT_EDIT_BODY : DEFAULT_GENERATE_BODY)),
+    disabledParameterValues: normalizeDisabledParameterValues(record.disabledParameterValues),
     omitValues,
     files: contentType === 'multipart' ? normalizeFileMappings(record.files, fallback.files) : undefined,
     taskIdPath: typeof record.taskIdPath === 'string' && record.taskIdPath.trim() ? record.taskIdPath.trim() : fallback.taskIdPath,
@@ -306,6 +318,8 @@ function legacyCustomProviderToManifest(record: Record<string, unknown>): Record
     id: record.id,
     name: record.name,
     modelList: record.modelList,
+    capabilityRules: record.capabilityRules,
+    disabledParameterValues: record.disabledParameterValues,
     template: 'http-image',
     submit: {
       path: record.generationPath ?? DEFAULT_CUSTOM_PROVIDER_PATHS.generationPath,
@@ -354,38 +368,18 @@ function createCustomProviderId(name: string, usedIds: Set<string>): string {
   return id
 }
 
-export function normalizeCustomProviderDefinition(input: unknown, usedIds = new Set<string>()): CustomProviderDefinition | null {
-  if (!input || typeof input !== 'object') return null
-  const rawRecord = input as Record<string, unknown>
-  const record = legacyCustomProviderToManifest(rawRecord) ?? rawRecord
-  const template = record.template == null ? 'http-image' : isCustomProviderTemplate(record.template) ? record.template : null
-  if (!template || !isRecord(record.submit)) return null
-
-  const rawName = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : '自定义服务商'
-  const id = typeof record.id === 'string' && record.id.trim() && !BUILT_IN_PROVIDER_IDS.has(record.id.trim()) && !usedIds.has(record.id.trim())
-    ? record.id.trim()
-    : createCustomProviderId(rawName, usedIds)
-  usedIds.add(id)
-
-  const modelList = isRecord(record.modelList) ? record.modelList : undefined
-  const path = normalizeProviderPath(modelList?.path, '')
+function normalizeCustomProviderMapping(record: Record<string, unknown>): CustomProviderModelMapping {
+  const capabilityRules = record.capabilityRules
+  if (capabilityRules !== undefined) assertImageCapabilityRules(capabilityRules)
   const imageSize = isRecord(record.imageSize) ? record.imageSize : undefined
-  const ratios = normalizeStringArray(imageSize?.ratios, []).filter((value) => value === 'auto' || /^\d+(?:\.\d+)?:\d+(?:\.\d+)?$/.test(value) && value.split(':').every((part) => Number(part) > 0))
+  const ratios = normalizeStringArray(imageSize?.ratios, []).filter((value) => /^[a-z][a-z0-9_-]*$/i.test(value) || /^\d+(?:\.\d+)?:\d+(?:\.\d+)?$/.test(value) && value.split(':').every((part) => Number(part) > 0))
   const resolutions = normalizeStringArray(imageSize?.resolutions, []).map((value) => value.toUpperCase())
 
   return {
-    id,
-    name: rawName,
-    template,
-    modelList: path ? {
-      path,
-      listPath: typeof modelList?.listPath === 'string' ? modelList.listPath.trim() : undefined,
-      nextCursorPath: typeof modelList?.nextCursorPath === 'string' ? modelList.nextCursorPath.trim() : undefined,
-      cursorParam: typeof modelList?.cursorParam === 'string' ? modelList.cursorParam.trim() : undefined,
-      idPath: typeof modelList?.idPath === 'string' ? modelList.idPath.trim() : undefined,
-    } : undefined,
+    capabilityRules,
+    disabledParameterValues: normalizeDisabledParameterValues(record.disabledParameterValues),
     imageSize: imageSize?.mode === 'pixels' ? { mode: 'pixels' }
-      : imageSize?.mode === 'aspect-ratio' && ratios.length && resolutions.length
+      : imageSize?.mode === 'aspect-ratio' && ratios.length && Array.isArray(imageSize.resolutions)
         ? { mode: 'aspect-ratio', ratios: [...new Set(ratios)], resolutions: [...new Set(resolutions)] }
         : undefined,
     submit: normalizeSubmitMapping(record.submit, {
@@ -404,12 +398,40 @@ export function normalizeCustomProviderDefinition(input: unknown, usedIds = new 
       result: DEFAULT_OPENAI_RESULT,
     }) : undefined,
     poll: normalizePollMapping(record.poll),
+  }
+}
+
+export function normalizeCustomProviderDefinition(input: unknown, usedIds = new Set<string>()): CustomProviderDefinition | null {
+  if (!input || typeof input !== 'object') return null
+  const rawRecord = input as Record<string, unknown>
+  const record = legacyCustomProviderToManifest(rawRecord) ?? rawRecord
+  const template = record.template == null ? 'http-image' : isCustomProviderTemplate(record.template) ? record.template : null
+  if (!template || !isRecord(record.submit)) return null
+
+  const rawName = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : '自定义服务商'
+  const id = typeof record.id === 'string' && record.id.trim() && !BUILT_IN_PROVIDER_IDS.has(record.id.trim()) && !usedIds.has(record.id.trim())
+    ? record.id.trim()
+    : createCustomProviderId(rawName, usedIds)
+  usedIds.add(id)
+
+  const modelList = isRecord(record.modelList) ? record.modelList : undefined
+  const path = normalizeProviderPath(modelList?.path, '')
+  return {
+    id,
+    name: rawName,
+    template,
+    modelList: path ? {
+      path,
+      listPath: typeof modelList?.listPath === 'string' ? modelList.listPath.trim() : undefined,
+      nextCursorPath: typeof modelList?.nextCursorPath === 'string' ? modelList.nextCursorPath.trim() : undefined,
+      cursorParam: typeof modelList?.cursorParam === 'string' ? modelList.cursorParam.trim() : undefined,
+      idPath: typeof modelList?.idPath === 'string' ? modelList.idPath.trim() : undefined,
+    } : undefined,
+    ...normalizeCustomProviderMapping(record),
     modelOverrides: Array.isArray(record.modelOverrides) ? record.modelOverrides.flatMap((item) => {
-      if (!isRecord(item) || !Array.isArray(item.models) || !isRecord(item.submit)) return []
+      if (!isRecord(item) || !isRecord(item.submit)) return []
       const models = normalizeStringArray(item.models, [])
-      if (!models.length) return []
-      const mapping = normalizeCustomProviderDefinition({ name: rawName, imageSize: item.imageSize, submit: item.submit, editSubmit: item.editSubmit, poll: item.poll })
-      return mapping ? [{ models, imageSize: mapping.imageSize, submit: mapping.submit, editSubmit: mapping.editSubmit, poll: mapping.poll }] : []
+      return models.length ? [{ models, ...normalizeCustomProviderMapping(item) }] : []
     }) : undefined,
   }
 }
@@ -428,6 +450,9 @@ export function createDefaultOpenAIProfile(overrides: Partial<ApiProfile> = {}):
 
   return {
     id: DEFAULT_OPENAI_PROFILE_ID,
+    ...(!overrides.id && DEFAULT_API_URL_PATCH?.showInModelList !== undefined
+      ? { showInModelList: DEFAULT_API_URL_PATCH.showInModelList }
+      : {}),
     name: DEFAULT_API_URL_PATCH?.name ?? '默认',
     provider: 'openai',
     baseUrl: DEFAULT_BASE_URL,
@@ -849,27 +874,27 @@ export function normalizeSettings(input: Partial<AppSettings> | unknown): AppSet
   }
 }
 
+export function getCustomProviderDefinition(settings: Pick<AppSettings, 'customProviders'>, provider: ApiProvider): CustomProviderDefinition | null {
+  if (provider === 'sb2api-async') return SUB2API_PROVIDER
+  return settings.customProviders.find((item) => item.id === provider) ?? null
+}
+
+function getAgentApiProfile(settings: AppSettings, kind: 'text' | 'image'): ApiProfile | null {
+  const id = settings.agentApiConfigMode === 'off' ? settings.activeProfileId
+    : kind === 'image' && settings.agentApiConfigMode === 'hybrid' ? settings.agentImageProfileId : settings.agentTextProfileId
+  const profile = settings.profiles.find((item) => item.id === id)
+  return profile ? resolveApiProfileModel(profile, undefined, getCustomProviderDefinition(settings, profile.provider)) : null
+}
+
 export function getAgentTextApiProfile(settings: Partial<AppSettings> | unknown): ApiProfile | null {
-  const normalized = normalizeSettings(settings)
-  if (normalized.agentApiConfigMode === 'off') return getActiveApiProfile(normalized)
-  const profile = normalized.profiles.find((item) => item.id === normalized.agentTextProfileId)
-  return profile ? resolveApiProfileModel(profile, undefined, getCustomProviderDefinition(normalized, profile.provider)) : null
+  return getAgentApiProfile(normalizeSettings(settings), 'text')
 }
 
 export function getAgentImageApiProfile(settings: Partial<AppSettings> | unknown): ApiProfile | null {
-  const normalized = normalizeSettings(settings)
-  if (normalized.agentApiConfigMode !== 'hybrid') return getAgentTextApiProfile(normalized)
-  const profile = normalized.profiles.find((item) => item.id === normalized.agentImageProfileId)
-  return profile ? resolveApiProfileModel(profile, undefined, getCustomProviderDefinition(normalized, profile.provider)) : null
+  return getAgentApiProfile(normalizeSettings(settings), 'image')
 }
 
-export function getCustomProviderDefinition(settings: Partial<AppSettings> | unknown, provider: ApiProvider): CustomProviderDefinition | null {
-  if (provider === 'sb2api-async') return SUB2API_PROVIDER
-  const normalized = normalizeSettings(settings)
-  return normalized.customProviders.find((item) => item.id === provider) ?? null
-}
-
-export function getApiProviderLabel(settings: Partial<AppSettings> | unknown, provider: ApiProvider): string {
+export function getApiProviderLabel(settings: Pick<AppSettings, 'customProviders'>, provider: ApiProvider): string {
   if (provider === 'google' || provider === 'xai' || provider === 'bytedance') return NATIVE_IMAGE_PROVIDERS[provider].name
   if (provider === 'fal') return 'fal.ai'
   if (provider === 'openai') return 'OpenAI'
@@ -877,7 +902,7 @@ export function getApiProviderLabel(settings: Partial<AppSettings> | unknown, pr
   return getCustomProviderDefinition(settings, provider)?.name ?? provider
 }
 
-export function isOpenAICompatibleProvider(settings: Partial<AppSettings> | unknown, provider: ApiProvider): boolean {
+export function isOpenAICompatibleProvider(settings: Pick<AppSettings, 'customProviders'>, provider: ApiProvider): boolean {
   return provider === 'openai' || Boolean(getCustomProviderDefinition(settings, provider))
 }
 
@@ -1001,9 +1026,15 @@ export function resolveApiProfileModel(profile: ApiProfile, preferred?: string, 
     : resolved
 }
 
-export function getActiveApiProfile(settings: Partial<AppSettings> | unknown): ApiProfile {
-  const record = settings && typeof settings === 'object' ? settings as Record<string, unknown> : {}
+export function getProfileById(settings: AppSettings, profileId: string | null | undefined, model?: string | null): ApiProfile | null {
+  if (!profileId) return null
   const normalized = normalizeSettings(settings)
+  const profile = normalized.profiles.find((item) => item.id === profileId)
+  return profile ? resolveApiProfileModel(profile, model ?? undefined, getCustomProviderDefinition(normalized, profile.provider)) : null
+}
+
+export function getActiveApiProfile(settings: Partial<AppSettings> | unknown, normalized = normalizeSettings(settings)): ApiProfile {
+  const record = settings && typeof settings === 'object' ? settings as Record<string, unknown> : {}
   const profile = normalized.profiles.find((p) => p.id === normalized.activeProfileId) ?? normalized.profiles[0] ?? createDefaultOpenAIProfile()
   const apiMode = profile.provider === 'openai' && (record.apiMode === 'images' || record.apiMode === 'responses')
     ? record.apiMode
@@ -1084,6 +1115,7 @@ export function validateApiProfile(profile: ApiProfile): string | null {
 function isDefaultOpenAIProfile(profile: ApiProfile): boolean {
   return profile.id === DEFAULT_OPENAI_PROFILE_ID &&
     profile.name === '默认' &&
+    !profile.showInModelList &&
     profile.provider === 'openai' &&
     profile.baseUrl === DEFAULT_BASE_URL &&
     profile.apiKey === '' &&
@@ -1136,7 +1168,13 @@ function createPresetProfileId(provider: ApiProvider, record: Record<string, unk
 
 /** 配置内容比较忽略本地身份和默认标记，输入须已规整 */
 export function getApiProfileContentKey(profile: ApiProfile): string {
-  return JSON.stringify({ ...profile, id: undefined, isDefault: undefined, showInModelList: undefined })
+  return JSON.stringify({ ...profile, id: undefined, isDefault: undefined })
+}
+
+export function isPristineNewOpenAIProfile(profile: ApiProfile): boolean {
+  if (profile.apiKey || profile.isDefault || profile.provider !== 'openai') return false
+  const initial = normalizeApiProfile(createDefaultOpenAIProfile({ id: profile.id, name: '新配置' }))
+  return getApiProfileContentKey(profile) === getApiProfileContentKey(initial)
 }
 
 function getApiProfileDedupKey(profile: ApiProfile): string {
@@ -1152,6 +1190,7 @@ function getApiProfileDedupKey(profile: ApiProfile): string {
     profile.svgReasoningEffort,
     profile.responseFormatB64Json,
     profile.apiProxy,
+    Boolean(profile.showInModelList),
     profile.timeout,
   ])
 }
@@ -1168,18 +1207,13 @@ function getApiProfileConnectionKey(profile: ApiProfile): string {
     profile.svgReasoningEffort,
     profile.responseFormatB64Json,
     profile.apiProxy,
+    Boolean(profile.showInModelList),
     profile.timeout,
   ])
 }
 
-function getCustomProviderDedupKey(provider: CustomProviderDefinition): string {
-  return JSON.stringify([
-    provider.name,
-    provider.template ?? 'http-image',
-    provider.submit,
-    provider.editSubmit ?? null,
-    provider.poll ?? null,
-  ])
+function getCustomProviderDedupKey({ id, ...config }: CustomProviderDefinition): string {
+  return JSON.stringify(config)
 }
 
 function mergeImportedCustomProviders(currentProviders: CustomProviderDefinition[], importedProviders: CustomProviderDefinition[]) {
@@ -1296,6 +1330,7 @@ const PRESET_PROFILE_DEPLOYMENT_KEYS = [
   'provider',
   'baseUrl',
   'model',
+  'showInModelList',
   'imageGenerationModel',
   'timeout',
   'apiMode',
@@ -1356,7 +1391,7 @@ export function mergePresetImportedSettings(
   const sourceDefaultProfileId = allSourceProfileEntries.length === 1
     ? allSourceProfileEntries[0].profile.id
     : allSourceProfileEntries.find((entry) => entry.isDefault)?.profile.id ?? null
-  const replacingPristineDefault = sourceProfiles.length > 0 && hasOnlyDefaultProfiles(current)
+  const replacingPristineDefault = !options.previousPresetConfig?.profiles.length && sourceProfiles.length > 0 && hasOnlyDefaultProfiles(current)
   const currentProvidersById = new Map(current.customProviders.map((provider) => [provider.id, provider]))
   const previousProfilesById = new Map(options.previousPresetConfig?.profiles.map((profile) => [profile.id, profile]) ?? [])
   const previousProvidersById = new Map(options.previousPresetConfig?.customProviders.map((provider) => [provider.id, provider]) ?? [])
@@ -1397,7 +1432,12 @@ export function mergePresetImportedSettings(
       : normalizedProfile
     if (!matched) return importedProfile
     if (options.lockPresetParams) return { ...importedProfile, apiKey: matched.apiKey }
-    if (!previous) return { ...matched, baseUrl: importedProfile.baseUrl, isDefault: importedProfile.isDefault }
+    if (!previous) return {
+      ...matched,
+      baseUrl: importedProfile.baseUrl,
+      isDefault: importedProfile.isDefault,
+      ...(fields.has('showInModelList') ? { showInModelList: importedProfile.showInModelList } : {}),
+    }
 
     const changed: Partial<ApiProfile> = {}
     for (const key of PRESET_PROFILE_DEPLOYMENT_KEYS) {

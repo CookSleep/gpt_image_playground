@@ -31,7 +31,7 @@ describe('独立标注请求兼容性', () => {
       inputImageDataUrls: [separate ? 'original' : 'composite'],
       inputImageUrls: [separate ? 'https://example.com/original.png' : null],
       markupDataUrl: separate ? 'markup' : undefined,
-    }), expect.anything(), null)
+    }), expect.anything(), expect.objectContaining({ provider: null }))
     expect(composeMarkupDataUrl).toHaveBeenCalledTimes(separate ? 0 : 1)
   })
 })

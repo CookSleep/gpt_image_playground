@@ -41,6 +41,14 @@ describe('agent conversation state', () => {
     expect(restored.rounds[0]).toMatchObject({ inputImageIds: ['base'], maskImageId: 'mask', maskTargetImageId: 'base' })
   })
 
+  it('恢复混合 Agent 的回合搜索偏好，并接受未保存偏好的旧回合', () => {
+    const legacy = round('legacy', null, 1)
+    const saved = { ...round('saved', legacy.id, 2), searchPreferences: { google_search: true, image_search: false, n: 9 } }
+    const [restored] = normalizeAgentConversations([conversation([legacy, saved], saved.id)])
+    expect(restored.rounds[0].searchPreferences).toBeUndefined()
+    expect(restored.rounds[1].searchPreferences).toEqual({ google_search: true, image_search: false })
+  })
+
   it('switches user inputs and replies independently after reload', () => {
     const first = round('first', null, 1)
     const other = round('other', null, 1)

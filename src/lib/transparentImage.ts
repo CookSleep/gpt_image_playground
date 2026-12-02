@@ -1,4 +1,3 @@
-import type { TaskParams } from '../types'
 import { loadImage } from './canvasImage'
 
 export const GREEN_KEY_COLOR = '#00FF00'
@@ -24,15 +23,6 @@ const TRANSPARENT_PROMPT_TEMPLATE = [
 
 export function buildTransparentPrompt(prompt: string) {
   return `${prompt.trim()}\n\n${TRANSPARENT_PROMPT_TEMPLATE}`
-}
-
-export function getTransparentRequestParams(params: TaskParams): TaskParams {
-  return {
-    ...params,
-    output_format: params.output_format === 'jpeg' ? 'png' : params.output_format,
-    output_compression: params.output_format === 'webp' ? params.output_compression : null,
-    transparent_output: true,
-  }
 }
 
 export function createTransparentOutputMeta(prompt: string): TransparentOutputMeta {

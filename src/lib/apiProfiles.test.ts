@@ -14,12 +14,14 @@ import {
   getApiProviderLabel,
   getActiveApiProfile,
   getAgentImageApiProfile,
+  getAgentTextApiProfile,
   getCustomProviderDefinition,
   findEquivalentApiProfile,
   importCustomProviderSettingsFromJson,
   getDefaultApiProfileId,
   mergePresetImportedSettings as mergeDefaultImportedSettings,
   mergeImportedSettings,
+  isPristineNewOpenAIProfile,
   normalizeApiProfile,
   normalizeSettings,
   resolveApiProfileModel,
@@ -27,6 +29,7 @@ import {
   switchApiProfileProvider,
   validateApiProfile,
 } from './apiProfiles'
+import { resolveCustomProviderModel } from './imageProviderMappings'
 import { CUSTOM_PROVIDER_LLM_PROMPT, DEFAULT_CUSTOM_PROVIDER_JSON, serializeCustomProviderManifest } from './settingsCustomProvider'
 
 const platform = vi.hoisted(() => ({ isTauri: false }))
@@ -35,6 +38,28 @@ vi.mock('./platform', () => platform)
 afterEach(() => {
   vi.unstubAllEnvs()
   platform.isTauri = false
+})
+
+describe('isPristineNewOpenAIProfile', () => {
+  const profile = normalizeApiProfile(createDefaultOpenAIProfile({ id: 'new-profile', name: '新配置' }))
+
+  it('allows replacing an untouched new profile during clipboard import', () => {
+    expect(isPristineNewOpenAIProfile(profile)).toBe(true)
+  })
+
+  it.each([
+    { showInModelList: true },
+    { responseFormatB64Json: true },
+    { responseFormatB64Json: false },
+    { selectedModel: profile.model },
+    { description: '配置说明' },
+    { providerDrafts: { google: { model: 'example-model' } } },
+    { apiKey: 'example-key' },
+    { timeout: 120 },
+    { isDefault: true },
+  ])('keeps a configured profile during clipboard import: %j', (patch) => {
+    expect(isPristineNewOpenAIProfile(normalizeApiProfile({ ...profile, ...patch }))).toBe(false)
+  })
 })
 
 describe('validateApiProfile', () => {
@@ -796,6 +821,22 @@ describe('mergePresetImportedSettings', () => {
     expect(result.settings.profiles[0].id).toBe('source-profile')
   })
 
+  it('updates model list visibility only when the deployment changes it', () => {
+    const deploy = (showInModelList?: boolean) => importCustomProviderSettingsFromJson(JSON.stringify({
+      profiles: [{ id: 'default-openai', provider: 'openai', showInModelList }],
+    }), [], { deploymentConfig: true })
+    const initial = mergeDefaultImportedSettings(DEFAULT_SETTINGS, deploy())
+    expect(initial.settings.profiles[0].showInModelList).toBeUndefined()
+    const enabled = mergeDefaultImportedSettings(initial.settings, deploy(true), { previousPresetConfig: initial.presetConfig })
+    expect(enabled.settings.profiles[0].showInModelList).toBe(true)
+    const disabled = mergeDefaultImportedSettings(enabled.settings, deploy(false), { previousPresetConfig: enabled.presetConfig })
+    expect(disabled.settings.profiles[0].showInModelList).toBeUndefined()
+    disabled.settings.profiles[0].showInModelList = true
+    expect(mergeDefaultImportedSettings(disabled.settings, deploy(false), {
+      previousPresetConfig: disabled.presetConfig,
+    }).settings.profiles[0].showInModelList).toBe(true)
+  })
+
   it('keeps omitted profile fields when the deployed provider type is unchanged', () => {
     const previousConfig = importCustomProviderSettingsFromJson(JSON.stringify({
       customProviders: [{ id: 'source-provider', name: 'Deployed Provider', submit: { path: 'generate' } }],
@@ -1001,6 +1042,32 @@ describe('mergePresetImportedSettings', () => {
     }), [], { deploymentConfig: true })).toThrow('部署服务商「Provider B」的 id「provider-a」重复')
   })
 
+  it('only preselects the new deployment default for first-time users', () => {
+    const google = { id: 'google-profile', provider: 'google' }
+    const xai = { id: 'xai-profile', provider: 'xai' }
+    const initial = mergeDefaultImportedSettings(DEFAULT_SETTINGS, { profiles: [{ ...google, isDefault: true }, xai] })
+    const updated = { profiles: [google, { ...xai, isDefault: true }] }
+    const existing = mergeDefaultImportedSettings(initial.settings, updated, { previousPresetConfig: initial.presetConfig })
+
+    expect(existing.settings.activeProfileId).toBe(google.id)
+    expect(mergeDefaultImportedSettings(DEFAULT_SETTINGS, updated).settings.activeProfileId).toBe(xai.id)
+  })
+
+  it('selects the first remaining profile when the active preset is removed', () => {
+    const initial = mergeDefaultImportedSettings(DEFAULT_SETTINGS, {
+      profiles: [{ id: 'default-openai', provider: 'openai' }],
+    })
+    const next = mergeDefaultImportedSettings(initial.settings, {
+      profiles: [
+        { id: 'google-profile', provider: 'google' },
+        { id: 'xai-profile', provider: 'xai', isDefault: true },
+      ],
+    }, { previousPresetConfig: initial.presetConfig }).settings
+
+    expect(next.profiles.map((profile) => profile.id)).toEqual(['google-profile', 'xai-profile'])
+    expect(next.activeProfileId).toBe('google-profile')
+  })
+
   it('keeps the active user profile when updating the deployed config', () => {
     const previous = mergeDefaultImportedSettings(DEFAULT_SETTINGS, createConfig('model-v1', 'old/generate')).settings
     const userProfile = createDefaultFalProfile({ id: 'user-profile', name: 'User Profile' })
@@ -1097,6 +1164,12 @@ describe('mergePresetImportedSettings', () => {
     }), nextConfig, {
       previousPresetConfig,
     }).settings
+    const visibilityChanged = mergeDefaultImportedSettings({
+      ...current,
+      profiles: current.profiles.map((profile) => profile.id === 'profile-b' ? { ...profile, showInModelList: true } : profile),
+    }, nextConfig, { previousPresetConfig }).settings
+    expect(visibilityChanged.profiles[1]).toMatchObject({ id: 'profile-b', showInModelList: true })
+
     const modifiedProvider = mergeDefaultImportedSettings(normalizeSettings({
       ...current,
       customProviders: current.customProviders.map((provider) =>
@@ -1368,16 +1441,20 @@ describe('custom providers', () => {
     expect(CUSTOM_PROVIDER_LLM_PROMPT).toContain('$params.background')
   })
 
-  it('defaults custom profiles based on their native transparent background mapping', () => {
+  it.each(['POST', 'GET'] as const)('defaults custom profiles based on the background mapping sent by %s', (method) => {
+    const background = { background: '$params.background' }
+    const prompt = { prompt: '$prompt' }
+    const native = method === 'GET' ? { method, query: background, body: prompt } : { method, body: background }
+    const local = method === 'GET' ? { method, query: prompt, body: background } : { method, body: prompt }
     const settings = normalizeSettings({
       customProviders: [
-        { id: 'custom-local', name: 'Custom Local', submit: { path: 'generate', body: { prompt: '$prompt' } } },
-        { id: 'custom-native', name: 'Custom Native', submit: { path: 'generate', body: { background: '$params.background' } } },
+        { id: 'custom-local', name: 'Custom Local', submit: { path: 'generate', ...local } },
+        { id: 'custom-native', name: 'Custom Native', submit: { path: 'generate', ...native } },
         {
           id: 'custom-partial',
           name: 'Custom Partial',
-          submit: { path: 'generate', body: { background: '$params.background' } },
-          editSubmit: { path: 'edit', body: { prompt: '$prompt' } },
+          submit: { path: 'generate', ...native },
+          editSubmit: { path: 'edit', ...local },
         },
       ],
       profiles: [
@@ -1446,9 +1523,9 @@ describe('custom providers', () => {
     expect(settings.profiles[0].provider).toBe('custom-async')
   })
 
-  it('normalizes an Apimart-style task manifest', () => {
+  it('normalizes an Example-style task manifest', () => {
     const [provider] = importCustomProviderSettingsFromJson(JSON.stringify({
-      name: 'Apimart GPT-Image-2',
+      name: 'Example GPT-Image-2',
       template: 'http-image',
       submit: {
         path: '/v1/images/generations',
@@ -1545,16 +1622,16 @@ describe('custom providers', () => {
   it('rejects markdown-corrupted profile fields when importing wrapped settings', () => {
     expect(() => importCustomProviderSettingsFromJson(JSON.stringify({
       customProviders: [{
-        id: 'custom-apimart',
-        name: 'APIMart',
+        id: 'custom-example',
+        name: 'Example',
         submit: { path: 'images/generations' },
       }],
       profiles: [{
-        name: 'APIMart',
-        provider: 'custom-apimart',
-        baseUrl: '[https://api.apimart.ai/v1',
-        model: 'gpt-image-2-official',
-        apiMode: 'images](https://api.apimart.ai/v1%22,%22model%22:%22gpt-image-2-official%22,%22apiMode%22:%22images)',
+        name: 'Example',
+        provider: 'custom-example',
+        baseUrl: '[https://api.example.com/v1',
+        model: 'example-image',
+        apiMode: 'images](https://api.example.com/v1%22,%22model%22:%22example-image%22,%22apiMode%22:%22images)',
       }],
     }))).toThrow('JSON 包含 Markdown 链接')
   })
@@ -1766,6 +1843,19 @@ describe('model list', () => {
     expect(resolveApiProfileModel({ ...profile, selectedModel: 'x' }).model).toBe('a')
   })
 
+  it('keeps legacy settings and active profile overrides distinct from Agent profile selection', () => {
+    const legacy = { apiKey: 'example-legacy', model: 'example-image' }
+    expect(getAgentImageApiProfile(legacy)).toMatchObject(legacy)
+    const settings = {
+      ...legacy,
+      profiles: [{ id: 'example', apiKey: 'example-profile', model: 'example-a, example-b', selectedModel: 'example-b' }],
+    }
+    expect(getActiveApiProfile(settings)).toMatchObject(legacy)
+    for (const profile of [getAgentTextApiProfile(settings), getAgentImageApiProfile(settings)]) {
+      expect(profile).toMatchObject({ id: 'example', apiKey: 'example-profile', model: 'example-b' })
+    }
+  })
+
   it('returns the selected model for the active profile', () => {
     const profile = normalizeApiProfile({ id: 'p1', model: 'a,b', selectedModel: 'b' })
     expect(getActiveApiProfile({ profiles: [profile], activeProfileId: 'p1' }).model).toBe('b')
@@ -1795,13 +1885,13 @@ describe('homepage model groups', () => {
     expect(groups.map((group) => group.profileId)).toEqual(['b', 'a', 'c'])
   })
 
-  it('only stores showInModelList when enabled and keeps it out of the content key', () => {
+  it('only stores showInModelList when enabled and includes it in the content key', () => {
     expect(normalizeApiProfile({ id: 'a', showInModelList: false }).showInModelList).toBeUndefined()
     expect(normalizeApiProfile({ id: 'a' }).showInModelList).toBeUndefined()
     expect(normalizeApiProfile({ id: 'a', showInModelList: true }).showInModelList).toBe(true)
 
     const base = normalizeApiProfile({ id: 'a', model: 'm1' })
-    expect(getApiProfileContentKey({ ...base, showInModelList: true })).toBe(getApiProfileContentKey(base))
+    expect(getApiProfileContentKey({ ...base, showInModelList: true })).not.toBe(getApiProfileContentKey(base))
   })
 
   it.each(['native', 'hybrid'] as const)('keeps every model of an unlisted Agent profile in %s mode', (mode) => {
@@ -1916,4 +2006,48 @@ it('编辑或粘贴单份 Manifest 后再保存会保留尺寸和模型覆盖', 
   const modelList = { path: 'models', listPath: 'data', idPath: 'id' }
   const [saved] = importCustomProviderSettingsFromJson(JSON.stringify({ ...draft, id: provider.id, modelList })).customProviders
   expect(saved).toEqual({ ...provider, modelList })
+})
+
+it('导入、编辑和导出模型规则时区分继承、覆盖和清除', () => {
+  const submit = { path: 'example' }
+  const limits = [{ when: { output_format: 'svg' }, params: { n: { max: 1 } } }]
+  const edit = [{
+    when: { mode: 'edit', resolution: '2K' },
+    params: { aspect_ratio: { allowed: ['match_input_image'] }, quality: false, mask: { allowed: [false] }, n: { max: 1 } },
+  }]
+  const config = {
+    name: 'Example', submit, capabilityRules: limits,
+    modelOverrides: [
+      { models: ['example-inherit'], submit },
+      { models: ['example-edit'], submit, capabilityRules: edit },
+      { models: ['example-clear'], submit, capabilityRules: [] },
+    ],
+  }
+  const [imported] = importCustomProviderSettingsFromJson(JSON.stringify(config)).customProviders
+  const [saved] = importCustomProviderSettingsFromJson(serializeCustomProviderManifest(imported)).customProviders
+  expect(saved).toEqual(imported)
+  expect(resolveCustomProviderModel(saved, 'example-inherit').capabilityRules).toEqual(limits)
+  expect(resolveCustomProviderModel(saved, 'example-edit').capabilityRules).toEqual(edit)
+  expect(resolveCustomProviderModel(saved, 'example-clear').capabilityRules).toEqual([])
+})
+
+it('导入时指出不合法的模型能力规则', () => {
+  const submit = { path: 'example' }
+  const capabilityRules = [{ params: { n: { max: 'one' } } }]
+  for (const fields of [{ capabilityRules }, { modelOverrides: [{ models: ['example'], submit, capabilityRules }] }]) {
+    const config = { name: 'Example', submit, ...fields }
+    expect(() => importCustomProviderSettingsFromJson(JSON.stringify(config))).toThrow(/规则/)
+  }
+})
+
+it('连接相同但能力规则不同的自定义服务商可分别导入', () => {
+  const config = {
+    customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'generate' } }],
+    profiles: [{ id: 'example', provider: 'custom-example', baseUrl: 'https://example.com', model: 'example' }],
+  }
+  const imported = normalizeSettings({
+    customProviders: [{ ...config.customProviders[0], id: 'custom-other', capabilityRules: [{ when: { mask: true }, params: { n: { max: 1 } } }] }],
+    profiles: [{ ...config.profiles[0], id: 'other', provider: 'custom-other' }],
+  })
+  expect(findEquivalentApiProfile(config, imported.profiles[0], imported.customProviders)).toBeNull()
 })

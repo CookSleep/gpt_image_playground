@@ -6,18 +6,19 @@ import { useTooltip } from '../hooks/useTooltip'
 import { ensureImageCached, ensureImageDimensionsCached, getCachedImage } from '../lib/imageCache'
 import { formatImageRatio } from '../lib/size'
 import { getImageActualParams } from '../lib/imageActualParams'
-import { ActualValueBadge, DetailParamValue } from '../lib/paramDisplay'
+import { ActualValueBadge, DetailParamValue, supportsTaskParam } from '../lib/paramDisplay'
 import { copyImageSourceToClipboard, copyTextToClipboard, getClipboardFailureMessage } from '../lib/clipboard'
 import { createMaskPreviewDataUrl } from '../lib/canvasImage'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { downloadImageEntriesAsZip, downloadImageIds, getDownloadErrorMessage, getImageZipEntries, withSaveLocation } from '../lib/downloadImages'
 import { isAgentTaskPromptPending } from '../lib/taskPromptDisplay'
-import { getTaskOutputSlots } from '../lib/taskState'
+import { getTaskLifecycle, getTaskOutputSlots } from '../lib/taskState'
 import { getImageComments, getTaskPromptText, replaceImageMentionsForApi } from '../lib/promptImageMentions'
 import { getApiProviderLabel } from '../lib/apiProfiles'
-import { getImageModelFamily, supportsGrokQuality } from '../lib/imageModels'
+import { getImageModelFields } from '../lib/imageModelParams'
+import { getImageModelFamily, supportsOutputCompression } from '../lib/imageModels'
 import { isTauri } from '../lib/platform'
-import { CloseIcon, CodeIcon, CopyIcon, DownloadIcon, EditIcon, LinkIcon, TrashIcon } from './icons'
+import { CloseIcon, CodeIcon, CopyIcon, DownloadIcon, EditIcon, ExclamationIcon, LinkIcon, TrashIcon } from './icons'
 
 import ViewportTooltip from './ViewportTooltip'
 import { CommentBadge } from './CommentMarks'
@@ -77,6 +78,8 @@ export default function DetailModal() {
     () => tasks.find((t) => t.id === detailTaskId) ?? null,
     [tasks, detailTaskId],
   )
+  const phase = task && getTaskLifecycle(task)
+  const active = phase === 'running' || phase === 'recovering'
   const streamPreviewItems = useMemo(() => {
     const slotEntries = streamPreviewSlots
       ? Object.entries(streamPreviewSlots)
@@ -110,11 +113,11 @@ export default function DetailModal() {
   }, [detailTaskId])
 
   useEffect(() => {
-    if (task?.status !== 'running' && !(task?.status === 'error' && (task.falRecoverable || task.customRecoverable))) return
+    if (!active) return
     const id = window.setInterval(() => setNow(Date.now()), 1000)
     setNow(Date.now())
     return () => window.clearInterval(id)
-  }, [task?.customRecoverable, task?.falRecoverable, task?.status])
+  }, [active])
 
   // 加载所有相关图片
   useEffect(() => {
@@ -162,6 +165,8 @@ export default function DetailModal() {
   const currentOutputSlot = outputSlots[imageIndex]
   const currentOutputImageId = currentOutputSlot?.imageId || ''
   const currentOutputImageIndex = currentOutputSlot?.outputImageIndex ?? -1
+  const remoteOutput = currentOutputSlot?.remoteOutput
+  const remoteUrl = remoteOutput?.url
   const currentOutputError = currentOutputSlot?.error || ''
   const currentOriginalOutputImageId = currentOutputImageIndex >= 0 ? task?.transparentOriginalImages?.[currentOutputImageIndex] || '' : ''
   const currentOutputPreviewSrc = currentOutputImageId ? outputPreviewSrcs[currentOutputImageId] || '' : ''
@@ -237,9 +242,9 @@ export default function DetailModal() {
   const currentImageSize = currentOutputImageId ? imageSizes[currentOutputImageId] : ''
   const baseActualParams = currentOutputImageId
     ? task.actualParamsByImage?.[currentOutputImageId] ?? task.actualParams
-    : task.actualParams
+    : remoteOutput ? remoteOutput.actualParams ?? {} : task.actualParams
   const currentActualParams = getImageActualParams(task, currentImageSize, baseActualParams)
-  const currentRevisedPrompt = currentOutputImageId ? task.revisedPromptByImage?.[currentOutputImageId]?.trim() : ''
+  const currentRevisedPrompt = currentOutputImageId ? task.revisedPromptByImage?.[currentOutputImageId]?.trim() : remoteOutput?.revisedPrompt?.trim()
   // 将 @图N 等 mention 标记和透明背景追加提示词都按实际请求内容比较，
   // 避免仅由本地请求预处理导致的不一致被当作“API 改写”。
   const requestPrompt = task.transparentOutput && task.transparentPrompt
@@ -253,27 +258,28 @@ export default function DetailModal() {
   const hasHandledPromptWarning = settings.codexCli || dismissedCodexCliPrompts.includes(codexCliPromptKey)
   const taskProvider = task.apiProvider
   const isOpenAiTask = (taskProvider ?? 'openai') === 'openai'
-  const showPromptWarning = Boolean(isOpenAiTask && task.apiMode === 'responses' && currentOutputImageId && (!currentRevisedPrompt || showRevisedPrompt) && !hasHandledPromptWarning)
+  const showPromptWarning = Boolean(isOpenAiTask && task.apiMode === 'responses' && (currentOutputImageId || remoteUrl) && (!currentRevisedPrompt || showRevisedPrompt) && !hasHandledPromptWarning)
   const taskProviderName = taskProvider ? getApiProviderLabel(settings, taskProvider) : '未知'
   const taskProfileName = task.apiProfileName || '未知'
   const taskModel = task.apiModel || '未知'
   const showSourceInfo = Boolean(task.apiProvider || task.apiProfileName || task.apiModel)
-  const isFalReconnecting = task.status === 'error' && task.falRecoverable
-  const isCustomReconnecting = task.status === 'error' && task.customRecoverable
-  const rawImageUrls = task.rawImageUrls ?? []
+  const rawImageUrls = task.rawImageUrls ?? outputSlots.flatMap((slot) => slot.sourceUrl ? [slot.sourceUrl] : [])
   const streamPreviewLen = streamPreviewItems.length
   const currentStreamPreviewSrc = activeStreamPreviewSrc
   const streamPartialImageIds = task.streamPartialImageIds ?? []
   const supportsTransparentOutput = task.params.output_format !== 'jpeg'
   const transparentOutputText = task.transparentOutput || task.params.transparent_output ? 'true' : 'false'
   const currentTransparentOutputFailed = Boolean(currentOutputImageId && task.transparentOutput && task.transparentOriginalImages?.[currentOutputImageIndex] === '')
-  const outputCompressionText = task.params.output_compression == null ? '未设置' : String(task.params.output_compression)
   const modelFamily = getImageModelFamily({ provider: taskProvider ?? 'openai', apiMode: task.apiMode ?? 'images', model: task.apiModel ?? '' })
-  const hasBackground = !modelFamily || modelFamily === 'seedream'
+  const fields = getImageModelFields(modelFamily)
+  const hasBackground = fields.background && supportsTaskParam(task, 'background')
+  const showBackground = hasBackground || (!fields.background && supportsTransparentOutput) || task.params.transparent_output || task.transparentOutput
   const background = task.params.background ?? (task.params.transparent_output || task.transparentOutput ? 'transparent' : 'auto')
   const backgroundText = background === 'transparent' ? '透明' : background === 'opaque' ? '不透明' : '自动'
-  const showQualityCard = !modelFamily || (modelFamily === 'grok' && supportsGrokQuality(task.apiModel ?? ''))
-  const showModerationCard = !modelFamily && task.apiProvider !== 'fal'
+  const showQualityCard = fields.quality && fields.supportsQuality?.(task.apiModel ?? '') !== false && (supportsTaskParam(task, 'quality') || currentActualParams.quality !== undefined)
+  const showModerationCard = fields.moderation && task.apiProvider !== 'fal' && (supportsTaskParam(task, 'moderation') || currentActualParams.moderation !== undefined)
+  const search = [fields.google_search && task.params.google_search && 'Google Search', fields.image_search && task.params.image_search && 'Image Search'].filter(Boolean).join(', ')
+  const gif = fields.gif && task.params.output_format === 'gif'
 
   const formatTime = (ts: number | null) => {
     if (!ts) return ''
@@ -281,7 +287,7 @@ export default function DetailModal() {
   }
 
   const formatDuration = () => {
-    if (task.status === 'running' || isFalReconnecting || isCustomReconnecting) {
+    if (active) {
       const seconds = Math.max(0, Math.floor((now - (task.startedAt ?? task.createdAt)) / 1000))
       const mm = String(Math.floor(seconds / 60)).padStart(2, '0')
       const ss = String(seconds % 60).padStart(2, '0')
@@ -292,6 +298,15 @@ export default function DetailModal() {
     const mm = String(Math.floor(seconds / 60)).padStart(2, '0')
     const ss = String(seconds % 60).padStart(2, '0')
     return `${mm}:${ss}`
+  }
+
+  const copyImageUrl = async (url: string) => {
+    try {
+      await copyTextToClipboard(url)
+      showToast('图片链接已复制', 'success')
+    } catch (err) {
+      showToast(getClipboardFailureMessage('复制失败', err), 'error')
+    }
   }
 
   const handleReuse = () => {
@@ -618,22 +633,22 @@ export default function DetailModal() {
               )}
             </>
           )}
-          {task.status === 'done' && outputLen > 0 && currentOutputError && (
-            <div className="w-full max-w-md px-4 text-center">
-              <svg className="w-10 h-10 text-red-400 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <p className="text-sm font-medium text-red-500">第 {currentOutputSlot.requestIndex + 1} 张生成失败</p>
-              <p
-                className="mt-2 overflow-hidden whitespace-pre-line text-sm leading-6 text-red-500 break-words"
-                style={{
-                  display: '-webkit-box',
-                  WebkitBoxOrient: 'vertical',
-                  WebkitLineClamp: 8,
-                }}
-              >
-                {currentOutputError}
-              </p>
+          {task.status === 'done' && currentOutputSlot && (remoteUrl || currentOutputError) && (
+            <div className={`w-full max-w-md px-4 text-center ${remoteUrl ? 'text-amber-600 dark:text-amber-400' : 'text-red-500'}`}>
+              <ExclamationIcon className="w-10 h-10 mx-auto mb-2" />
+              <p className="text-sm font-medium">{remoteUrl ? '图片已生成，未能下载' : `第 ${currentOutputSlot.requestIndex + 1} 张生成失败`}</p>
+              {remoteOutput?.downloadError && <p className="mt-2 whitespace-pre-line break-words text-sm">{remoteOutput.downloadError}</p>}
+              {remoteUrl ? (
+                <button
+                  type="button"
+                  className="mt-2 inline-flex items-center gap-1 text-sm text-blue-600 hover:underline dark:text-blue-400"
+                  onClick={() => rawImageUrls.length > 1 ? setShowRawUrlsModal(true) : copyImageUrl(remoteUrl)}
+                >
+                  <LinkIcon className="h-4 w-4" />{rawImageUrls.length > 1 ? `查看图片链接（${rawImageUrls.length}）` : '复制图片链接'}
+                </button>
+              ) : (
+                <p className="mt-2 line-clamp-[8] whitespace-pre-line text-sm leading-6 break-words">{currentOutputError}</p>
+              )}
               {outputLen > 1 && (
                 <>
                   <button
@@ -659,7 +674,7 @@ export default function DetailModal() {
               )}
             </div>
           )}
-          {(task.status === 'running' || isFalReconnecting) && (
+          {active && (
             <>
               <div className="absolute left-4 top-4 flex items-center gap-1 bg-black/50 text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -722,7 +737,7 @@ export default function DetailModal() {
               )}
             </>
           )}
-          {task.status === 'error' && isFalReconnecting && (
+          {phase === 'recovering' && (
             <div className="w-full max-w-md px-4 text-center">
               <svg className="w-10 h-10 text-yellow-400 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -730,7 +745,7 @@ export default function DetailModal() {
               <p className="text-sm font-medium text-yellow-500">重连中</p>
             </div>
           )}
-          {task.status === 'error' && !isFalReconnecting && (
+          {phase === 'error' && (
             <div className="w-full max-w-md px-4 text-center">
               <svg className="w-10 h-10 text-red-400 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -782,20 +797,15 @@ export default function DetailModal() {
                     </ViewportTooltip>
                   </div>
                 )}
-                {task.rawImageUrls && task.rawImageUrls.length > 0 && (
+                {rawImageUrls.length > 0 && (
                   <div className="relative group">
                     <button
                       type="button"
                       {...copyRawUrlsTooltip.handlers}
                       onClick={async () => {
-                        if (task.rawImageUrls!.length === 1) {
+                        if (rawImageUrls.length === 1) {
                           copyRawUrlsTooltip.handlers.onClick()
-                          try {
-                            await copyTextToClipboard(task.rawImageUrls![0])
-                            showToast('图片链接已复制', 'success')
-                          } catch (err) {
-                            showToast(getClipboardFailureMessage('复制链接失败', err), 'error')
-                          }
+                          await copyImageUrl(rawImageUrls[0])
                         } else {
                           dismissAllTooltips()
                           setShowRawUrlsModal(true)
@@ -830,27 +840,25 @@ export default function DetailModal() {
                     </ViewportTooltip>
                   </div>
                 )}
-                {!isCustomReconnecting && (
-                  <div className="relative group">
-                    <button
-                      type="button"
-                      {...retryTooltip.handlers}
-                      onClick={() => {
-                        retryTooltip.handlers.onClick()
-                        handleRetry()
-                      }}
-                      className="inline-flex items-center justify-center rounded-full border border-blue-200/80 bg-white/80 px-3 py-1.5 text-blue-500 transition hover:bg-blue-50 dark:border-blue-400/20 dark:bg-white/[0.04] dark:hover:bg-blue-500/10"
-                      aria-label="重试任务"
-                    >
-                      <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                      </svg>
-                    </button>
-                    <ViewportTooltip visible={retryTooltip.visible} className="whitespace-nowrap">
-                      重试任务
-                    </ViewportTooltip>
-                  </div>
-                )}
+                <div className="relative group">
+                  <button
+                    type="button"
+                    {...retryTooltip.handlers}
+                    onClick={() => {
+                      retryTooltip.handlers.onClick()
+                      handleRetry()
+                    }}
+                    className="inline-flex items-center justify-center rounded-full border border-blue-200/80 bg-white/80 px-3 py-1.5 text-blue-500 transition hover:bg-blue-50 dark:border-blue-400/20 dark:bg-white/[0.04] dark:hover:bg-blue-500/10"
+                    aria-label="重试任务"
+                  >
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                  </button>
+                  <ViewportTooltip visible={retryTooltip.visible} className="whitespace-nowrap">
+                    重试任务
+                  </ViewportTooltip>
+                </div>
               </div>
             </div>
           )}
@@ -1008,7 +1016,7 @@ export default function DetailModal() {
                   </div>
                 </div>
               )}
-              {(!task.params.aspect_ratio || task.params.aspect_ratio === 'custom') && (
+              {(!task.params.aspect_ratio || task.params.aspect_ratio === 'custom') && (supportsTaskParam(task, 'size') || currentActualParams.size) && (
                 <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
                   <span className="text-gray-400 dark:text-gray-500">尺寸</span>
                   <br />
@@ -1026,7 +1034,7 @@ export default function DetailModal() {
                   </div>
                 </div>
               )}
-              {modelFamily === 'gemini' && (task.paramSupport?.thinking ?? Boolean(task.params.thinking_level)) && (
+              {fields.thinking_level && (task.paramSupport?.thinking ?? Boolean(task.params.thinking_level)) && (
                 <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
                   <span className="text-gray-400 dark:text-gray-500">思考等级</span>
                   <br />
@@ -1035,16 +1043,16 @@ export default function DetailModal() {
                   </div>
                 </div>
               )}
-              {modelFamily === 'gemini' && (task.params.google_search || task.params.image_search) && (
+              {search && (
                 <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
                   <span className="text-gray-400 dark:text-gray-500">搜索</span>
                   <br />
                   <div className="mt-0.5 font-medium text-gray-700 dark:text-gray-300">
-                    {[task.params.google_search ? 'Google Search' : null, task.params.image_search ? 'Image Search' : null].filter(Boolean).join(', ')}
+                    {search}
                   </div>
                 </div>
               )}
-              {!modelFamily && (task.paramSupport?.complexity ?? task.params.complexity !== 'auto') && (
+              {fields.complexity && (task.paramSupport?.complexity ?? task.params.complexity !== 'auto') && (
                 <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
                   <span className="text-gray-400 dark:text-gray-500">复杂度</span>
                   <br />
@@ -1053,7 +1061,7 @@ export default function DetailModal() {
                   </div>
                 </div>
               )}
-              {(!modelFamily || modelFamily === 'seedream') && (
+              {fields.output_format && (
                 <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
                   <span className="text-gray-400 dark:text-gray-500">格式</span>
                   <br />
@@ -1062,14 +1070,14 @@ export default function DetailModal() {
                   </div>
                 </div>
               )}
-              {modelFamily === 'seedream' && (
+              {fields.watermark && supportsTaskParam(task, 'watermark') && (
                 <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
                   <span className="text-gray-400 dark:text-gray-500">水印</span>
                   <br />
                   <span className="font-medium text-gray-700 dark:text-gray-300">{String(task.params.watermark ?? false)}</span>
                 </div>
               )}
-              {(supportsTransparentOutput || hasBackground) && (
+              {showBackground && (
                 <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
                   <span className="text-gray-400 dark:text-gray-500">{hasBackground ? '背景' : '透明背景'}</span>
                   <br />
@@ -1083,30 +1091,30 @@ export default function DetailModal() {
                   </div>
                 </div>
               )}
-              {!modelFamily && task.params.output_format === 'gif' && (
-                <>
-                  <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
-                    <span className="text-gray-400 dark:text-gray-500">帧数</span>
-                    <br />
-                    <div className="mt-0.5 overflow-x-auto hide-scrollbar whitespace-nowrap mask-edge-r pr-2">
-                      <span className="font-medium text-gray-700 dark:text-gray-300">{task.params.frame_count}</span>
-                    </div>
+              {gif && supportsTaskParam(task, 'frame_count') && (
+                <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
+                  <span className="text-gray-400 dark:text-gray-500">帧数</span>
+                  <br />
+                  <div className="mt-0.5 overflow-x-auto hide-scrollbar whitespace-nowrap mask-edge-r pr-2">
+                    <span className="font-medium text-gray-700 dark:text-gray-300">{task.params.frame_count}</span>
                   </div>
-                  <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
-                    <span className="text-gray-400 dark:text-gray-500">每帧时长</span>
-                    <br />
-                    <div className="mt-0.5 overflow-x-auto hide-scrollbar whitespace-nowrap mask-edge-r pr-2">
-                      <span className="font-medium text-gray-700 dark:text-gray-300">{task.params.frame_duration_ms} ms</span>
-                    </div>
-                  </div>
-                </>
+                </div>
               )}
-              {!modelFamily && taskProvider !== 'fal' && (task.params.output_format === 'jpeg' || task.params.output_format === 'webp') && (
+              {gif && supportsTaskParam(task, 'frame_duration_ms') && (
+                <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
+                  <span className="text-gray-400 dark:text-gray-500">每帧时长</span>
+                  <br />
+                  <div className="mt-0.5 overflow-x-auto hide-scrollbar whitespace-nowrap mask-edge-r pr-2">
+                    <span className="font-medium text-gray-700 dark:text-gray-300">{task.params.frame_duration_ms} ms</span>
+                  </div>
+                </div>
+              )}
+              {(supportsTaskParam(task, 'output_compression') || currentActualParams.output_compression != null) && fields.output_compression && taskProvider !== 'fal' && supportsOutputCompression(task.params.output_format) && (
                 <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
                   <span className="text-gray-400 dark:text-gray-500">压缩率</span>
                   <br />
                   <div className="mt-0.5 overflow-x-auto hide-scrollbar whitespace-nowrap mask-edge-r pr-2">
-                    <span className="font-medium text-gray-700 dark:text-gray-300">{outputCompressionText}</span>
+                    <DetailParamValue task={task} paramKey="output_compression" className="font-medium" actualParams={currentActualParams} />
                   </div>
                 </div>
               )}
@@ -1204,7 +1212,7 @@ export default function DetailModal() {
             </button>
             <button
               onClick={handleEdit}
-              disabled={!outputLen}
+              disabled={!task.outputImages.length}
               className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-green-50 dark:bg-green-500/10 text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition text-sm font-medium whitespace-nowrap"
             >
               <EditIcon className="w-4 h-4 flex-shrink-0" />

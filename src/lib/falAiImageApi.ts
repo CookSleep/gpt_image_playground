@@ -1,17 +1,16 @@
 import { createFalClient } from '@fal-ai/client'
 import type { ApiProfile, FalApiResponse, TaskParams } from '../types'
-import { assertInputImageLimit } from './inputImageLimits'
 import { DEFAULT_FAL_BASE_URL } from './apiProfiles'
-import { getImageModelFamily, isGptImage25PlusModel, isGptImage26PlusModel } from './imageModels'
-import { getImageModelParams, getSeedreamSize } from './imageModelParams'
-import { getImageSearchSupport, getImageThinkingSupport, parseImageSearchGrounding } from './imageSearch'
+import { parseImageSearchGrounding } from './imageSearch'
 import { apiFetch } from './platform'
+import { parseImageDimensions } from './size'
 import {
+  prepareImageApiRequest,
   assertImageInputPayloadSize,
   assertMaskEditFileSize,
   type CallApiOptions,
   type CallApiResult,
-  fetchImageUrlAsDataUrl,
+  collectGeneratedImages,
   getDataUrlDecodedByteSize,
   getDataUrlEncodedByteSize,
   isDataUrl,
@@ -19,10 +18,7 @@ import {
   mergeActualParams,
   MIME_MAP,
   normalizeBase64Image,
-  getRequestBackground,
 } from './imageApiShared'
-
-const DEFAULT_FAL_IMAGE_SIZE = { width: 1360, height: 1024 }
 
 function mapFalEndpoint(model: string, isEdit: boolean): string {
   const normalized = model.trim().replace(/^\/+/, '').replace(/\/+$/, '') || 'openai/gpt-image-2'
@@ -33,21 +29,6 @@ function mapFalEndpoint(model: string, isEdit: boolean): string {
     return `${normalized}/${isEdit ? 'edit' : 'text-to-image'}`
   }
   return isEdit ? `${normalized}/edit` : normalized
-}
-
-async function mapFalImageSize(size: string): Promise<{ width: number; height: number }> {
-  const match = size.match(/^(\d+)x(\d+)$/)
-  if (match) {
-    return { width: Number(match[1]), height: Number(match[2]) }
-  }
-
-  return DEFAULT_FAL_IMAGE_SIZE
-}
-
-function mapFalQuality(quality: TaskParams['quality'], model: string): 'low' | 'medium' | 'high' | 'xhigh' | 'max' {
-  // fal.ai 的 2.6 端点质量只到 high
-  if (isGptImage25PlusModel(model) && !isGptImage26PlusModel(model) && (quality === 'xhigh' || quality === 'max')) return quality
-  return quality === 'low' || quality === 'medium' ? quality : 'high'
 }
 
 function createProfileFalClient(profile: ApiProfile) {
@@ -61,46 +42,44 @@ function createProfileFalClient(profile: ApiProfile) {
   })
 }
 
-async function createFalRequestInput(opts: CallApiOptions, profile: ApiProfile): Promise<Record<string, unknown>> {
+function createFalRequestInput(opts: CallApiOptions, profile: ApiProfile, output: ReturnType<typeof prepareImageApiRequest>['output']): Record<string, unknown> {
   const isEdit = opts.inputImageDataUrls.length > 0
-  const family = getImageModelFamily(profile)
+  const family = output.family
   if (family) {
-    if (opts.maskDataUrl) throw new Error('此模型不支持遮罩编辑，请使用参考图和提示词描述修改内容')
-    const params = getImageModelParams(profile, opts.params)
+    const params = opts.params
     const input: Record<string, unknown> = {
       prompt: opts.prompt,
-      num_images: Math.min(4, Math.max(1, opts.params.n || 1)),
-      output_format: family === 'seedream' && opts.params.output_format === 'jpeg' && !opts.nativeTransparentBackground ? 'jpeg' : 'png',
+      num_images: opts.params.n,
+      output_format: opts.params.output_format,
       ...(isEdit ? { image_urls: opts.inputImageDataUrls } : {}),
     }
     if (family === 'seedream') {
-      const size = getSeedreamSize(profile, opts.params)
-      input.image_size = size.includes('x') ? await mapFalImageSize(size) : `auto_${size}`
+      const size = params.size
+      input.image_size = parseImageDimensions(size) ?? `auto_${size}`
       input.watermark = opts.params.watermark ?? false
-      input.background = getRequestBackground(opts.params, opts.nativeTransparentBackground) ?? 'auto'
+      input.background = output.requestBackground
       return input
     }
     input.aspect_ratio = params.aspect_ratio
     if (params.resolution) input.resolution = family === 'grok' ? params.resolution.toLowerCase() : params.resolution === '512' ? '0.5K' : params.resolution
-    if (params.quality) input.quality = params.quality
+    if (output.choices.quality.value) input.quality = output.choices.quality.value
     if (family === 'gemini') {
-      const search = getImageSearchSupport(profile)
-      if (!search.googleSearch && opts.params.google_search !== undefined) input.enable_web_search = opts.params.google_search
-      if (!search.imageSearch && opts.params.image_search !== undefined) input.enable_image_search = opts.params.image_search
-      if (getImageThinkingSupport(profile).levels.includes(opts.params.thinking_level ?? '')) input.thinking_level = opts.params.thinking_level
+      if (params.google_search !== undefined) input.enable_web_search = opts.params.google_search
+      if (params.image_search !== undefined) input.enable_image_search = opts.params.image_search
+      if (params.thinking_level) input.thinking_level = params.thinking_level
     }
     return input
   }
   const isSvg = opts.params.output_format === 'svg'
   const input: Record<string, unknown> = {
     prompt: opts.prompt,
-    image_size: isEdit && opts.params.size === 'auto' ? 'auto' : await mapFalImageSize(opts.params.size),
-    quality: mapFalQuality(opts.params.quality, profile.model),
-    num_images: isSvg ? 1 : Math.min(4, Math.max(1, opts.params.n || 1)),
+    image_size: parseImageDimensions(opts.params.size) ?? opts.params.size,
+    quality: output.choices.quality.value,
+    num_images: opts.params.n,
     output_format: opts.params.output_format,
   }
 
-  input.background = getRequestBackground(opts.params, opts.nativeTransparentBackground)
+  input.background = output.requestBackground
 
   // fal.ai 把 complexity 叫作 reasoning_effort；实测只接受 low / medium / high
   if (opts.params.complexity !== 'auto') input.reasoning_effort = opts.params.complexity
@@ -148,37 +127,17 @@ function readFalImageSize(value: unknown): Partial<TaskParams> | undefined {
   return { size: `${Math.round(width)}x${Math.round(height)}` }
 }
 
-async function parseFalImageResults(payload: FalApiResponse, fallbackMime: string, customBaseUrlLabel: string | null, signal?: AbortSignal): Promise<Array<{
-  image: string
-  actualParams?: Partial<TaskParams>
-  rawImageUrl?: string
-}>> {
+async function parseFalResult(payload: FalApiResponse, params: TaskParams, customBaseUrlLabel: string | null, timeout: number, signal?: AbortSignal): Promise<CallApiResult> {
+  const mime = MIME_MAP[params.output_format] || 'image/png'
   const candidates: unknown[] = []
   if (Array.isArray(payload.images)) candidates.push(...payload.images)
   if (payload.image) candidates.push(payload.image)
   if (payload.url) candidates.push(payload.url)
-
-  const results: Array<{ image: string; actualParams?: Partial<TaskParams>; rawImageUrl?: string }> = []
-  const rawImageUrls: string[] = []
-  try {
-    for (const candidate of candidates) {
-      const value = readFalImageValue(candidate, fallbackMime)
-      if (!value) continue
-      if (isHttpUrl(value)) rawImageUrls.push(value)
-      results.push({
-        image: isHttpUrl(value) ? await fetchImageUrlAsDataUrl(value, fallbackMime, signal) : value,
-        actualParams: readFalImageSize(candidate),
-        rawImageUrl: isHttpUrl(value) ? value : undefined,
-      })
-    }
-  } catch (err) {
-    if (rawImageUrls.length > 0 && err instanceof Error) {
-      (err as any).rawImageUrls = rawImageUrls
-    }
-    throw err
-  }
-
-  if (!results.length) {
+  const items = candidates.flatMap((candidate) => {
+    const value = readFalImageValue(candidate, mime)
+    return value ? [{ value, actualParams: readFalImageSize(candidate) }] : []
+  })
+  if (!items.length) {
     const err = new Error(
       customBaseUrlLabel
         ? `${customBaseUrlLabel} 没有返回可识别的图片数据，请查看原始响应内容确认实际返回的数据结构。如果当前接口与 fal.ai 格式不兼容，建议创建并使用「自定义服务商」配置。`
@@ -189,25 +148,17 @@ async function parseFalImageResults(payload: FalApiResponse, fallbackMime: strin
     }
     throw err
   }
-  return results
-}
-
-async function parseFalResult(payload: FalApiResponse, params: TaskParams, customBaseUrlLabel: string | null, signal?: AbortSignal): Promise<CallApiResult> {
-  const mime = MIME_MAP[params.output_format] || 'image/png'
-  const imageResults = await parseFalImageResults(payload, mime, customBaseUrlLabel, signal)
-  const actualParams = mergeActualParams(imageResults[0]?.actualParams)
-  const rawImageUrls = imageResults.map((r) => r.rawImageUrl).filter((u): u is string => Boolean(u))
+  const { downloaded, result } = await collectGeneratedImages(items, mime, signal, timeout)
   const searchGrounding = (Array.isArray(payload.grounding_metadata) ? payload.grounding_metadata : [])
     .flatMap((metadata) => {
       const grounding = parseImageSearchGrounding(metadata)
       return grounding ? [grounding] : []
     })
   return {
-    images: imageResults.map((result) => result.image),
-    actualParams,
-    actualParamsList: imageResults.map((result) => result.actualParams),
-    revisedPrompts: imageResults.map(() => undefined),
-    ...(rawImageUrls.length ? { rawImageUrls } : {}),
+    ...result,
+    actualParams: mergeActualParams(items[0].actualParams),
+    actualParamsList: downloaded.map((item) => item.actualParams),
+    revisedPrompts: downloaded.map(() => undefined),
     ...(searchGrounding.length ? { searchGrounding } : {}),
   }
 }
@@ -252,11 +203,11 @@ export async function getFalQueuedImageResult(
   const client = createProfileFalClient(profile)
   await client.queue.subscribeToStatus(endpoint, { requestId, logs: true })
   const result = await client.queue.result(endpoint, { requestId })
-  return parseFalResult(result.data as FalApiResponse, params, getFalCustomBaseUrlLabel(profile))
+  return parseFalResult(result.data as FalApiResponse, params, getFalCustomBaseUrlLabel(profile), profile.timeout)
 }
 
-export async function callFalAiImageApi(opts: CallApiOptions, profile: ApiProfile): Promise<CallApiResult> {
-  assertInputImageLimit(profile, opts.inputImageDataUrls.length)
+export async function callFalAiImageApi(opts: CallApiOptions, profile: ApiProfile, prepared = prepareImageApiRequest(opts.settings, profile, opts.params, opts.inputImageDataUrls.length, opts)): Promise<CallApiResult> {
+  opts = { ...opts, params: prepared.params }
   try {
     if (opts.maskDataUrl) {
       assertMaskEditFileSize('遮罩主图文件', getDataUrlDecodedByteSize(opts.inputImageDataUrls[0] ?? ''))
@@ -273,17 +224,18 @@ export async function callFalAiImageApi(opts: CallApiOptions, profile: ApiProfil
 
     const isEdit = opts.inputImageDataUrls.length > 0
     const endpoint = mapFalEndpoint(profile.model, isEdit)
-    const input = await createFalRequestInput(opts, profile)
+    const input = createFalRequestInput(opts, profile, prepared.output)
     const result = await client.subscribe(endpoint, {
       input,
       logs: true,
+      abortSignal: opts.signal,
       onEnqueue: (requestId) => {
         opts.onFalRequestEnqueued?.({ requestId, endpoint })
       },
     })
     const payload = result.data as FalApiResponse
     opts.onFalRequestEnqueued?.({ requestId: result.requestId, endpoint })
-    return parseFalResult(payload, opts.params, getFalCustomBaseUrlLabel(profile))
+    return parseFalResult(payload, opts.params, getFalCustomBaseUrlLabel(profile), profile.timeout, opts.signal)
   } catch (err) {
     const falMessage = getFalErrorMessage(err)
     if (falMessage) throw new Error(falMessage)

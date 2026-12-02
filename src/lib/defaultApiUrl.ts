@@ -16,8 +16,11 @@ export function normalizeReasoningEffort(value: unknown, fallback?: ReasoningEff
     : fallback
 }
 
-export function parseOptionalProfileParams(params: URLSearchParams): Partial<Pick<ApiProfile, 'svgModel' | 'svgReasoningEffort' | 'responseFormatB64Json' | 'timeout'>> {
-  const patch: Partial<Pick<ApiProfile, 'svgModel' | 'svgReasoningEffort' | 'responseFormatB64Json' | 'timeout'>> = {}
+export function parseOptionalProfileParams(params: URLSearchParams): Partial<Pick<ApiProfile, 'svgModel' | 'svgReasoningEffort' | 'responseFormatB64Json' | 'showInModelList' | 'timeout'>> {
+  const patch: Partial<Pick<ApiProfile, 'svgModel' | 'svgReasoningEffort' | 'responseFormatB64Json' | 'showInModelList' | 'timeout'>> = {}
+  const showInModelList = params.get('showInModelList')?.trim().toLowerCase()
+  if (showInModelList === 'true' || showInModelList === 'false') patch.showInModelList = showInModelList === 'true'
+
   const svgModel = params.get('svgModel')
   if (svgModel !== null) patch.svgModel = svgModel.trim() || undefined
   const effort = params.get('svgReasoningEffort')
@@ -33,6 +36,7 @@ export function parseOptionalProfileParams(params: URLSearchParams): Partial<Pic
 
 export interface DefaultApiUrlPatch {
   baseUrl: string
+  showInModelList?: boolean
   svgModel?: string
   svgReasoningEffort?: ReasoningEffort
   responseFormatB64Json?: boolean

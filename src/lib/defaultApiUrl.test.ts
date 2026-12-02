@@ -3,6 +3,12 @@ import { buildApiUrl } from './devProxy'
 import { parseDefaultApiUrl } from './defaultApiUrl'
 
 describe('parseDefaultApiUrl', () => {
+  it('only sets model list visibility for explicit deployment values', () => {
+    expect(parseDefaultApiUrl('https://example.com').showInModelList).toBeUndefined()
+    expect(parseDefaultApiUrl('https://example.com?showInModelList=true').showInModelList).toBe(true)
+    expect(parseDefaultApiUrl('https://example.com?showInModelList=false').showInModelList).toBe(false)
+  })
+
   it.each(['', '   ', ' gpt-image-2.5-flare '])('preserves and trims an explicit image generation model %j', (model) => {
     const params = new URLSearchParams({ apiMode: 'responses', imageGenerationModel: model })
     const parsed = parseDefaultApiUrl(`https://api.example.com?${params}`)

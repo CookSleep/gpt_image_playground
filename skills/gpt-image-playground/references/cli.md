@@ -8,21 +8,21 @@
 
 ```
 gpt-image-playground parameters [--profile <配置 ID>] [--model <模型 ID>] [--all]
-                                [--format <格式>] [--with-images] [--json]
+                                [--format <格式>] [--aspect-ratio <比例>] [--resolution <档位>] [--with-images | --input-count <数量>] [生图参数] [--json]
 ```
 
 查询与应用参数面板共用的选项。默认查询 `generate` 使用的当前配置和模型；`--profile` 查询指定配置，`--model` 查询该配置中的指定模型（省略时查询已选中的模型），`--all` 列出全部配置及其全部模型。`--all` 不与 `--profile`、`--model` 同用。
 
-可用参数、可选值和数量上限会随配置、模型、是否带参考图及输出格式变化。例如，fal.ai 的参考图编辑不能选择 SVG，JPEG 输出不能开启透明背景。
+可用参数、可选值和数量上限会随配置、模型、是否带参考图、输出格式、比例和分辨率变化。例如，fal.ai 的参考图编辑不能选择 SVG，JPEG 输出不能开启透明背景。
 
-默认按“无参考图、使用已保存的输出格式”查询。准备带参考图生成时，加 `--with-images`；准备使用其他输出格式时，加 `--format <格式>`，两项可以同时使用。返回的是这些条件下的参数选项，查询本身不修改设置。
+默认按无参考图和已保存的生图参数查询。用 `--input-count` 指定参考图数量，或用 `--with-images` 查询单张参考图编辑。可组合使用 `generate` 的尺寸、质量、格式等生图参数。
 
 JSON 的 `profiles[].models[]` 包含：
 
 - `model`、`size_mode`：模型和尺寸选择方式。`pixels` 使用具体宽高，`aspect-ratio` 分别选择比例与档位，`seedream` 还支持自动比例和自定义宽高；各模式的设置方法见 [生图参数](settings.md#生图参数params)。
-- `parameters`：按参数名列出的描述。`value` 是已保存的参数按目标配置和查询条件调整后的值，例如目标配置不支持已保存的 SVG 格式时，会返回 PNG。`visible` 表示界面是否展示该项，`enabled` 表示当前条件下是否可设置，`disabled_reason` 说明禁用原因。
-- 枚举参数的 `options` 含各项 `value`、`label`、`enabled` 和必要的 `disabled_reason`。数值参数有 `min`、`max`；`nullable` 表示可以传 `null`；`hint` 提供填写说明。`size.options` 是常用尺寸，仍可输入自定义宽高。
-- `reference_images.max` 是参考图上限；`mask` 表示界面的遮罩可用状态，CLI 暂无上传遮罩的参数。
+- `parameters`：按参数名列出的描述。`value` 是已保存的参数按查询条件调整后的值。显式查询的格式、比例和档位保留输入值，当前组合不可用时，原因见模型的 `unavailable_reason`。`visible` 表示是否显示，`enabled` 表示能否设置，`disabled_reason` 说明禁用原因。
+- 枚举参数的 `options` 含各项 `value`、`label`、`enabled` 和必要的 `disabled_reason`。数值参数有 `min`、`max`，数量或压缩率的取值不连续时用 `allowed_values` 列出可用整数；`nullable` 表示可以传 `null`；`hint` 提供填写说明。`size.options` 是常用尺寸，仍可输入自定义宽高。
+- `reference_images.max` 是当前输出格式的参考图上限，0 表示不支持参考图。`url_required_positions` 列出必须通过链接添加的参考图序号，从 1 开始。`mask` 表示能否使用遮罩，CLI 暂无上传遮罩的参数。
 
 **查询结果示例**：配置使用字节跳动供应商（`provider: "bytedance"`）的 Seedream 5.5，当前选择 2K、1 张 PNG，不带参考图。执行 `parameters --json` 后，模型信息片段如下：
 
@@ -115,13 +115,13 @@ gpt-image-playground history [<任务 ID>…] [--limit <数量>] [--offset <数�
 
 按时间倒序列出任务：任务 ID、状态、提示词、参数、API 配置、模型、创建时间、参考图与结果的图片 ID、图片路径、失败原因。`--limit` 为 1–50，默认 10；`--offset` 跳过前面的任务，用于翻页。给出任务 ID 时只列出这些任务，不受 `--limit` 限制，找不到的列在 `missing` 中。
 
-`params` 是请求参数；`outputs` 按结果顺序列出图片和失败记录，`index` 从 1 开始：
+`status` 为 `running`（生成中）、`recovering`（等待恢复）、`done`（已完成）或 `error`（失败）。`params` 是请求参数，`outputs` 按顺序列出每张图的结果，`index` 从 1 开始：
 
 ```json
 [{"index":1,"image_id":"…","width":1024,"height":1024,"aspect_ratio":"1:1","resolution":"1K"},{"index":2,"error":"生成失败"}]
 ```
 
-成功项包含 `image_id`、`width`、`height`、`aspect_ratio` 和 `resolution`；失败项包含 `error`。图片宽高来自保存的文件，比例和档位据此推算；无法读取图片尺寸时，成功项的四个尺寸字段为 `null`。
+已保存的图片包含 `image_id`、`width`、`height`、`aspect_ratio` 和 `resolution`。比例和档位按文件宽高推算，无法读取时这四个尺寸字段为 `null`。已生成但未下载的图片包含 `url`，有下载错误时附 `download_error`。生成失败的图片包含 `error`。
 
 ## result delete
 

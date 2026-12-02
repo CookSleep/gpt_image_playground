@@ -1,10 +1,49 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
 import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './apiProfiles'
-import { getMaskDisabledReason, getImageOutputOptions, getParamDisabledReasons, getTaskParamSupport, normalizeParamsForSettings } from './paramCompatibility'
+import { getImageEditSupport, getImageOutputOptions, normalizeParamsForSettings, prepareAgentImageRequest } from './paramCompatibility'
+import { getParamDisabledReasons } from './imageModelRules'
 import { getImageParameterControls } from './imageParameterControls'
 
 describe('parameter compatibility', () => {
+  it.each([
+    ['bytedance', 'seedream-5.5', false, ['png', 'jpeg']],
+    ['google', 'gemini-image', false, ['png']],
+    ['xai', 'grok-imagine-image', false, ['jpeg']],
+    ['openai', 'grok-imagine-image', true, ['png']],
+    ['fal', 'xai/grok-imagine-image', false, ['png']],
+  ] as const)('按模型和透明背景列出输出格式：%s/%s，透明 %s', (provider, model, transparent_output, formats) => {
+    const profile = createDefaultOpenAIProfile({ provider, model })
+    const params = { ...DEFAULT_PARAMS, transparent_output }
+    const options = getImageOutputOptions(DEFAULT_SETTINGS, profile, params).formatOptions
+    expect(options.map((option) => option.value)).toEqual(formats)
+    expect(options.every((option) => !option.disabledReason)).toBe(true)
+  })
+
+  it.each([
+    ['fal', 'xai/grok-imagine-image', '1.5K', 'quality'],
+    ['google', 'gemini-2.5-flash-image', '4K', 'thinking_level'],
+  ] as const)('保留 %s/%s 未启用的参数和分辨率候选项', (provider, model, resolution, key) => {
+    const profile = createDefaultOpenAIProfile({ provider, model })
+    const controls = getImageParameterControls(DEFAULT_SETTINGS, profile, DEFAULT_PARAMS).parameters
+    expect(controls[key].visible).toBe(true)
+    expect(controls[key].disabledReason).toBeTruthy()
+    expect(controls.resolution.options).toContainEqual(expect.objectContaining({ value: resolution, disabledReason: '当前模型不支持此分辨率' }))
+    expect(controls.watermark.visible).toBe(false)
+  })
+
+  it.each(['grok-imagine-image', 'gemini-example-image'])('画廊保留 %s 被规则禁用的透明开关，Agent 隐藏开关', (model) => {
+    const profile = createDefaultOpenAIProfile({ provider: 'custom-example', model })
+    const settings = normalizeSettings({ profiles: [profile], customProviders: [{
+      id: profile.provider, name: 'Example', submit: { path: 'image' },
+      capabilityRules: [{ params: { transparent_output: { allowed: [false] } }, reason: '当前接口仅支持不透明图片' }],
+    }] })
+    const gallery = getImageParameterControls(settings, profile, DEFAULT_PARAMS).parameters
+    const agent = getImageParameterControls(settings, profile, DEFAULT_PARAMS, { agent: true }).parameters
+    expect(gallery.transparent_output).toMatchObject({ visible: true, disabledReason: '当前接口仅支持不透明图片' })
+    expect(agent.transparent_output.visible).toBe(false)
+  })
+
   it.each([false, true])('复用旧任务时保留背景开关的含义：%s', (transparent_output) => {
     const params = { ...DEFAULT_PARAMS, background: undefined, transparent_output }
     expect(normalizeParamsForSettings(params, DEFAULT_SETTINGS).background).toBe(transparent_output ? 'transparent' : 'auto')
@@ -27,13 +66,59 @@ describe('parameter compatibility', () => {
     for (const key of ['output_format', 'output_compression', 'moderation', 'complexity'] as const) {
       expect(controls[key].disabledReason).toContain('Codex CLI')
     }
-    expect(getTaskParamSupport(settings, profile).complexity).toBe(false)
-    expect(getMaskDisabledReason(profile)).toBe('Codex CLI 不支持遮罩编辑')
-    expect(getMaskDisabledReason({ ...profile, codexCli: false })).toBeUndefined()
+    expect(getImageOutputOptions(settings, profile, params).paramSupport.complexity).toBe(false)
+    expect(getImageEditSupport(profile, { ...DEFAULT_PARAMS, output_format: 'png' }, DEFAULT_SETTINGS).maskDisabledReason).toBe('Codex CLI 不支持遮罩编辑')
+    expect(getImageEditSupport({ ...profile, codexCli: false }, { ...DEFAULT_PARAMS, output_format: 'png' }, DEFAULT_SETTINGS).maskDisabledReason).toBeUndefined()
     expect(getParamDisabledReasons({ ...profile, codexCli: false }).complexity).toBeUndefined()
   })
   it.each(['google/nano-banana-2.1', 'xai/grok-imagine-image/v2.0/text-to-image', 'bytedance/seedream/v5.5/text-to-image'])('allows automatic ratios for fal.ai %s', (model) => {
     expect(getParamDisabledReasons(createDefaultFalProfile({ model })).autoSize).toBeUndefined()
+  })
+
+  it('自定义编辑接口清除未映射的质量、比例和档位', () => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'grok-imagine-image-2.0-example' })
+    const settings = normalizeSettings({
+      profiles: [profile], activeProfileId: profile.id,
+      customProviders: [{ id: profile.provider, name: 'Example', imageSize: { mode: 'aspect-ratio', ratios: ['auto', '16:9'], resolutions: ['2K'] },
+        submit: { path: 'generate', body: { ratio: '$params.aspect_ratio', resolution: '$resolution.lower', quality: '$params.quality' } },
+        editSubmit: { path: 'edit', body: { images: '$inputImages.dataUrls' } },
+      }],
+    })
+    const params = { ...DEFAULT_PARAMS, aspect_ratio: '16:9', resolution: '2K', quality: 'medium' as const }
+    expect(normalizeParamsForSettings(params, settings)).toMatchObject({ aspect_ratio: '16:9', resolution: '2K', quality: 'medium' })
+    expect(normalizeParamsForSettings(params, settings, { hasInputImages: true })).toMatchObject({ aspect_ratio: undefined, resolution: undefined, quality: 'auto' })
+  })
+
+  it('参考图规则命中时使用服务商上限，其余情况沿用模型默认上限', () => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'seedream-5.5-example' })
+    const settings = normalizeSettings({
+      activeProfileId: profile.id, profiles: [profile],
+      customProviders: [{
+        id: profile.provider, name: 'Example',
+        submit: { path: 'example', body: { format: '$params.output_format', images: '$inputImages.dataUrls' } },
+        capabilityRules: [{ when: { output_format: 'png' }, params: { input_image_count: { max: 12 } } }],
+      }],
+    })
+    expect(getImageEditSupport(profile, { ...DEFAULT_PARAMS, output_format: 'png' }, settings).inputImageLimit).toBe(12)
+    expect(getImageEditSupport(profile, { ...DEFAULT_PARAMS, output_format: 'jpeg' }, settings).inputImageLimit).toBe(10)
+  })
+
+  it('Agent 按编辑接口实际输出的格式检查参考图数量', () => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example' })
+    const settings = normalizeSettings({
+      profiles: [profile], activeProfileId: profile.id,
+      customProviders: [{ id: profile.provider, name: 'Example', capabilityRules: [
+        { when: { output_format: ['jpeg', 'webp', 'gif', 'svg'] }, params: { input_image_count: { max: 1 } } },
+        { when: { output_format: 'png' }, params: { input_image_count: { max: 3 } } },
+      ],
+        submit: { path: 'generate' }, editSubmit: { path: 'edit', disabledParameterValues: { output_format: ['jpeg', 'webp', 'gif', 'svg'] } },
+      }],
+    })
+    const params = { ...DEFAULT_PARAMS, output_format: 'jpeg' as const }
+    const result = prepareAgentImageRequest(settings, profile, params, 2, false)
+    expect(result.params.output_format).toBe('png')
+    expect(result.error).toBeNull()
+    expect(prepareAgentImageRequest(settings, profile, params, 4, false).error).toContain('最多支持 3 张')
   })
 
   it('only disables automatic size for fal.ai GPT Image generation', () => {
@@ -68,12 +153,12 @@ describe('parameter compatibility', () => {
     ['gemini-2.5-flash-image', false],
   ])('captures supported Google controls for %s', (model, thinking) => {
     const profile = createDefaultOpenAIProfile({ provider: 'google', model })
-    expect(getTaskParamSupport(DEFAULT_SETTINGS, profile)).toEqual({ thinking, complexity: false })
+    expect(getImageOutputOptions(DEFAULT_SETTINGS, profile, DEFAULT_PARAMS).paramSupport).toMatchObject({ thinking, complexity: false })
   })
 
   it.each(['gpt-image-2.5', 'gpt-image-2.6'])('uses the Responses image tool model for complexity: %s', (imageGenerationModel) => {
     const profile = createDefaultOpenAIProfile({ apiMode: 'responses', model: 'example-text-model', imageGenerationModel })
-    expect(getTaskParamSupport(DEFAULT_SETTINGS, profile)).toEqual({ thinking: false, complexity: imageGenerationModel === 'gpt-image-2.6' })
+    expect(getImageOutputOptions(DEFAULT_SETTINGS, profile, DEFAULT_PARAMS).paramSupport).toMatchObject({ thinking: false, complexity: imageGenerationModel === 'gpt-image-2.6' })
   })
 
   it('limits OpenAI output count to 10', () => {

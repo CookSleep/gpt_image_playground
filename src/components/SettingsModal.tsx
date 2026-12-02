@@ -27,6 +27,7 @@ import {
   getDefaultApiProfileId,
   isAgentTextApiProfile,
   isOpenAICompatibleProvider,
+  isPristineNewOpenAIProfile,
   mergeImportedSettings,
   normalizeAgentMaxToolRounds,
   normalizeSettings,
@@ -134,26 +135,6 @@ function saveCopyImportUrlOptions(options: CopyImportUrlOptions) {
   } catch {
     // localStorage 不可用时只保留当前会话状态。
   }
-}
-
-function isPristineNewOpenAIProfile(profile: ApiProfile) {
-  const defaultProfile = createDefaultOpenAIProfile({ id: profile.id, name: '新配置' })
-  return profile.name === '新配置' &&
-    profile.provider === 'openai' &&
-    profile.baseUrl === DEFAULT_SETTINGS.baseUrl &&
-    profile.apiKey === '' &&
-    profile.model === DEFAULT_IMAGES_MODEL &&
-    profile.imageGenerationModel === DEFAULT_IMAGES_MODEL &&
-    !profile.svgModel &&
-    !profile.svgReasoningEffort &&
-    profile.timeout === DEFAULT_SETTINGS.timeout &&
-    profile.apiMode === 'images' &&
-    profile.reasoningEffort === undefined &&
-    profile.codexCli === false &&
-    profile.apiProxy === defaultProfile.apiProxy &&
-    profile.streamImages === defaultProfile.streamImages &&
-    profile.streamPartialImages === defaultProfile.streamPartialImages &&
-    profile.transparentBackgroundMethod === defaultProfile.transparentBackgroundMethod
 }
 
 function getImportedProfileFromMergedSettings(
@@ -1020,7 +1001,7 @@ export default function SettingsModal() {
         const mergedDraft = mergeImportedSettings(draft, imported)
         const importedProfile = getImportedProfileFromMergedSettings(mergedDraft, previousProfileIds, imported)
         const importedProfileAlreadyExisted = previousProfileIds.has(importedProfile.id)
-        const shouldReplaceActiveProfile = !editingCustomProviderId && isPristineNewOpenAIProfile(activeProfile) && !importedProfileAlreadyExisted
+        const shouldReplaceActiveProfile = !editingCustomProviderId && !importedProfileAlreadyExisted && !presetProfileIds.has(activeProfile.id) && isPristineNewOpenAIProfile(activeProfile)
         const switchedToExistingProfile = !shouldReplaceActiveProfile && importedProfileAlreadyExisted
         const nextDraft = shouldReplaceActiveProfile
           ? normalizeSettings({

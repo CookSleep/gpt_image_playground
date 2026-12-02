@@ -12,6 +12,17 @@ const falMock = vi.hoisted(() => ({
 vi.mock('@fal-ai/client', () => ({ createFalClient: vi.fn(() => falMock) }))
 
 describe('callFalAiImageApi', () => {
+  it.each([
+    ['1281×721', [], { width: 1280, height: 720 }],
+    ['auto', [], { width: 1360, height: 1024 }],
+    ['auto', ['data:image/png;base64,YQ=='], 'auto'],
+  ] as const)('普通模型将有效尺寸 %s 传给 SDK', async (size, inputs, expected) => {
+    falMock.subscribe.mockResolvedValue({ requestId: 'example', data: { images: [{ b64_json: 'aW1hZ2U=' }] } })
+    const profile = createDefaultFalProfile({ model: 'example/image', apiKey: 'example' })
+    await callFalAiImageApi({ settings: DEFAULT_SETTINGS, prompt: 'example', params: { ...DEFAULT_PARAMS, size }, inputImageDataUrls: [...inputs] }, profile)
+    expect(falMock.subscribe.mock.calls[0][1].input.image_size).toEqual(expected)
+  })
+
   it('Grok 2.0 接受 5 张参考图，6 张在请求前被拒绝', async () => {
     falMock.subscribe.mockResolvedValue({ requestId: 'req-1', data: { images: [{ b64_json: 'aW1hZ2U=' }] } })
     const profile = createDefaultFalProfile({ model: 'xai/grok-imagine-image/v2.0' })

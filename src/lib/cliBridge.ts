@@ -1,9 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_COMPLEXITIES, OUTPUT_FORMATS, type ApiProfile, type AppSettings, type InputImage, type TaskParams, type TaskRecord } from '../types'
+import { OUTPUT_IMAGE_COUNT_RANGE, OUTPUT_COMPRESSION_RANGE, GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_PARAMETER_VALUES, IMAGE_BACKGROUNDS, IMAGE_THINKING_LEVELS, type ApiProfile, type AppSettings, type InputImage, type TaskParams, type TaskRecord } from '../types'
+import { isImageParameterValue } from './imageParameterValues'
 import {
   createDefaultOpenAIProfile,
-  createSettingsForApiProfile,
   getActiveApiProfile,
   getCustomProviderDefinition,
   normalizeSettings,
@@ -15,13 +15,14 @@ import {
 import { requestBrowserNotificationPermission } from './browserNotification'
 import { ensureImageCached, ensureImageDimensionsCached } from './imageCache'
 import { toReferenceImage } from './inputImages'
-import { assertInputImageLimit, getInputImageLimit } from './inputImageLimits'
-import { getMaskDisabledReason, normalizeParamsForSettings } from './paramCompatibility'
-import { getImageParameterControls } from './imageParameterControls'
+import { getInputImageProfile } from './inputImageLimits'
+import { getImageParameterPatch, type ImageParameterContext } from './paramCompatibility'
+import { getImageModelFields } from './imageModelParams'
 import { getImageModelFamily } from './imageModels'
-import { getImageModelOptions } from './imageModelParams'
-import { resolveCustomProviderModel } from './imageProviderMappings'
-import { getTaskOutputSlots } from './taskState'
+import { getCustomRequestCapabilities } from './customProviderCapabilities'
+import { getImageSizeMode } from './imageModelRules'
+import { getImageParameterControls } from './imageParameterControls'
+import { getGeneratedImageCount, getTaskLifecycle, getTaskOutputSlots } from './taskState'
 import { getActualRatioAndResolution, normalizeSeedreamImageSize, SEEDREAM_RESOLUTIONS } from './size'
 import { shouldUseApiProxy } from './devProxy'
 import { fetchProviderModels } from './providerModels'
@@ -70,8 +71,6 @@ const PROFILE_FIELDS = new Set([
   'reasoningEffort', 'codexCli', 'apiProxy', 'responseFormatB64Json', 'streamImages', 'streamPartialImages', 'transparentBackgroundMethod', 'svgModel', 'svgReasoningEffort',
 ])
 
-const QUALITIES = ['auto', 'low', 'medium', 'high', 'xhigh', 'max']
-
 const text = (value: string): CliReply => ({ text: value, data: { message: value } })
 const json = (value: unknown): CliReply => ({ text: JSON.stringify(value, null, 2), data: value })
 
@@ -102,55 +101,48 @@ function describeProfile(settings: AppSettings, profile: ApiProfile) {
   }
 }
 
-/** 校验并解析生图参数，只返回传入的字段 */
-function parseParams(args: Record<string, unknown>, settings = getSettings(), hasInputImages?: boolean) {
-  const profile = getActiveApiProfile(settings)
-  const provider = getCustomProviderDefinition(settings, profile.provider)
-  const imageSize = provider ? resolveCustomProviderModel(provider, profile.model).imageSize : undefined
-  const family = getImageModelFamily(profile)
-  const options = imageSize?.mode === 'pixels' || (!imageSize && !family) ? null : getImageModelOptions(profile, imageSize)
+function getParameterError(controls: ReturnType<typeof getImageParameterControls>, key: keyof TaskParams, value: unknown) {
+  const control = controls.parameters[key]
+  if (control.disabledReason) return `${key}：${control.disabledReason}`
+  if (control.type === 'integer' && typeof value === 'number' && control.max !== undefined && value > control.max) {
+    return `${key} 最大值为 ${control.max}`
+  }
+  if (control.type === 'integer' && typeof value === 'number' && control.min !== undefined && value < control.min) {
+    return `${key} 最小值为 ${control.min}`
+  }
+  const option = control.options?.find((item) => item.value === value)
+  if (option?.disabledReason) return `${key}=${value}：${option.disabledReason}`
+  if (control.type !== 'enum' || option) {
+    const reason = controls.output.valueReason(key, value)
+    return reason ? `${key}：${reason}` : undefined
+  }
+  if (key === 'background' && value === 'transparent' && controls.output.transparentReason) return controls.output.transparentReason
+  const allowed = control.options?.filter((item) => !item.disabledReason).map((item) => item.value)
+  return allowed?.length ? `${key} 只能是 ${allowed.join('、')}` : `当前配置不支持 ${key}=${value}`
+}
+
+function getParamsPatch(args: Record<string, unknown>) {
   const patch: Partial<TaskParams> = {}
   if (args.size !== undefined && (args.aspect_ratio !== undefined || args.resolution !== undefined)) {
     throw new Error('size 与 aspect_ratio、resolution 请分开设置')
   }
   if (args.size !== undefined) {
     if (typeof args.size !== 'string' || !args.size.trim()) throw new Error('size 必须是非空字符串')
-    if (options && (family !== 'seedream' || imageSize?.mode === 'aspect-ratio')) throw new Error('当前配置使用比例和档位，请设置 aspect_ratio、resolution')
     patch.size = args.size.trim()
-    if (family === 'seedream' && !imageSize) {
-      const size = patch.size.toUpperCase()
-      if (size === 'AUTO' || (SEEDREAM_RESOLUTIONS as readonly string[]).includes(size)) {
-        patch.aspect_ratio = 'auto'
-        if (size !== 'AUTO') patch.resolution = size
-      } else {
-        if (!normalizeSeedreamImageSize(patch.size)) throw new Error(`Seedream size 必须是 auto、${SEEDREAM_RESOLUTIONS.join('、')} 或正整数宽高（如 1281x721）`)
-        patch.aspect_ratio = 'custom'
-        patch.resolution = undefined
-      }
-    }
   }
   if (args.aspect_ratio !== undefined) {
-    if (!options) throw new Error('当前配置使用具体宽高，请设置 size')
-    if (typeof args.aspect_ratio !== 'string' || !options.ratios.includes(args.aspect_ratio.trim())) throw new Error(`aspect_ratio 只能是 ${options.ratios.join('、')}`)
+    if (typeof args.aspect_ratio !== 'string') throw new Error('aspect_ratio 必须是字符串')
     patch.aspect_ratio = args.aspect_ratio.trim()
   }
   if (args.resolution !== undefined) {
-    if (!options?.resolutions.length) throw new Error('当前配置不支持设置分辨率档位')
-    if (typeof args.resolution !== 'string' || !options.resolutions.includes(args.resolution.trim().toUpperCase())) throw new Error(`resolution 只能是 ${options.resolutions.join('、')}`)
+    if (typeof args.resolution !== 'string') throw new Error('resolution 必须是字符串')
     patch.resolution = args.resolution.trim().toUpperCase()
-    if (family === 'seedream' && useStore.getState().params.aspect_ratio === 'custom' && patch.aspect_ratio === undefined) patch.aspect_ratio = 'auto'
   }
-  if (args.quality !== undefined) {
-    if (typeof args.quality !== 'string' || !QUALITIES.includes(args.quality)) throw new Error(`quality 只能是 ${QUALITIES.join('、')}`)
-    patch.quality = args.quality as TaskParams['quality']
-  }
-  if (args.complexity !== undefined) {
-    if (!IMAGE_COMPLEXITIES.includes(args.complexity as TaskParams['complexity'])) throw new Error(`complexity 只能是 ${IMAGE_COMPLEXITIES.join('、')}`)
-    patch.complexity = args.complexity as TaskParams['complexity']
-  }
-  if (args.output_format !== undefined) {
-    if (!OUTPUT_FORMATS.includes(args.output_format as TaskParams['output_format'])) throw new Error(`output_format 只能是 ${OUTPUT_FORMATS.join('、')}`)
-    patch.output_format = args.output_format as TaskParams['output_format']
+  for (const [key, choices] of Object.entries(IMAGE_PARAMETER_VALUES)) {
+    const value = args[key]
+    if (value === undefined) continue
+    if (!isImageParameterValue(choices, value)) throw new Error(`${key} 只能是 ${choices.join('、')}`)
+    Object.assign(patch, { [key]: value })
   }
   for (const [key, range] of [['frame_count', GIF_FRAME_COUNT_RANGE], ['frame_duration_ms', GIF_FRAME_DURATION_RANGE]] as const) {
     const value = args[key]
@@ -160,52 +152,90 @@ function parseParams(args: Record<string, unknown>, settings = getSettings(), ha
     }
     patch[key] = value
   }
-  if (args.moderation !== undefined) {
-    if (args.moderation !== 'auto' && args.moderation !== 'low') throw new Error('moderation 只能是 auto、low')
-    patch.moderation = args.moderation
-  }
   if (args.output_compression !== undefined) {
     const value = args.output_compression
-    if (value !== null && (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 100)) {
-      throw new Error('output_compression 必须是 0–100 的整数或 null')
+    if (value !== null && (typeof value !== 'number' || !Number.isInteger(value) || value < OUTPUT_COMPRESSION_RANGE.min || value > OUTPUT_COMPRESSION_RANGE.max)) {
+      throw new Error(`output_compression 必须是 ${OUTPUT_COMPRESSION_RANGE.min}–${OUTPUT_COMPRESSION_RANGE.max} 的整数或 null`)
     }
     patch.output_compression = value
   }
   if (args.n !== undefined) {
-    if (typeof args.n !== 'number' || !Number.isInteger(args.n) || args.n < 1) throw new Error('n 必须是正整数')
+    if (typeof args.n !== 'number' || !Number.isInteger(args.n) || args.n < OUTPUT_IMAGE_COUNT_RANGE.min) throw new Error('n 必须是正整数')
     patch.n = args.n
   }
   if (args.transparent_output !== undefined) {
     if (typeof args.transparent_output !== 'boolean') throw new Error('transparent_output 必须是 true 或 false')
     patch.transparent_output = args.transparent_output
-    if (!family || family === 'seedream') patch.background = args.transparent_output ? 'transparent' : 'opaque'
   }
-  if (args.watermark !== undefined && family === 'seedream') {
+  if (args.watermark !== undefined) {
     if (typeof args.watermark !== 'boolean') throw new Error('watermark 必须是 true 或 false')
     patch.watermark = args.watermark
   }
-  if (args.background !== undefined && (!family || family === 'seedream')) {
-    if (args.background !== 'auto' && args.background !== 'transparent' && args.background !== 'opaque') throw new Error('background 只能是 auto、transparent、opaque')
+  if (args.background !== undefined) {
+    if (!isImageParameterValue(IMAGE_BACKGROUNDS, args.background)) throw new Error(`background 只能是 ${IMAGE_BACKGROUNDS.join('、')}`)
+    if (patch.transparent_output !== undefined && patch.transparent_output !== (args.background === 'transparent')) {
+      throw new Error('background 与 transparent_output 的设置冲突')
+    }
     patch.background = args.background
-    patch.transparent_output = args.background === 'transparent'
   }
-  if (patch.output_format === 'jpeg' && patch.transparent_output) throw new Error('JPEG 不支持透明背景')
-  const controls = getImageParameterControls(settings, profile, { ...useStore.getState().params, ...patch }, { hasInputImages })
   for (const key of ['google_search', 'image_search'] as const) {
     if (args[key] === undefined) continue
     if (typeof args[key] !== 'boolean') throw new Error(`${key} 必须是 true 或 false`)
-    if (controls.parameters[key].disabledReason) throw new Error(controls.parameters[key].disabledReason)
     patch[key] = args[key]
   }
   if (args.thinking_level !== undefined) {
-    if (controls.parameters.thinking_level.disabledReason) throw new Error(controls.parameters.thinking_level.disabledReason)
-    if (!controls.parameters.thinking_level.options?.some((option) => option.value === args.thinking_level && !option.disabledReason)) throw new Error('当前配置不支持此思考等级，请用 parameters 查询可选值')
-    patch.thinking_level = args.thinking_level as TaskParams['thinking_level']
+    if (!isImageParameterValue(IMAGE_THINKING_LEVELS, args.thinking_level)) throw new Error(`thinking_level 只能是 ${IMAGE_THINKING_LEVELS.join('、')}`)
+    patch.thinking_level = args.thinking_level
   }
-  if (controls.output.transparent && controls.output.transparentReason && (hasInputImages !== undefined || patch.transparent_output)) {
-    throw new Error(controls.output.transparentReason)
-  }
+
   return patch
+}
+
+/** 查询、设置和生成共用显式参数及其别名的校验结果。 */
+function resolveCliParams(args: Record<string, unknown>, settings: AppSettings, profile: ApiProfile, draft: TaskParams, context: ImageParameterContext, input = getParamsPatch(args)) {
+  const patch = getImageParameterPatch(draft, input)
+  const family = getImageModelFamily(profile)
+  const provider = getCustomProviderDefinition(settings, profile.provider)
+  const edit = context.inputImageCount !== undefined ? context.inputImageCount > 0 : Boolean(context.hasInputImages)
+  const sizeMode = getImageSizeMode(family, getCustomRequestCapabilities(provider, profile, edit))
+  let explicitError: string | undefined
+  if (sizeMode === 'seedream' && patch.size !== undefined) {
+    const size = patch.size.toUpperCase()
+    if (size === 'AUTO' || (SEEDREAM_RESOLUTIONS as readonly string[]).includes(size)) {
+      patch.aspect_ratio = 'auto'
+      if (size !== 'AUTO') patch.resolution = size
+    } else if (normalizeSeedreamImageSize(patch.size)) {
+      patch.aspect_ratio = 'custom'
+      patch.resolution = undefined
+    } else {
+      explicitError = `Seedream size 必须是 auto、${SEEDREAM_RESOLUTIONS.join('、')} 或正整数宽高（如 1281x721）`
+    }
+  } else if (sizeMode === 'seedream' && patch.resolution !== undefined && draft.aspect_ratio === 'custom' && patch.aspect_ratio === undefined) {
+    patch.aspect_ratio = 'auto'
+  }
+  if (args.transparent_output !== undefined && args.background === undefined && getImageModelFields(family).background && !context.agent) {
+    patch.background = patch.transparent_output ? 'transparent' : 'opaque'
+  }
+
+  const controls = getImageParameterControls(settings, profile, { ...draft, ...patch }, { ...context, explicitParams: input, formatPolicy: 'requested' })
+  for (const key of ['quality', 'complexity', 'moderation'] as const) {
+    const value = controls.output.choices[key].value
+    if (args[key] === undefined && value !== undefined && key in controls.draftChanges) Object.assign(patch, { [key]: value })
+  }
+  if (args.output_format !== undefined) explicitError ??= controls.output.formatError
+  if (args.transparent_output !== undefined && patch.background) explicitError ??= controls.output.valueReason('background', patch.background)
+  for (const key of Object.keys(controls.parameters) as Array<keyof TaskParams>) {
+    if (args[key] === undefined) continue
+    if (key === 'size') {
+      const selecting = sizeMode === 'seedream' && patch.aspect_ratio === 'auto' ? patch.resolution ? 'tier' : 'ratio' : undefined
+      explicitError ??= controls.parameters.size.disabledReason ?? controls.output.resolveSizeSelection(patch, selecting).error
+      if (!explicitError) patch.size = controls.params.size
+    } else {
+      explicitError ??= getParameterError(controls, key, patch[key])
+    }
+  }
+  if (patch.transparent_output && controls.output.transparent) explicitError ??= controls.output.transparentReason
+  return { patch, controls, explicitError, error: explicitError ?? controls.error }
 }
 
 /** 图片文件在应用数据目录中的路径；name 是 --output 复制时用的文件名，同一任务多张时加序号 */
@@ -220,6 +250,7 @@ async function imageFiles(ids: string[], fileNameBase: string) {
 
 async function describeTaskOutputs(task: TaskRecord) {
   return Promise.all(getTaskOutputSlots(task).map(async (slot) => {
+    if (slot.remoteOutput) return { index: slot.requestIndex + 1, url: slot.remoteOutput.url, download_error: slot.remoteOutput.downloadError }
     if (!slot.imageId) return { index: slot.requestIndex + 1, error: slot.error }
     const dimensions = await ensureImageDimensionsCached(slot.imageId)
     const actual = getActualRatioAndResolution(dimensions ? `${dimensions.width}x${dimensions.height}` : undefined, task.params)
@@ -242,14 +273,20 @@ async function generateImage(requestId: number, args: Record<string, unknown>): 
   if (!prompts.length) throw new Error('提示词不能为空')
 
   // submitTask 遇到这些情况只在界面上提示，这里先检查，把原因交给命令行
-  const profileError = validateApiProfile(getActiveApiProfile(getSettings()))
+  const state = useStore.getState()
+  const settings = normalizeSettings(state.settings)
+  const profile = getActiveApiProfile(settings)
+  const profileError = validateApiProfile(profile)
   if (profileError) throw new Error(`应用启用的 API 配置不完整：${profileError}`)
-  if (useStore.getState().batchProgress) throw new Error('应用正在批量提交任务，请等它完成后再试')
+  if (state.batchProgress) throw new Error('应用正在批量提交任务，请等它完成后再试')
 
   const references = Array.isArray(args.reference_images) ? args.reference_images : []
-  assertInputImageLimit(getActiveApiProfile(getSettings()), references.length)
-  const params = parseParams(args, getSettings(), references.length > 0)
+  const { patch, controls, error } = resolveCliParams(args, settings, profile, state.params, {
+    inputImageCount: references.length,
+  })
+  if (error) throw new Error(error)
   const inputImages: InputImage[] = []
+  const inputImageUrls: (string | null)[] = []
   for (const item of references) {
     if (typeof item !== 'string') throw new Error('参考图中有无法识别的项')
     if (item.startsWith('data:')) {
@@ -258,19 +295,24 @@ async function generateImage(requestId: number, args: Record<string, unknown>): 
       const image = await createInputImageFromFile(new File([blob], 'image', { type: blob.type }))
       if (!image) throw new Error('参考图中有无法识别的图片')
       inputImages.push(image)
+      inputImageUrls.push(null)
       continue
     }
     const dataUrl = await ensureImageCached(item)
     if (!dataUrl) throw new Error(`找不到参考图中的图片 ID：${item}`)
-    inputImages.push(await toReferenceImage(item, dataUrl))
+    const image = await toReferenceImage(item, dataUrl)
+    inputImages.push(image)
+    inputImageUrls.push(state.imageSourceUrls[image.id] ?? null)
   }
 
-  if (Object.keys(params).length) useStore.getState().setParams(params)
-  const taskIds = await submitTask({ input: { prompts, inputImages } })
+  const urlError = controls.output.request?.inputUrlError(inputImageUrls)
+  if (urlError) throw new Error(urlError)
+  if (Object.keys(patch).length) useStore.getState().setParams(patch)
+  const taskIds = await submitTask({ input: { prompts, inputImages, inputImageUrls, settings, prepared: controls } })
   if (!taskIds.length) throw new Error('应用没有创建任务，原因见应用中的提示')
   // 命令行中途被中断时，凭这些 ID 用 history 查结果
   await invoke('cli_progress', { id: requestId, text: `已提交任务：${taskIds.join('、')}` })
-  await Promise.all(taskIds.map((id) => waitForTaskSettled(id, () => false)))
+  await Promise.all(taskIds.map((id) => waitForTaskSettled(id)))
   const tasks = taskIds.map((id) => useStore.getState().tasks.find((task) => task.id === id))
 
   const files: Array<{ path: string, name: string }> = []
@@ -283,7 +325,7 @@ async function generateImage(requestId: number, args: Record<string, unknown>): 
       results.push({ task_id: taskIds[idx], status: 'deleted' })
       continue
     }
-    if (task.status === 'error' || !task.outputImages.length) {
+    if (task.status === 'error' || !getGeneratedImageCount(task)) {
       const error = task.error || '没有返回图片'
       lines.push(`${label}任务 ${task.id} 失败：${error}`)
       results.push({ task_id: task.id, status: 'error', error })
@@ -291,12 +333,12 @@ async function generateImage(requestId: number, args: Record<string, unknown>): 
     }
     const taskFiles = await imageFiles(task.outputImages, `task-${task.id}`)
     files.push(...taskFiles)
-    const failed = task.outputErrors?.length ? `；另有 ${task.outputErrors.length} 张失败` : ''
-    lines.push(`${label}任务 ${task.id} 完成${failed}，图片：`, ...taskFiles.map((file) => `  ${file.path}`))
+    const failed = task.outputErrors?.length ? '（部分失败）' : ''
+    lines.push(`${label}任务 ${task.id} 完成${failed}，图片：`, ...taskFiles.map((file) => `  ${file.path}`), ...(task.remoteOutputs ?? []).map((output) => `  未下载：${output.url}`))
     results.push({ task_id: task.id, status: 'done', image_ids: task.outputImages, files: taskFiles.map((file) => file.path), failed_images: task.outputErrors?.length ?? 0, outputs: await describeTaskOutputs(task) })
   }
   if (taskIds.length < prompts.length) lines.push(`批量提交被停止，只开始了 ${taskIds.length} / ${prompts.length} 条`)
-  if (!files.length) throw new Error(lines.join('\n'))
+  if (!files.length && !tasks.some((task) => task?.status === 'done' && task.remoteOutputs?.length)) throw new Error(lines.join('\n'))
   return { text: lines.join('\n'), data: { tasks: results, submitted: taskIds.length, requested: prompts.length, files: files.map((file) => file.path) }, files }
 }
 
@@ -312,7 +354,7 @@ async function listHistory(args: Record<string, unknown>) {
     ...(missing.length ? { missing } : {}),
     tasks: await Promise.all(tasks.map(async (task) => ({
       task_id: task.id,
-      status: task.status,
+      status: getTaskLifecycle(task),
       prompt: task.prompt,
       params: task.params,
       profile: task.apiProfileName,
@@ -354,14 +396,18 @@ async function deleteTaskResult(args: Record<string, unknown>) {
 function describeParameters(args: Record<string, unknown>) {
   const settings = getSettings()
   if (args.all && (args.profile_id !== undefined || args.model !== undefined)) throw new Error('--all 不与 --profile、--model 同时使用')
-  if (args.output_format !== undefined && !OUTPUT_FORMATS.includes(args.output_format as TaskParams['output_format'])) throw new Error(`output_format 只能是 ${OUTPUT_FORMATS.join('、')}`)
   const selected = settings.profiles.find((profile) => profile.id === (args.profile_id ?? settings.activeProfileId))
   if (!args.all && !selected) throw new Error(`找不到 API 配置：${args.profile_id}`)
-  const context = { hasInputImages: args.has_input_images === true }
+  const draft = useStore.getState().params
+  const count = args.input_image_count ?? (args.has_input_images ? 1 : 0)
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('参考图数量必须是非负整数')
+  if (args.has_input_images && args.input_image_count !== undefined) throw new Error('--with-images 不与 --input-count 同时使用')
+  const context = { inputImageCount: count }
+  const patch = getParamsPatch(args)
   const profiles = args.all ? settings.profiles : [selected!]
   return {
     active_profile_id: settings.activeProfileId,
-    context: { has_input_images: context.hasInputImages, output_format: args.output_format ?? useStore.getState().params.output_format },
+    context: { has_input_images: count > 0, ...(args.input_image_count !== undefined ? { input_image_count: count } : {}), output_format: draft.output_format, ...patch },
     profiles: profiles.map((profile) => {
       const provider = getCustomProviderDefinition(settings, profile.provider)
       const models = args.all ? splitModelList(profile.model) : [args.model ?? resolveApiProfileModel(profile, undefined, provider).model]
@@ -370,23 +416,28 @@ function describeParameters(args: Record<string, unknown>) {
         id: profile.id, name: profile.name, provider: profile.provider,
         models: (models as string[]).map((model) => {
           const resolved = resolveApiProfileModel(profile, model, provider)
-          const params = normalizeParamsForSettings({ ...useStore.getState().params, ...(args.output_format !== undefined ? { output_format: args.output_format as TaskParams['output_format'] } : {}) }, createSettingsForApiProfile(settings, resolved), context)
-          const controls = getImageParameterControls(settings, resolved, params, context)
-          const maskReason = getMaskDisabledReason(resolved, params.output_format)
+          const result = resolveCliParams(args, settings, resolved, draft, context, patch)
+          const controls = result.controls
+          const keys = Object.keys(controls.parameters) as Array<keyof TaskParams>
+          const maskReason = controls.output.maskDisabledReason
+          const urlPositions = [...controls.output.urlSlots ?? []].filter((idx) => idx < controls.output.inputImageLimit).map((idx) => idx + 1)
           return {
             model, size_mode: controls.sizeMode,
-            parameters: Object.fromEntries((Object.keys(controls.parameters) as Array<keyof TaskParams>).map((key) => {
+            ...(result.error ? { unavailable_reason: result.error } : {}),
+            parameters: Object.fromEntries(keys.map((key) => {
               const control = controls.parameters[key]
+              const value = result.explicitError && args[key] !== undefined ? result.patch[key] : controls.params[key]
               return [key, {
-                type: control.type, value: params[key] ?? (control.type === 'boolean' ? false : key === 'thinking_level' ? 'auto' : null), visible: control.visible, enabled: !control.disabledReason,
+                type: control.type, value: value ?? (control.type === 'boolean' ? false : key === 'thinking_level' ? 'auto' : null), visible: control.visible, enabled: !control.disabledReason,
                 ...(control.disabledReason ? { disabled_reason: control.disabledReason } : {}),
-                ...(control.options ? { options: control.options.map((option) => ({ value: option.value, label: option.label, enabled: !control.disabledReason && !option.disabledReason, ...(option.disabledReason ? { disabled_reason: option.disabledReason } : {}) })) } : {}),
+                ...(control.options ? { options: control.options.map((option) => ({ value: control.type === 'boolean' ? option.value === 'true' : option.value, label: option.label, enabled: !control.disabledReason && !option.disabledReason, ...(option.disabledReason ? { disabled_reason: option.disabledReason } : {}) })) } : {}),
                 ...(control.min !== undefined ? { min: control.min, max: control.max } : {}),
-                ...(control.nullable ? { nullable: true } : {}),
+                ...(control.allowedValues ? { allowed_values: control.allowedValues } : {}),
+                ...(control.nullable !== undefined ? { nullable: control.nullable } : {}),
                 ...(control.hint ? { hint: control.hint } : {}),
               }]
             })),
-            reference_images: { max: getInputImageLimit(resolved) },
+            reference_images: { max: controls.output.inputImageLimit, ...(urlPositions.length ? { url_required_positions: urlPositions } : {}) },
             mask: { enabled: !maskReason, ...(maskReason ? { disabled_reason: maskReason } : {}) },
           }
         }),
@@ -418,14 +469,21 @@ async function updateSettings(args: Record<string, unknown>) {
     if (!settings.profiles.some((profile) => profile.id === activeId)) throw new Error(`找不到 API 配置：${activeId}`)
     if (isPresetConfigOnlyEnabled() && !getPresetProfileIds().has(activeId)) throw new Error('应用只允许使用预置的 API 配置')
   }
+  const nextSettings = normalizeSettings({ ...settings, ...patch, activeProfileId: activeId ?? settings.activeProfileId })
+  const state = useStore.getState()
+  const profile = getInputImageProfile({
+    settings: nextSettings, appMode: state.appMode, reusedTaskApiModel: state.reusedTaskApiModel,
+    reusedTaskApiProfileId: activeId === undefined ? state.reusedTaskApiProfileId : null,
+  })
+  const params = isObject(args.params)
+    ? resolveCliParams(args.params, nextSettings, profile, state.params, { inputImageCount: state.inputImages.length, hasMask: Boolean(state.maskDraft), agent: state.appMode === 'agent' })
+    : undefined
+  if (params?.explicitError) throw new Error(params.explicitError)
   // 与设置页相同：开启任务完成通知前先取得通知权限
   if (patch.taskCompletionNotification === true && !settings.taskCompletionNotification) {
     const result = await requestBrowserNotificationPermission()
     if (!result.ok) throw new Error('系统没有允许通知，无法开启任务完成通知')
   }
-  const params = isObject(args.params)
-    ? parseParams(args.params, normalizeSettings({ ...settings, activeProfileId: activeId ?? settings.activeProfileId }))
-    : {}
   if (isObject(args.proxy)) {
     const proxy = { ...await getProxySetting(), ...args.proxy }
     if (proxy.mode !== 'system' && proxy.mode !== 'none' && proxy.mode !== 'custom') throw new Error('proxy.mode 只能是 system、none、custom')
@@ -437,7 +495,7 @@ async function updateSettings(args: Record<string, unknown>) {
     if (activeId !== undefined) useStore.getState().setReusedTaskApiProfile(null)
     commit({ ...settings, ...patch, ...(activeId !== undefined ? { activeProfileId: activeId } : {}) } as AppSettings)
   }
-  if (Object.keys(params).length) useStore.getState().setParams(params)
+  if (params && Object.keys(params.patch).length) useStore.getState().setParams(params.patch)
 
   const saved = await describeSettings()
   return json({

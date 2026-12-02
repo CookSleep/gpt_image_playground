@@ -2,12 +2,28 @@
   "profiles": [
     {
       "id": "example-openai",
-      "name": "示例配置",
+      "isDefault": true,
+      "showInModelList": false,
+      "name": "OpenAI 兼容",
       "provider": "openai",
-      "baseUrl": "https://api.example.com/v1",
-      "model": "gpt-image-2.6-sunburst",
-      "apiMode": "images",
-      "isDefault": true
+      "baseUrl": "https://api.openai.com/v1",
+      "model": "gpt-image-2.6-sunburst"
+    },
+    {
+      "id": "example-google",
+      "showInModelList": false,
+      "name": "Google",
+      "provider": "google",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+      "model": "gemini-nano-banana-2.1"
+    },
+    {
+      "id": "example-xai",
+      "showInModelList": false,
+      "name": "xAI",
+      "provider": "xai",
+      "baseUrl": "https://api.x.ai/v1",
+      "model": "grok-imagine-image-2.0"
     }
   ]
 }

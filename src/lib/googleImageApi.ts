@@ -1,29 +1,24 @@
 import type { ApiProfile } from '../types'
-import { assertInputImageLimit } from './inputImageLimits'
 import { buildApiUrl, readClientDevProxyConfig } from './devProxy'
-import { getImageModelParams } from './imageModelParams'
-import { getImageSearchSupport, getImageThinkingSupport, parseImageSearchGrounding } from './imageSearch'
-import { assertImageInputPayloadSize, createRequestTimeoutError, getApiErrorMessage, callConcurrentImageRequests, type CallApiOptions, type CallApiResult } from './imageApiShared'
-import { getImageRequestExecution } from './imageRequestExecution'
+import { parseImageSearchGrounding } from './imageSearch'
+import { prepareImageApiRequest, assertImageInputPayloadSize, createRequestTimeoutError, getApiErrorMessage, callConcurrentImageRequests, type CallApiOptions, type CallApiResult } from './imageApiShared'
 import { apiFetch } from './platform'
 
-export async function callGoogleImageApi(opts: CallApiOptions, profile: ApiProfile): Promise<CallApiResult> {
-  assertInputImageLimit(profile, opts.inputImageDataUrls.length)
+export async function callGoogleImageApi(opts: CallApiOptions, profile: ApiProfile, prepared = prepareImageApiRequest(opts.settings, profile, opts.params, opts.inputImageDataUrls.length, opts)): Promise<CallApiResult> {
+  opts = { ...opts, params: prepared.params }
   // generateContent 没有 n 参数，多张使用独立请求，不传多轮历史。
-  return getImageRequestExecution(profile, opts.params, opts.inputImageDataUrls.length > 0).concurrent
-    ? callConcurrentImageRequests(opts, (options) => callGoogleImageApiSingle(options, profile))
-    : callGoogleImageApiSingle(opts, profile)
+  const callSingle = (options: CallApiOptions) => callGoogleImageApiSingle(options, profile, !prepared.output.search.imageSearch)
+  return prepared.output.concurrent
+    ? callConcurrentImageRequests(opts, callSingle)
+    : callSingle(opts)
 }
 
-async function callGoogleImageApiSingle(opts: CallApiOptions, profile: ApiProfile): Promise<CallApiResult> {
-  if (opts.maskDataUrl) throw new Error('此模型不支持遮罩编辑，请使用参考图和提示词描述修改内容')
-  const params = getImageModelParams(profile, opts.params)
-  const search = getImageSearchSupport(profile)
-  const googleSearch = !search.googleSearch && opts.params.google_search
-  const imageSearch = !search.imageSearch && opts.params.image_search
-  const thinking = getImageThinkingSupport(profile)
-  const thinkingConfig = thinking.levels.includes(opts.params.thinking_level ?? '') ? { thinkingLevel: opts.params.thinking_level!.toUpperCase() } : undefined
-  const tools = googleSearch || imageSearch ? [{ googleSearch: search.imageSearch ? {} : {
+async function callGoogleImageApiSingle(opts: CallApiOptions, profile: ApiProfile, supportsSearchTypes: boolean): Promise<CallApiResult> {
+  const params = opts.params
+  const googleSearch = params.google_search
+  const imageSearch = params.image_search
+  const thinkingConfig = params.thinking_level ? { thinkingLevel: params.thinking_level.toUpperCase() } : undefined
+  const tools = googleSearch || imageSearch ? [{ googleSearch: !supportsSearchTypes ? {} : {
     searchTypes: { ...(googleSearch ? { webSearch: {} } : {}), ...(imageSearch ? { imageSearch: {} } : {}) },
   } }] : undefined
   const parts: Array<Record<string, unknown>> = [{ text: opts.prompt }]

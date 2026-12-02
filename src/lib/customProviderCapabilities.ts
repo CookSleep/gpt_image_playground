@@ -1,20 +1,69 @@
-import type { CustomProviderDefinition, CustomProviderSubmitMapping } from '../types'
+import { MAX_INPUT_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderSubmitMapping } from '../types'
+import { getImageModelFamily } from './imageModels'
 import { resolveCustomProviderModel } from './imageProviderMappings'
 
-function hasNativeTransparentBackgroundMapping(value: unknown): boolean {
-  if (value === '$params.background') return true
-  if (Array.isArray(value)) return value.some(hasNativeTransparentBackgroundMapping)
-  if (!value || typeof value !== 'object') return false
-  return Object.values(value as Record<string, unknown>).some(hasNativeTransparentBackgroundMapping)
+function getSubmitParamMapping(submit: CustomProviderSubmitMapping) {
+  const variables = new Set<string>()
+  const objects = new Set<string>()
+  function collect(value: unknown, nested: boolean) {
+    if (typeof value === 'string' && value.startsWith('$')) {
+      const path = value.replace(/\.0+(?=\d+(?:\.|$))/g, '.')
+      variables.add(path)
+      if (nested) objects.add(path)
+    } else if (Array.isArray(value)) value.forEach((item) => collect(item, nested))
+    else if (nested && value && typeof value === 'object') Object.values(value).forEach((item) => collect(item, true))
+  }
+  for (const value of Object.values(submit.query ?? {})) collect(value, false)
+  if (submit.method !== 'GET') {
+    // multipart 表单会把对象转换成字符串，只有标量和数组元素能传递模板值。
+    for (const value of Object.values(submit.body ?? {})) collect(value, submit.contentType !== 'multipart')
+  }
+  return (param: string) => variables.has(param) || objects.has(param.split('.')[0])
 }
 
-function customProviderSubmitSupportsNativeTransparentBackground(mapping: CustomProviderSubmitMapping): boolean {
-  return hasNativeTransparentBackgroundMapping(mapping.body) || hasNativeTransparentBackgroundMapping(mapping.query)
+/** 按本次请求的模型和编辑模式读取同一份能力配置。 */
+export function getCustomRequestCapabilities(provider: CustomProviderDefinition | null | undefined, profile: ApiProfile, edit = false) {
+  if (!provider) return undefined
+  const model = resolveCustomProviderModel(provider, profile.model)
+  const submit = edit ? model.editSubmit ?? model.submit : model.submit
+  const maps = getSubmitParamMapping(submit)
+  const files = submit.method !== 'GET' && submit.contentType === 'multipart' ? submit.files : undefined
+  const allData = maps('$inputImages.dataUrls') || maps('$inputImages.base64') || Boolean(files?.some((file) => file.source === 'inputImages'))
+  const urlSlots = new Set<number>()
+  let inputLimit = 0
+  for (; inputLimit < MAX_INPUT_IMAGES; inputLimit++) {
+    if (allData || maps(`$inputImages.dataUrls.${inputLimit}`) || maps(`$inputImages.base64.${inputLimit}`)) continue
+    if (!maps('$inputImages.urls') && !maps(`$inputImages.urls.${inputLimit}`)) break
+    urlSlots.add(inputLimit)
+  }
+  const family = getImageModelFamily(profile)
+  const sizeUsesRatio = model.imageSize?.mode === 'aspect-ratio' || (!model.imageSize && family !== null)
+  const pixelSize = maps('$params.size') || maps('$size.pixels')
+  const seedreamSize = !model.imageSize && family === 'seedream' && pixelSize
+  return {
+    submit,
+    poll: model.poll,
+    maps,
+    aspectRatio: maps('$params.aspect_ratio') || (sizeUsesRatio && maps('$params.size')) || seedreamSize,
+    resolution: maps('$params.resolution') || maps('$resolution.upper') || maps('$resolution.lower') || seedreamSize,
+    quality: maps('$params.quality'),
+    watermark: maps('$params.watermark'),
+    model,
+    mask: maps('$mask.dataUrl') || Boolean(files?.some((file) => file.source === 'mask')),
+    pixelSize,
+    inputLimit,
+    urlSlots,
+    inputUrlError(urls: ReadonlyArray<string | null | undefined>, count = urls.length) {
+      const missing = [...urlSlots].filter((idx) => idx < count && !urls[idx]).length
+      if (missing) return `当前服务商只接受链接参考图，有 ${missing} 张参考图不是通过链接添加的。请在输入框的「+ → 添加链接」中添加，或移除这些参考图后重试。`
+    },
+    imageSize: model.imageSize,
+  }
 }
 
 export function customProviderSupportsNativeTransparentBackground(provider: CustomProviderDefinition, model?: string): boolean {
   // 保存配置时保留任一模型可用的偏好，请求时按实际模型判断。
   const mappings = model === undefined ? [provider, ...provider.modelOverrides ?? []] : [resolveCustomProviderModel(provider, model)]
-  return mappings.some((mapping) => customProviderSubmitSupportsNativeTransparentBackground(mapping.submit)
-    && (!mapping.editSubmit || customProviderSubmitSupportsNativeTransparentBackground(mapping.editSubmit)))
+  return mappings.some((mapping) => getSubmitParamMapping(mapping.submit)('$params.background')
+    && (!mapping.editSubmit || getSubmitParamMapping(mapping.editSubmit)('$params.background')))
 }

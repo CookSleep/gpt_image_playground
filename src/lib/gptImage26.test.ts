@@ -4,7 +4,8 @@ import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_SETTINGS, 
 import { callImageApi } from './api'
 import { appendModerationDetails } from './imageApiShared'
 import { DEFAULT_SVG_MODEL, isGptImage25PlusModel, isGptImage26PlusModel } from './imageModels'
-import { getParamDisabledReasons, normalizeParamsForSettings, supportsTransparentOutput } from './paramCompatibility'
+import { normalizeParamsForSettings, getImageOutputOptions } from './paramCompatibility'
+import { getParamDisabledReasons } from './imageModelRules'
 
 function createSettings(patch: Partial<ApiProfile>) {
   const profile = createDefaultOpenAIProfile({ apiKey: 'test-key', streamImages: false, ...patch })
@@ -283,10 +284,10 @@ describe('GPT Image 2.6 custom providers', () => {
   it('allows transparent SVG and GIF only when the template maps the native background', () => {
     const settings = createCustomSettings('gpt-image-2.6-flare')
     const profile = settings.profiles[0]
-    expect(supportsTransparentOutput(settings, profile, 'png')).toBe(true)
-    expect(supportsTransparentOutput(settings, profile, 'jpeg')).toBe(false)
-    expect(supportsTransparentOutput(settings, profile, 'gif')).toBe(false)
-    expect(supportsTransparentOutput(createSettings({ model: 'gpt-image-2.6-flare' }), createDefaultOpenAIProfile(), 'svg')).toBe(true)
+    expect(getImageOutputOptions(settings, profile, { ...DEFAULT_PARAMS, output_format: 'png' }).transparentReason).toBeUndefined()
+    expect(getImageOutputOptions(settings, profile, { ...DEFAULT_PARAMS, output_format: 'jpeg' }).transparentReason).toBeTruthy()
+    expect(getImageOutputOptions(settings, profile, { ...DEFAULT_PARAMS, output_format: 'gif' }).transparentReason).toBeTruthy()
+    expect(getImageOutputOptions(createSettings({ model: 'gpt-image-2.6-flare' }), createDefaultOpenAIProfile(), { ...DEFAULT_PARAMS, output_format: 'svg' }).transparentReason).toBeUndefined()
   })
 
   it('fills the template and omits fields that do not apply', async () => {

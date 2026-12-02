@@ -15,7 +15,7 @@ import {
 } from './apiProfiles'
 import { isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile } from './presetConfig'
 
-const URL_SETTING_KEYS = ['settings', 'profileId', 'apiUrl', 'apiKey', 'codexCli', 'apiMode', 'model', 'imageGenerationModel', 'profileName', 'reasoningEffort', 'streamImages', 'streamPartialImages', 'transparentBackgroundMethod', 'svgModel', 'svgReasoningEffort', 'responseFormatB64Json', 'timeout']
+const URL_SETTING_KEYS = ['settings', 'profileId', 'apiUrl', 'apiKey', 'codexCli', 'apiMode', 'model', 'imageGenerationModel', 'profileName', 'reasoningEffort', 'streamImages', 'streamPartialImages', 'transparentBackgroundMethod', 'svgModel', 'svgReasoningEffort', 'responseFormatB64Json', 'showInModelList', 'timeout']
 
 function getProfileDedupKey(profile: ApiProfile) {
   return JSON.stringify([
@@ -32,6 +32,7 @@ function getProfileDedupKey(profile: ApiProfile) {
     profile.responseFormatB64Json,
     profile.apiProxy,
     profile.timeout,
+    Boolean(profile.showInModelList),
     profile.codexCli === true,
     profile.streamImages === true,
     profile.streamPartialImages ?? 0,
@@ -199,6 +200,7 @@ function buildPresetConfigOnlySettingsFromUrlParams(currentSettings: Partial<App
           if (typeof matched.imageGenerationModel === 'string') patch.imageGenerationModel = matched.imageGenerationModel.trim()
           if (typeof matched.svgModel === 'string') patch.svgModel = matched.svgModel.trim() || undefined
           if (matched.svgReasoningEffort !== undefined) patch.svgReasoningEffort = normalizeReasoningEffort(matched.svgReasoningEffort)
+          if (typeof matched.showInModelList === 'boolean') patch.showInModelList = matched.showInModelList
           if (typeof matched.timeout === 'number' && Number.isFinite(matched.timeout)) patch.timeout = matched.timeout
           if (typeof matched.apiProxy === 'boolean') patch.apiProxy = matched.apiProxy
           if (typeof matched.responseFormatB64Json === 'boolean') patch.responseFormatB64Json = matched.responseFormatB64Json

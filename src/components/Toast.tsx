@@ -1,4 +1,5 @@
 import { useStore } from '../store'
+import { ExclamationIcon } from './icons'
 
 export default function Toast() {
   const toast = useStore((s) => s.toast)
@@ -15,6 +16,8 @@ export default function Toast() {
             </svg>
           </div>
         )
+      case 'warning':
+        return <ExclamationIcon className="h-5 w-5 text-amber-600 dark:text-amber-400" />
       case 'error':
         return (
           <div className="flex items-center justify-center w-5 h-5 rounded-full bg-red-100 dark:bg-red-900/50 text-red-600 dark:text-red-400">

@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { getAppLayer } from '../../lib/dialogLayers'
-import { getInputImageLimit, getInputImageProfile } from '../../lib/inputImageLimits'
 import { addImageFromUrl, useStore } from '../../store'
 import { isTauri } from '../../lib/platform'
 import { useCloseOnEscape } from '../../hooks/useCloseOnEscape'
@@ -9,11 +8,10 @@ import { usePreventBackgroundScroll } from '../../hooks/usePreventBackgroundScro
 import { LinkIcon } from '../icons'
 
 /** 以图片链接添加参考图：每行一个链接，按顺序下载入库，并记录原链接 */
-export default function AddImageUrlsModal({ onClose }: { onClose: () => void }) {
+export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputImageLimit: number; onClose: () => void }) {
   const [text, setText] = useState('')
   const [errorLines, setErrorLines] = useState<Set<number>>(() => new Set())
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-  const inputImageLimit = useStore((s) => getInputImageLimit(getInputImageProfile(s)))
   const panelRef = useRef<HTMLDivElement>(null)
   const highlightRef = useRef<HTMLDivElement>(null)
 

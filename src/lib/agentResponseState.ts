@@ -1,6 +1,7 @@
 import type { AgentConversation, AgentRound, ResponsesApiResponse, ResponsesOutputItem, TaskRecord } from '../types'
 import { parseBatchImageCallArguments } from './agentApi'
 import { normalizeResponsesOutputItems } from './responsesOutputState'
+import { getGeneratedImageCount, getTaskLifecycle, isTaskActive } from './taskState'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -335,13 +336,13 @@ function createAgentRecoveredToolOutputs(round: AgentRound, tasks: TaskRecord[])
         }
       })()
       const task = tasks.find((task) => task.agentRoundId === round.id && task.agentToolCallId === item.call_id)
-      if (!task || task.status === 'running' || task.falRecoverable || task.customRecoverable) {
+      if (!task || isTaskActive(task)) {
         hasPendingRecoverableCall = true
         continue
       }
 
       recoveredTaskIds.push(task.id)
-      const ok = task.status === 'done' && task.outputImages.length > 0
+      const ok = task.status === 'done' && getGeneratedImageCount(task) > 0
       if (!ok) allSuccessful = false
       additions.push({
         type: 'function_call_output',
@@ -362,7 +363,7 @@ function createAgentRecoveredToolOutputs(round: AgentRound, tasks: TaskRecord[])
       const batchTasks = round.outputTaskIds
         .map((taskId) => tasks.find((task) => task.id === taskId))
         .filter((task): task is TaskRecord => Boolean(task && task.agentBatchCallId === item.call_id))
-      if (batchTasks.length < batchItems.length || batchTasks.some((task) => task.status === 'running' || task.falRecoverable || task.customRecoverable)) {
+      if (batchTasks.length < batchItems.length || batchTasks.some(isTaskActive)) {
         hasPendingRecoverableCall = true
         continue
       }
@@ -370,7 +371,7 @@ function createAgentRecoveredToolOutputs(round: AgentRound, tasks: TaskRecord[])
       recoveredTaskIds.push(...batchTasks.map((task) => task.id))
       const images = batchItems.map((batchItem, index) => {
         const task = batchTasks[index]
-        const ok = task?.status === 'done' && task.outputImages.length > 0
+        const ok = task?.status === 'done' && getGeneratedImageCount(task) > 0
         if (!ok) allSuccessful = false
         return {
           id: batchItem.id,
@@ -407,12 +408,12 @@ export function createReadyAgentRecoveredToolState(round: AgentRound, tasks: Tas
   const roundTasks = round.outputTaskIds
     .map((taskId) => tasks.find((task) => task.id === taskId))
     .filter((task): task is TaskRecord => Boolean(task))
-  if (roundTasks.length === 0 || roundTasks.some((task) => task.status === 'running' || task.falRecoverable || task.customRecoverable)) return null
+  if (roundTasks.length === 0 || roundTasks.some(isTaskActive)) return null
 
   return {
     additions: [] as ResponsesOutputItem[],
     recoveredTaskIds: roundTasks.map((task) => task.id),
-    allSuccessful: roundTasks.every((task) => task.status === 'done' && task.outputImages.length > 0),
+    allSuccessful: roundTasks.every((task) => task.status === 'done' && getGeneratedImageCount(task) > 0),
   }
 }
 
@@ -436,7 +437,7 @@ export function getAgentRecoveredToolCallCount(output: ResponsesOutputItem[], ta
 export function getAgentRecoveredFailureError(round: AgentRound, tasks: TaskRecord[]) {
   const failedTasks = round.outputTaskIds
     .map((taskId) => tasks.find((item) => item.id === taskId))
-    .filter((task): task is TaskRecord => Boolean(task && task.status === 'error' && !task.falRecoverable && !task.customRecoverable))
+    .filter((task): task is TaskRecord => Boolean(task && getTaskLifecycle(task) === 'error'))
 
   if (failedTasks.length === 0) return '图像生成失败'
   if (failedTasks.length === 1) return failedTasks[0].error || '图像生成失败'

@@ -71,9 +71,10 @@ export function getParamDisplay(task: TaskRecord, paramKey: ParamKey, actualPara
     : task.params[paramKey]
   const actualValue = actualParams?.[paramKey]
   const hasActualValue = actualValue !== undefined && actualValue !== null
-  const displayValue = hasActualValue ? actualValue : requestedValue
+  const actualOnly = hasActualValue && (requestedValue == null || !supportsTaskParam(task, paramKey))
+  const displayValue = actualValue ?? requestedValue ?? '未设置'
   const isMismatch =
-    hasActualValue &&
+    hasActualValue && !actualOnly &&
     requestedValue !== 'auto' &&
     // size 也可能是分辨率档位，只有像素宽高才能与图片尺寸直接比较。
     (paramKey !== 'size' || /^\s*\d+\s*[xX×]\s*\d+\s*$/.test(String(requestedValue))) &&
@@ -82,13 +83,22 @@ export function getParamDisplay(task: TaskRecord, paramKey: ParamKey, actualPara
   return {
     displayValue: String(displayValue),
     isMismatch,
+    actualOnly,
     requestedValue: String(requestedValue),
     isAutoResolved: hasActualValue && requestedValue === 'auto' && String(actualValue) !== String(requestedValue),
   }
 }
 
+export function supportsTaskParam(task: TaskRecord, key: ParamKey) {
+  return !Array.isArray(task.paramSupport?.disabled) || !task.paramSupport.disabled.includes(key)
+}
+
 export function DetailParamValue({ task, paramKey, className = '', actualParams, tooltip }: ParamValueProps) {
-  const { displayValue, isMismatch, requestedValue, isAutoResolved } = getParamDisplay(task, paramKey, actualParams)
+  const { displayValue, isMismatch, requestedValue, isAutoResolved, actualOnly } = getParamDisplay(task, paramKey, actualParams)
+
+  if (actualOnly) {
+    return <ActualValueBadge value={displayValue} variant="normal" className={className} tooltip={tooltip} />
+  }
 
   if (!isMismatch) {
     if (isAutoResolved) {

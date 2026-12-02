@@ -1,24 +1,24 @@
-import type { ApiProfile, CustomProviderDefinition, TaskParams } from '../types'
+import type { ApiProfile, TaskParams } from '../types'
+import type { getCustomRequestCapabilities } from './customProviderCapabilities'
+import { evaluateImageCapabilities, type ImageModelRule } from './imageCapabilityRules'
 import { getImageModelFamily } from './imageModels'
-import { resolveCustomProviderModel } from './imageProviderMappings'
 
-export function getImageRequestExecution(
-  profile: ApiProfile,
-  params: Pick<TaskParams, 'n' | 'output_format'>,
-  hasInputImages: boolean,
-  definition?: CustomProviderDefinition | null,
-) {
+type ExecutionOptions = {
+  request: ReturnType<typeof getCustomRequestCapabilities>
+  maxOutputImages?: number
+  requestData: Record<string, unknown>
+  rules: ImageModelRule[]
+}
+
+export function canSplitImageRequest(profile: ApiProfile, format: TaskParams['output_format'], output: ExecutionOptions) {
   const family = getImageModelFamily(profile)
-  const customProvider = definition ? resolveCustomProviderModel(definition, profile.model) : null
-  const submit = hasInputImages ? customProvider?.editSubmit ?? customProvider?.submit : customProvider?.submit
-  const isAsyncCustom = Boolean(submit?.taskIdPath)
   // 自定义渠道以请求模板和异步协议为准。
-  const split = customProvider
-    ? !isAsyncCustom && (profile.codexCli || params.output_format === 'svg')
+  const split = output.request
+    ? output.maxOutputImages === undefined && !output.request.submit.taskIdPath && (profile.codexCli || format === 'svg')
     : profile.provider !== 'fal' && (
       profile.provider === 'google' || profile.provider === 'bytedance'
-      || (!family && (profile.apiMode === 'responses' || profile.codexCli || params.output_format === 'svg'
-        || (profile.streamImages && params.output_format !== 'gif')))
+      || (!family && (profile.apiMode === 'responses' || profile.codexCli || format === 'svg'
+        || (profile.streamImages === true && format !== 'gif')))
     )
-  return { customProvider, isAsyncCustom, concurrent: params.n > 1 && split }
+  return split && !evaluateImageCapabilities(output.rules, { ...output.requestData, n: 1 }).validate()
 }

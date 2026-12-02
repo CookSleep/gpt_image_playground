@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
-import { createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, DEFAULT_SETTINGS } from './apiProfiles'
+import { createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './apiProfiles'
+import { getImageParameterControls } from './imageParameterControls'
+import { getImageEditSupport, normalizeParamsForSettings } from './paramCompatibility'
 import { normalizePersistedState } from './persistedState'
 import { callImageApi } from './api'
 import { maybeAppendImageToolDroppedHint, maybeAppendStreamingHint } from './imageApiShared'
@@ -323,12 +325,15 @@ describe('callImageApi', () => {
       headers: { 'Content-Type': 'application/json' },
     }))
 
-    await callImageApi({
+    const opts = {
       settings: { ...DEFAULT_SETTINGS, apiKey: 'test-key', codexCli: true, allowPromptRewrite: true },
       prompt: 'prompt',
-      params: { ...DEFAULT_PARAMS, size: '1024x1024', output_format: 'webp', output_compression: 10, moderation: 'low', complexity: 'high' },
+      params: { ...DEFAULT_PARAMS, size: '1024x1024', output_compression: 10, moderation: 'low' as const, complexity: 'high' as const },
       inputImageDataUrls: [],
-    })
+    }
+    await expect(callImageApi({ ...opts, params: { ...opts.params, output_format: 'webp' } })).rejects.toThrow('不支持 WEBP 输出')
+    expect(fetchMock).not.toHaveBeenCalled()
+    await callImageApi(opts)
 
     const [, init] = fetchMock.mock.calls[0]
     const body = JSON.parse(String((init as RequestInit).body))
@@ -386,7 +391,7 @@ describe('callImageApi', () => {
       prompt: 'Generate at 1024x1024 resolution. prompt',
       params: { ...DEFAULT_PARAMS, size: '1024x1024' },
       inputImageDataUrls: [],
-      skipCodexCliSizePrompt: true,
+      agent: true,
     })
 
     const [, init] = fetchMock.mock.calls[0]
@@ -554,6 +559,191 @@ describe('callImageApi', () => {
     expect(fetchMock.mock.calls[1][0]).toBe(imageUrl)
     expect(result.images).toEqual(['data:image/png;base64,aW1hZ2U='])
     expect(result.rawImageUrls).toEqual([imageUrl])
+  })
+
+  it('keeps a generated link when only its cross-origin download is blocked', async () => {
+    const url = 'https://images.example.com/result.png'
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ data: [{ url, revised_prompt: 'remote' }, { url: url + '?missing' }, { b64_json: 'aW1hZ2U=', revised_prompt: 'local' }] }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    const result = await callImageApi({
+      settings: { ...DEFAULT_SETTINGS, apiKey: 'example' }, prompt: 'example', params: { ...DEFAULT_PARAMS }, inputImageDataUrls: [],
+    })
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(result).toMatchObject({
+      images: ['data:image/png;base64,aW1hZ2U='], revisedPrompts: ['local'],
+      remoteOutputs: [
+        { requestIndex: 0, url, revisedPrompt: 'remote', downloadError: expect.stringContaining('可能因跨域限制') },
+        { requestIndex: 1, url: url + '?missing', downloadError: expect.stringContaining('HTTP 404') },
+      ], rawImageUrls: [url, url + '?missing'],
+    })
+  })
+
+  it('retains the final stream metadata when a generated URL cannot download', async () => {
+    const url = 'https://images.example.com/expired.png'
+    const event = { type: 'image_generation.completed', url, quality: 'high', revised_prompt: 'example revised' }
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(`data: ${JSON.stringify(event)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    const onResultReceived = vi.fn()
+    const result = await callImageApi({
+      settings: { ...DEFAULT_SETTINGS, apiKey: 'example', streamImages: true }, prompt: 'example',
+      params: { ...DEFAULT_PARAMS }, inputImageDataUrls: [], onResultReceived,
+    })
+    expect(onResultReceived).toHaveBeenCalledOnce()
+    expect(result.remoteOutputs).toMatchObject([{ url, actualParams: { quality: 'high' }, revisedPrompt: 'example revised', downloadError: expect.stringContaining('403') }])
+  })
+
+  describe('generated URL downloads', () => {
+    const url = 'https://images.example.com/result.png'
+    const options = { settings: { ...DEFAULT_SETTINGS, apiKey: 'example' }, prompt: 'example', params: DEFAULT_PARAMS, inputImageDataUrls: [] }
+
+    it.each(['responses', 'stream'] as const)('handles %s result URLs alongside Base64 and retains per-image metadata', async (mode) => {
+      const output = [
+        { type: 'image_generation_call', result: url, quality: 'high', revised_prompt: 'remote' },
+        { type: 'image_generation_call', result: 'aW1hZ2U=' },
+        { type: 'image_generation_call', result: { url: url + '?ok' }, revised_prompt: 'local' },
+      ]
+      const payload = mode === 'stream'
+        ? new Response(`data: ${JSON.stringify({ type: 'response.completed', response: { output } })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+        : Response.json({ output })
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(payload)
+        .mockResolvedValueOnce(new Response(null, { status: 404 }))
+        .mockResolvedValueOnce(new Response('image', { headers: { 'Content-Type': 'image/png' } }))
+      const result = await callImageApi({ ...options, settings: { ...options.settings, apiMode: 'responses', streamImages: mode === 'stream' } })
+      expect(result).toMatchObject({
+        images: ['data:image/png;base64,aW1hZ2U=', 'data:image/png;base64,aW1hZ2U='],
+        downloadedImageUrls: [null, url + '?ok'], revisedPrompts: [undefined, 'local'],
+        remoteOutputs: [{ requestIndex: 0, url, actualParams: { quality: 'high' }, revisedPrompt: 'remote', downloadError: expect.stringContaining('404') }],
+      })
+    })
+
+    it('retains a completed item URL when the final Responses payload contains another image', async () => {
+      const first = { id: 'one', type: 'image_generation_call', result: { url }, quality: 'high' }
+      const frames = [
+        { type: 'response.output_item.done', item: first },
+        { type: 'response.completed', response: { output: [
+          { type: first.type, id: first.id, revised_prompt: 'final' },
+          { type: first.type, id: 'two', result: 'aW1hZ2U=' },
+        ] } },
+      ]
+      const cancel = vi.fn()
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('')))
+        },
+        cancel,
+      })
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }))
+        .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      const result = await callImageApi({ ...options, settings: { ...options.settings, apiMode: 'responses', streamImages: true } })
+      expect(cancel).toHaveBeenCalledOnce()
+      expect(result).toMatchObject({
+        images: ['data:image/png;base64,aW1hZ2U='],
+        remoteOutputs: [{ requestIndex: 0, url, actualParams: { quality: 'high' }, revisedPrompt: 'final' }],
+      })
+    })
+
+    it('aligns source URLs and failure slots when one concurrent request returns several images', async () => {
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(Response.json({ data: [{ url }, { b64_json: 'aW1hZ2U=' }] }))
+        .mockResolvedValueOnce(Response.json({ error: 'failed' }, { status: 400 }))
+        .mockResolvedValueOnce(Response.json({ data: [{ url: url + '?missing' }] }))
+        .mockResolvedValueOnce(new Response('image', { headers: { 'Content-Type': 'image/png' } }))
+        .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      const result = await callImageApi({ ...options, settings: { ...options.settings, codexCli: true }, params: { ...options.params, n: 3 } })
+      expect(result).toMatchObject({
+        downloadedImageUrls: [url, null], failedRequests: [{ requestIndex: 1, error: 'failed' }],
+        remoteOutputs: [{ requestIndex: 3, url: url + '?missing' }],
+      })
+    })
+
+    it('records an empty reply and an HTML login page per link, even when HTTP succeeds', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ data: [{ url }, { url: url + '?blank' }] }))
+        .mockResolvedValueOnce(new Response('<!DOCTYPE html><html></html>', { headers: { 'Content-Type': 'application/octet-stream' } }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      const result = await callImageApi(options)
+      expect(result).toMatchObject({ images: [], remoteOutputs: [
+        { url, downloadError: expect.stringContaining('HTML') },
+        { url: url + '?blank', downloadError: expect.stringContaining('空内容') },
+      ] })
+    })
+
+    it('uses a fresh timeout for each URL', async () => {
+      vi.useFakeTimers()
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ data: [{ url }, { url: url + '?fast' }] }))
+        .mockImplementationOnce((_, init) => new Promise((_, reject) => {
+          const signal = init!.signal!
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        }))
+        .mockImplementationOnce(async (_, init) => {
+          init!.signal!.throwIfAborted()
+          return new Response('image', { headers: { 'Content-Type': 'image/png' } })
+        })
+      const pending = callImageApi({ ...options, settings: { ...options.settings, timeout: 1 } })
+      await vi.advanceTimersByTimeAsync(1001)
+      expect(await pending).toMatchObject({
+        remoteOutputs: [{ url, downloadError: expect.stringContaining('超时') }],
+        downloadedImageUrls: [url + '?fast'],
+      })
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it.each(['images', 'responses'] as const)('propagates caller cancellation during %s downloads', async (apiMode) => {
+      const controller = new AbortController()
+      const reason = new DOMException('已取消', 'AbortError')
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(apiMode === 'images'
+        ? { data: [{ url }] } : { output: [{ type: 'image_generation_call', result: url }] }))
+        .mockImplementationOnce(async (_, init) => {
+          controller.abort(reason)
+          init!.signal!.throwIfAborted()
+          return new Response(null, { status: 404 })
+        })
+      await expect(callImageApi({ ...options, settings: { ...options.settings, apiMode }, signal: controller.signal })).rejects.toBe(reason)
+    })
+
+    it.each(['done', 'disconnect', 'timeout', 'failed'])('preserves a completed image on stream %s', async (ending) => {
+      vi.useFakeTimers()
+      const completed = JSON.stringify({ type: 'image_generation.completed', url, revised_prompt: 'revised' })
+      const tail = ending === 'done' ? 'data: [DONE]\n\n' : ending === 'failed' ? 'data: {"type":"image_generation.failed","message":"generation failed"}\n\n' : ''
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(`data: ${completed}\n\n${tail}`))
+          if (ending === 'disconnect') setTimeout(() => controller.error(new TypeError('connection closed')), 1)
+        },
+      })
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }))
+        .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      const onResultReceived = vi.fn()
+      const pending = callImageApi({ ...options, settings: { ...options.settings, streamImages: true, timeout: 1 }, onResultReceived })
+      await vi.advanceTimersByTimeAsync(ending === 'timeout' ? 1001 : 2)
+      const result = await pending
+      expect(onResultReceived).toHaveBeenCalledOnce()
+      expect(result.remoteOutputs).toMatchObject([{ url, revisedPrompt: 'revised', downloadError: expect.stringContaining('403') }])
+      expect(result.failedRequests).toEqual(ending === 'failed' ? [{ requestIndex: 1, error: 'generation failed' }] : undefined)
+    })
+
+    it('reports an explicit stream failure preceding any image', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('data: {"type":"image_generation.failed","message":"generation failed"}\n\n', { headers: { 'Content-Type': 'text/event-stream' } }))
+      await expect(callImageApi({ ...options, settings: { ...options.settings, streamImages: true } })).rejects.toThrow('generation failed')
+    })
+  })
+
+  it('keeps failure and remote output indices distinct across concurrent requests', async () => {
+    const url = 'https://images.example.com/generated.png'
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ error: 'example failure' }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({ data: [{ url }] }))
+      .mockResolvedValueOnce(Response.json({ data: [{ b64_json: 'aW1hZ2U=' }] }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const result = await callImageApi({
+      settings: { ...DEFAULT_SETTINGS, apiKey: 'example', codexCli: true }, prompt: 'example', params: { ...DEFAULT_PARAMS, n: 3 }, inputImageDataUrls: [],
+    })
+    expect(result).toMatchObject({
+      actualParams: { n: 2 }, images: ['data:image/png;base64,aW1hZ2U='],
+      remoteOutputs: [{ requestIndex: 1, url }], failedRequests: [{ requestIndex: 0, error: 'example failure' }],
+    })
   })
 
   it('suggests disabling streaming when a streaming request fails', async () => {
@@ -1043,6 +1233,28 @@ describe('callImageApi', () => {
     else expect(JSON.parse(String(body)).background).toBe('transparent')
   })
 
+  it.each([
+    ['普通模型', undefined, 4],
+    ['单图模型', 1, 1],
+  ] as const)('自定义服务商的数量上限同时约束控件和单次请求：%s', async (model, override, max) => {
+    const submit = { path: 'generate', body: { n: '$params.n' }, result: { b64JsonPaths: ['image'] } }
+    const settings = normalizeSettings({
+      activeProfileId: 'test',
+      profiles: [{ id: 'test', provider: 'custom-test', model, codexCli: true, baseUrl: 'https://example.com/v1', apiKey: 'test' }],
+      customProviders: [{
+        id: 'custom-test', name: '测试', submit, capabilityRules: [{ params: { n: { max: 4 } } }],
+        modelOverrides: [{ models: [model], submit, capabilityRules: override === undefined ? undefined : [{ params: { n: { max: override } } }] }],
+      }],
+    })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ image: 'aW1hZ2U=' })))
+    const params = { ...DEFAULT_PARAMS, n: 5 }
+    expect(getImageParameterControls(settings, getActiveApiProfile(settings), params).parameters.n.max).toBe(max)
+    expect(normalizeParamsForSettings(params, settings).n).toBe(max)
+    await callImageApi({ settings, prompt: '猫', params, inputImageDataUrls: [] })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ n: max })
+  })
+
   it('splits Codex CLI sync custom provider output count into concurrent n=1 requests', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
       data: [{ b64_json: `aW1hZ2Ut${fetchMock.mock.calls.length}` }],
@@ -1131,7 +1343,7 @@ describe('callImageApi', () => {
       prompt: 'prompt',
       params: { ...DEFAULT_PARAMS, size: '1024x768', quality: 'high' },
       inputImageDataUrls: [],
-      skipCodexCliSizePrompt: true,
+      agent: true,
     })
 
     const body = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))
@@ -1359,8 +1571,8 @@ describe('callImageApi', () => {
     expect(body.image).toBeUndefined()
   })
 
-  it('rejects local reference images when the provider only accepts link references', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch')
+  it.each(['POST', 'GET'] as const)('rejects local references when %s only sends image URLs', async (method) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data: [{ b64_json: 'aW1hZ2U=' }] }))
 
     await expect(callImageApi({
       settings: {
@@ -1373,6 +1585,9 @@ describe('callImageApi', () => {
             body: { model: '$profile.model', prompt: '$prompt', image: '$inputImages.urls' },
             result: { b64JsonPaths: ['data.*.b64_json'] },
           },
+          editSubmit: method === 'GET' ? {
+            path: 'images/edits', method, query: { image: '$inputImages.urls' }, body: { image: '$inputImages.dataUrls' },
+          } : undefined,
         }],
         profiles: [{
           ...DEFAULT_SETTINGS.profiles[0],
@@ -1388,12 +1603,12 @@ describe('callImageApi', () => {
       params: { ...DEFAULT_PARAMS },
       inputImageDataUrls: ['data:image/png;base64,aW1hZ2U=', 'data:image/png;base64,aW1hZ2Uy'],
       inputImageUrls: ['https://cdn.example.com/a.png', null],
-    })).rejects.toThrow('只接受链接参考图')
+    })).rejects.toThrow('有 1 张参考图不是通过链接添加的')
 
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('treats $inputImages.urls as optional when the template also sends base64 images', async () => {
+  it.each(['POST', 'GET'] as const)('treats image URLs as optional when %s also sends base64 images', async (method) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
       data: [{ b64_json: 'aW1hZ2U=' }],
     }), {
@@ -1401,6 +1616,7 @@ describe('callImageApi', () => {
       headers: { 'Content-Type': 'application/json' },
     }))
 
+    const fields = { model: '$profile.model', prompt: '$prompt', image: '$inputImages.base64', image_urls: '$inputImages.urls' }
     await callImageApi({
       settings: {
         ...DEFAULT_SETTINGS,
@@ -1409,7 +1625,8 @@ describe('callImageApi', () => {
           name: 'Custom Mixed',
           submit: {
             path: 'images/generations',
-            body: { model: '$profile.model', prompt: '$prompt', image: '$inputImages.base64', image_urls: '$inputImages.urls' },
+            method,
+            ...(method === 'GET' ? { query: fields } : { body: fields }),
             result: { b64JsonPaths: ['data.*.b64_json'] },
           },
         }],
@@ -1429,9 +1646,53 @@ describe('callImageApi', () => {
       inputImageUrls: ['https://cdn.example.com/a.png', null],
     })
 
-    const body = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))
+    const [url, init] = fetchMock.mock.calls[0]
+    if (method === 'GET') {
+      const query = new URL(String(url)).searchParams
+      expect(init?.body).toBeUndefined()
+      expect(query.get('image')).toBe('aW1hZ2Ux,aW1hZ2Uy')
+      expect(query.get('image_urls')).toBe('https://cdn.example.com/a.png')
+      return
+    }
+    const body = JSON.parse(String(init?.body))
     expect(body.image).toEqual(['aW1hZ2Ux', 'aW1hZ2Uy'])
     expect(body.image_urls).toEqual(['https://cdn.example.com/a.png'])
+  })
+
+  it.each([['example-standard', 4], ['example-single', 1]] as const)(
+    '%s 的旧任务按当前上限提交一次', async (model, max) => {
+      const submit = { path: 'example/jobs', body: { model: '$profile.model', n: '$params.n' }, taskIdPath: 'data.0.task_id' }
+      const settings = normalizeSettings({
+        customProviders: [{ id: 'custom-example', name: 'Example', submit, capabilityRules: [{ params: { n: { max: 4 } } }], modelOverrides: [
+          { models: ['*-single'], capabilityRules: [{ params: { n: { max: 1 } } }], submit },
+        ], poll: { path: 'example/jobs/{task_id}', statusPath: 'state' } }], activeProfileId: 'test',
+        profiles: [{ id: 'test', provider: 'custom-example', model, apiKey: 'test', baseUrl: 'https://example.com/v1' }],
+      })
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+        data: [{ task_id: 'task-1' }],
+      })))
+      const controller = new AbortController()
+      const enqueued = vi.fn(() => controller.abort())
+      await expect(callImageApi({
+        settings, prompt: '猫', params: { ...DEFAULT_PARAMS, n: 8 }, inputImageDataUrls: [],
+        signal: controller.signal, onCustomTaskEnqueued: enqueued,
+      })).rejects.toThrow()
+      expect(enqueued).toHaveBeenCalledExactlyOnceWith({ taskId: 'task-1' })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({ model, n: max })
+    },
+  )
+
+  it('旧版同步配置的显式数量上限优先于 Codex CLI 拆分', async () => {
+    const settings = normalizeSettings({
+      activeProfileId: 'limit',
+      profiles: [{ id: 'limit', provider: 'custom-old', model: 'gpt-image-2', codexCli: true, apiKey: 'test', baseUrl: 'https://example.com' }],
+      customProviders: [{ id: 'custom-old', name: '旧配置', template: 'openai-compatible', capabilityRules: [{ params: { n: { max: 2 } } }] }],
+    })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ data: [{ b64_json: 'aW1hZ2U=' }] })))
+    await callImageApi({ settings, prompt: '猫', params: { ...DEFAULT_PARAMS, n: 4 }, inputImageDataUrls: [] })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).n).toBe(2)
   })
 
   it('keeps Codex CLI async custom provider output count in one submitted task', async () => {
@@ -1874,5 +2135,68 @@ describe('callImageApi', () => {
     await expect(promise).resolves.toEqual({
       images: ['data:image/png;base64,aW1hZ2U='],
     })
+  })
+})
+
+describe('自定义请求按模型、模式和格式读取能力', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const submit = {
+    path: 'example/generate',
+    body: { format: '$params.output_format', frames: '$params.frame_count', time: '$params.frame_duration_ms', quality: '$params.quality' },
+    result: { b64JsonPaths: ['image'] },
+  }
+  const editSubmit = {
+    ...submit, path: 'example/edit', contentType: 'json',
+    body: { ...submit.body, size: '$params.size', images: '$inputImages.urls', mask: '$mask.dataUrl' },
+  }
+  const profile = { id: 'example', provider: 'custom-example-copy', apiKey: 'example', baseUrl: 'https://example.com/v1', model: 'gpt-image-2.6-example' }
+  const settings = normalizeSettings({
+    activeProfileId: profile.id, profiles: [profile],
+    customProviders: [{ id: profile.provider, name: 'Example Copy', submit, modelOverrides: [
+      { models: ['*-example'], submit, editSubmit, capabilityRules: [
+        { params: { input_image_count: { max: 3 } } },
+        { when: { output_format: 'gif' }, params: { input_image_count: { max: 1 } } },
+        { when: { output_format: 'svg' }, params: { input_image_count: { max: 0 } } },
+      ] },
+    ] }],
+  })
+  const image = 'data:image/png;base64,YQ=='
+  const opts = { settings, prompt: '猫', params: { ...DEFAULT_PARAMS, output_format: 'gif' as const }, inputImageDataUrls: [image], inputImageUrls: ['https://example.com/a.png'] }
+
+  it('按格式限制参考图张数，编辑时保留帧数和质量', async () => {
+    const active = getActiveApiProfile(settings)
+    expect(getImageEditSupport(active, { ...DEFAULT_PARAMS, output_format: 'png' }, settings).inputImageLimit).toBe(3)
+    expect(getImageEditSupport(active, { ...DEFAULT_PARAMS, output_format: 'gif' }, settings).inputImageLimit).toBe(1)
+    expect(getImageEditSupport(active, { ...DEFAULT_PARAMS, output_format: 'svg' }, settings).inputImageLimit).toBe(0)
+    expect(getImageEditSupport(active, { ...DEFAULT_PARAMS, output_format: 'png' }, settings).maskDisabledReason).toBeUndefined()
+    expect(getImageEditSupport(active, { ...DEFAULT_PARAMS, output_format: 'gif' }, settings).maskDisabledReason).toContain('不支持遮罩')
+    const controls = getImageParameterControls(settings, active, opts.params, { hasInputImages: true }).parameters
+    expect(controls.frame_count).toMatchObject({ min: 2, max: 16 })
+    expect(controls.output_format.options).toContainEqual(expect.objectContaining({ value: 'svg', disabledReason: undefined }))
+    expect(getImageParameterControls(settings, active, opts.params).parameters.frame_count).toMatchObject({ min: 2, max: 16 })
+    expect(normalizeParamsForSettings({ ...opts.params, size: '512x512', quality: 'high', frame_count: 8, frame_duration_ms: 140 }, settings, { hasInputImages: true })).toMatchObject({ size: '816x816', quality: 'high', frame_count: 8, frame_duration_ms: 140 })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ image: 'YQ==' })))
+    await expect(callImageApi({ ...opts, inputImageDataUrls: [image, image] })).rejects.toThrow('最多支持 1 张')
+    await expect(callImageApi({ ...opts, params: { ...opts.params, output_format: 'svg' } })).rejects.toThrow('不支持参考图')
+    expect(fetch).not.toHaveBeenCalled()
+    await callImageApi({ ...opts, params: { ...opts.params, size: '832x832', frame_count: 8 } })
+    expect(new Headers(fetch.mock.calls[0][1]?.headers).get('Content-Type')).toBe('application/json')
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ format: 'gif', frames: 8, time: 200, quality: 'auto', size: '832x832', images: opts.inputImageUrls })
+  })
+
+  it.each([[false, true], [true, false], [true, true], [false, false]])('单独传递网页搜索 %s 和图片搜索 %s', async (web, images) => {
+    const generate = { ...submit, body: { web: '$params.google_search', images: '$params.image_search' } }
+    const config = normalizeSettings({
+      activeProfileId: profile.id, profiles: [{ ...profile, model: 'gemini-example-image' }],
+      customProviders: [{ id: profile.provider, name: 'Example', submit: generate, editSubmit: { ...generate, body: { images: '$params.image_search' } } }],
+    })
+    const params = { ...DEFAULT_PARAMS, google_search: web, image_search: images }
+    const active = getActiveApiProfile(config)
+    expect(getImageParameterControls(config, active, params).parameters.google_search.disabledReason).toBeUndefined()
+    expect(getImageParameterControls(config, active, params, { hasInputImages: true }).parameters.google_search.disabledReason).toBeTruthy()
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ image: 'YQ==' })))
+    await callImageApi({ settings: config, prompt: '猫', params, inputImageDataUrls: [] })
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ web, images })
   })
 })

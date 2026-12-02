@@ -16,15 +16,15 @@ use serde_json::{json, Map, Value};
 const USAGE: &str = "用法：
   gpt-image-playground generate <提示词> [--prompt <提示词>]… [--image <图片>]… [--size <尺寸>]
                                 [--aspect-ratio <比例>] [--resolution <档位>]
-                                [--quality <质量>] [--complexity auto|low|medium|high] [-n <数量>]
-                                [--format png|jpeg|webp|svg|gif] [--frames <2-16>] [--frame-duration <20-2000>]
-                                [--compression <0-100>] [--moderation auto|low] [--transparent] [--output <目录>] [--json]
+                                [--quality <质量>] [--complexity auto|low|medium|high] [-n <{count}>]
+                                [--format png|jpeg|webp|svg|gif] [--frames <{frames}>] [--frame-duration <{duration}>]
+                                [--compression <{compression}>] [--moderation auto|low] [--transparent] [--output <目录>] [--json]
   gpt-image-playground history [<任务 ID>…] [--limit <数量>] [--offset <数量>] [--json]
   gpt-image-playground image <图片 ID 或任务 ID> [--output <目录>] [--json]
   gpt-image-playground result delete <任务 ID> <结果序号> [--json]
   gpt-image-playground settings [--json]                  设置、生图参数、API 配置、自定义服务商与代理
   gpt-image-playground parameters [--profile <配置 ID>] [--model <模型 ID>] [--all]
-                                  [--format <格式>] [--with-images] [--json]
+                                  [--format <格式>] [--aspect-ratio <比例>] [--resolution <档位>] [--with-images | --input-count <数量>] [生图参数] [--json]
   gpt-image-playground settings set <键> <值> [--json]
   gpt-image-playground profile fetch-models [--id <配置 ID>] [--append [模型 ID...]] [--json]
   gpt-image-playground profile use <配置 ID> [--json]      切换启用的 API 配置
@@ -40,11 +40,30 @@ const USAGE: &str = "用法：
   --aspect-ratio、--resolution 的取值以当前配置为准，不与 --size 同时使用。history 的 outputs 列出真实尺寸和从 1 开始的结果序号。
   result delete 删除一项图片或失败记录，最后一项不能单独删除；删除后请重新查看序号。
   parameters 查询与参数面板一致的当前值、选项和禁用原因；默认查询当前配置，--all 列出全部配置和模型。
-  可用参数会随参考图和输出格式变化；parameters 加 --with-images 查询参考图编辑，加 --format 查询指定格式下的选项。
+  parameters 可用 --input-count 指定参考图数量、--with-images 查询单张参考图编辑，并用生图参数指定查询条件。
   settings set 的键：设置项名，params.<参数名>，proxy.mode、proxy.url；值按 JSON 解析，不是 JSON 时当作字符串。
   <JSON> 为 API 配置或服务商的字段，写 - 时从标准输入读取。profile save 不带 --id 时新建，新建的配置默认启用。
   --json 输出 JSON（非 ASCII 字符转义为 \\uXXXX）。
   退出码：0 成功，1 出错，2 用法错误。";
+
+#[derive(serde::Deserialize)]
+struct Range {
+    min: i64,
+    max: i64,
+}
+
+#[derive(serde::Deserialize)]
+struct ParameterRanges {
+    output_compression: Range,
+    frame_count: Range,
+    frame_duration_ms: Range,
+    n: Range,
+}
+
+fn parameter_ranges() -> ParameterRanges {
+    serde_json::from_str(include_str!("../../../src/lib/imageParameterRanges.json"))
+        .expect("图像参数范围配置无效")
+}
 
 #[derive(Debug, PartialEq)]
 pub struct Command {
@@ -120,33 +139,25 @@ pub fn parse(
             words.push(text(arg, "参数")?);
         }
     }
+    let image_params: &[&str] = if matches!(cmd.as_str(), "generate" | "parameters") {
+        &[
+            "--size", "--aspect-ratio", "--resolution", "--quality", "--complexity", "-n",
+            "--format", "--frames", "--frame-duration", "--compression", "--moderation", "--transparent",
+        ]
+    } else {
+        &[]
+    };
     let allowed: &[&str] = match (cmd.as_str(), words.first().map(String::as_str)) {
-        ("generate", _) => &[
-            "--prompt",
-            "--image",
-            "--size",
-            "--aspect-ratio",
-            "--resolution",
-            "--quality",
-            "--complexity",
-            "-n",
-            "--format",
-            "--frames",
-            "--frame-duration",
-            "--compression",
-            "--moderation",
-            "--transparent",
-            "--output",
-        ],
+        ("generate", _) => &["--prompt", "--image", "--output"],
         ("history", _) => &["--limit", "--offset"],
-        ("parameters", _) => &["--profile", "--model", "--all", "--format", "--with-images"],
+        ("parameters", _) => &["--profile", "--model", "--all", "--with-images", "--input-count"],
         ("image", _) => &["--output"],
         ("profile", Some("fetch-models")) => &["--id", "--append"],
         ("profile", Some("save")) => &["--id", "--activate", "--no-activate"],
         ("provider", Some("save")) => &["--id"],
         _ => &[],
     };
-    if let Some((flag, _)) = opts.iter().find(|(flag, _)| !allowed.contains(&flag.as_str())) {
+    if let Some((flag, _)) = opts.iter().find(|(flag, _)| !allowed.contains(&flag.as_str()) && !image_params.contains(&flag.as_str())) {
         return Err(format!("无法识别的参数：{flag}"));
     }
 
@@ -154,6 +165,7 @@ pub fn parse(
     let mut output = None;
     let mut prompts = Vec::new();
     let mut images = Vec::new();
+    let ranges = parameter_ranges();
     let int = |flag: &str, v: &str, min: i64, max: i64| {
         v.parse::<i64>()
             .ok()
@@ -193,11 +205,14 @@ pub fn parse(
             "--profile" => ("profile_id", value.into()),
             "--model" => ("model", value.into()),
             "--complexity" => ("complexity", value.into()),
-            "--frames" => ("frame_count", int(&flag, &value, 2, 16)?.into()),
-            "--frame-duration" => ("frame_duration_ms", int(&flag, &value, 20, 2000)?.into()),
-            "-n" => ("n", int(&flag, &value, 1, 100)?.into()),
+            "--input-count" => ("input_image_count", int(&flag, &value, 0, i64::MAX)?.into()),
+            "--frames" => ("frame_count", int(&flag, &value, ranges.frame_count.min, ranges.frame_count.max)?.into()),
+            "--frame-duration" => ("frame_duration_ms", int(&flag, &value, ranges.frame_duration_ms.min, ranges.frame_duration_ms.max)?.into()),
+            "-n" => ("n", int(&flag, &value, ranges.n.min, ranges.n.max)?.into()),
             "--format" => ("output_format", value.into()),
-            "--compression" => ("output_compression", int(&flag, &value, 0, 100)?.into()),
+            "--compression" => {
+                ("output_compression", int(&flag, &value, ranges.output_compression.min, ranges.output_compression.max)?.into())
+            }
             "--moderation" => ("moderation", value.into()),
             "--limit" => ("limit", int(&flag, &value, 1, 50)?.into()),
             "--offset" => ("offset", int(&flag, &value, 0, i64::MAX)?.into()),
@@ -221,6 +236,9 @@ pub fn parse(
             "generate_image"
         }
         "parameters" => {
+            if a.contains_key("has_input_images") && a.contains_key("input_image_count") {
+                return Err("--with-images 不与 --input-count 同时使用".into());
+            }
             if a.contains_key("all") && (a.contains_key("profile_id") || a.contains_key("model")) {
                 return Err("--all 不与 --profile、--model 同时使用".into());
             }
@@ -382,7 +400,17 @@ fn copy_files(dir: &Path, files: &[Value]) -> Result<Vec<String>, String> {
 pub fn run() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
-        emit(USAGE);
+        let ranges = parameter_ranges();
+        let mut usage = USAGE.to_owned();
+        for (placeholder, range) in [
+            ("{compression}", ranges.output_compression),
+            ("{frames}", ranges.frame_count),
+            ("{duration}", ranges.frame_duration_ms),
+            ("{count}", ranges.n),
+        ] {
+            usage = usage.replace(placeholder, &format!("{}-{}", range.min, range.max));
+        }
+        emit(&usage);
         return if args.is_empty() { ExitCode::from(2) } else { ExitCode::SUCCESS };
     }
     if args[0] == "--version" {

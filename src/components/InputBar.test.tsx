@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type TaskRecord } from '../types'
 import { useStore } from '../store'
 import { createDefaultFalProfile, DEFAULT_SETTINGS, normalizeSettings } from '../lib/apiProfiles'
+import { getImageModelFields } from '../lib/imageModelParams'
 import InputBar from './InputBar'
 import Lightbox from './Lightbox'
 import ConfirmDialog from './ConfirmDialog'
@@ -63,6 +64,23 @@ describe('参考图超限提示', () => {
     vi.unstubAllGlobals()
   })
 
+  it('按单项声明在 Grok 面板显示水印和图片搜索', ({ onTestFinished }) => {
+    const fields = getImageModelFields('grok')
+    onTestFinished(() => {
+      delete fields.watermark
+      delete fields.image_search
+    })
+    fields.watermark = true
+    fields.image_search = true
+    act(() => useStore.getState().setSettings({ profiles: [{ ...profile, model: 'xai/grok-imagine-image/v2.0' }] }))
+    expect(container.textContent).toContain('水印')
+    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    act(() => more.click())
+    expect(container.textContent).toContain('Image Search')
+    expect(container.textContent).not.toContain('Google Search')
+    expect(container.textContent).not.toContain('思考等级')
+  })
+
   it('超限图保留并置灰，悬浮显示原因，切换到更高上限恢复', () => {
     const thumb = container.querySelector<HTMLElement>('[data-input-image-index="3"]')!
     expect(container.querySelectorAll('[data-input-image-index]')).toHaveLength(4)
@@ -72,6 +90,230 @@ describe('参考图超限提示', () => {
     act(() => useStore.getState().setSettings({ profiles: [{ ...profile, model: 'xai/grok-imagine-image/v2.0' }] }))
     expect(container.querySelectorAll('.grayscale')).toHaveLength(0)
     expect(useStore.getState().inputImages).toEqual(images)
+  })
+
+  it.each([true, false])('按已选 GIF 置灰超限参考图，保留草稿，编辑接口支持 GIF：%s', (editGif) => {
+    const submit = { path: 'example', body: { format: '$params.output_format', n: '$params.n', images: '$inputImages.dataUrls' }, disabledParameterValues: { output_format: ['jpeg', 'webp', 'svg'] } }
+    const editSubmit = editGif ? submit : { path: 'edit', body: { ...submit.body, format: 'png' }, disabledParameterValues: { output_format: ['jpeg', 'webp', 'gif', 'svg'] } }
+    act(() => useStore.setState({
+      settings: normalizeSettings({
+        profiles: [{ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example', apiKey: 'example', baseUrl: 'https://example.com' }],
+        activeProfileId: 'example', customProviders: [{ id: 'custom-example', name: 'Example', submit, editSubmit,
+          capabilityRules: [
+            { when: { output_format: ['png', 'jpeg', 'webp', 'svg'] }, params: { input_image_count: { max: 3 }, n: { max: 1 } } },
+            { when: { output_format: 'gif' }, params: { input_image_count: { max: 1 }, n: { max: 4 } } },
+          ],
+        }],
+      }),
+      prompt: '测试', inputImages: [], params: { ...DEFAULT_PARAMS, output_format: 'gif', n: 4 },
+    }))
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
+    expect(button.disabled).toBe(false)
+    act(() => useStore.getState().setInputImages(images.slice(0, 3)))
+    const thumbs = Array.from(container.querySelectorAll<HTMLElement>('[data-input-image-index]'))
+    expect(thumbs.map((el) => Boolean(el.querySelector('.grayscale')))).toEqual([!editGif, true, true])
+    act(() => { thumbs[1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(container.querySelector('[data-tooltip]')?.textContent).toContain(editGif ? '1 张参考图上限' : 'GIF 输出不支持参考图')
+    expect(useStore.getState().params).toMatchObject({ output_format: 'gif', n: 4 })
+    expect(button.disabled).toBe(true)
+    act(() => useStore.getState().setInputImages(images.slice(0, editGif ? 1 : 0)))
+    expect(useStore.getState().params).toMatchObject({ output_format: 'gif', n: 4 })
+    expect(button.disabled).toBe(false)
+    act(() => useStore.getState().setInputImages(images.slice(0, 3)))
+    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    act(() => more.click())
+    const formatRow = Array.from(container.querySelectorAll('span')).find((el) => el.textContent === '格式')!.parentElement!
+    act(() => formatRow.querySelector<HTMLElement>('.cursor-pointer')!.click())
+    const png = Array.from(formatRow.querySelectorAll('span')).find((el) => el.textContent === 'PNG')!
+    act(() => png.click())
+    expect(useStore.getState().params).toMatchObject({ output_format: 'png', n: 1 })
+    expect(button.disabled).toBe(false)
+    expect(container.querySelectorAll('.grayscale')).toHaveLength(0)
+  })
+
+  it('自定义模型切换后更新数量上限，越界时提示并在失焦恢复已保存值', () => {
+    const submit = { path: 'generate' }
+    act(() => useStore.setState({
+      settings: normalizeSettings({
+        activeProfileId: 'limit',
+        profiles: [{ id: 'limit', provider: 'custom-limit', model: 'single' }],
+        customProviders: [{ id: 'custom-limit', name: '测试', submit, capabilityRules: [{ params: { n: { max: 4 } } }], modelOverrides: [
+          { models: ['single'], submit, capabilityRules: [{ params: { n: { max: 1 } } }] },
+        ] }],
+      }),
+      params: { ...DEFAULT_PARAMS, n: 4 },
+    }))
+    const label = Array.from(container.querySelectorAll('label')).find((el) => el.textContent?.includes('数量'))!
+    const input = label.querySelector('input')!
+    expect(input.max).toBe('1')
+    expect(input.value).toBe('1')
+    act(() => {
+      input.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '3')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(label.textContent).toContain('最大请求数量为 1')
+    act(() => input.blur())
+    expect(input.value).toBe('1')
+    expect(useStore.getState().params.n).toBe(1)
+    act(() => useStore.getState().setSettings({ profiles: [{ ...useStore.getState().settings.profiles[0], model: 'multiple' }] }))
+    expect(input.max).toBe('4')
+    act(() => useStore.getState().setParams({ n: 2 }))
+    for (const [invalid, hint] of [['9', '最大请求数量为 4'], ['0', '最小请求数量为 1']]) {
+      act(() => {
+        input.focus()
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, invalid)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(label.textContent).toContain(hint)
+      act(() => input.blur())
+      expect(input.value).toBe('2')
+      expect(useStore.getState().params.n).toBe(2)
+    }
+  })
+
+  it('混合 Agent 按参考图显示当前质量，移除参考图后恢复原选质量', () => {
+    const submit = { path: 'image', body: { quality: '$params.quality', images: '$inputImages.dataUrls' } }
+    act(() => useStore.setState({
+      appMode: 'agent', inputImages: [], params: { ...DEFAULT_PARAMS, quality: 'high' },
+      settings: normalizeSettings({
+        profiles: [{ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example' }],
+        activeProfileId: 'example', agentApiConfigMode: 'hybrid', agentImageProfileId: 'example',
+        customProviders: [{ id: 'custom-example', name: 'Example', submit,
+          capabilityRules: [{ when: { mode: 'edit' }, params: { quality: { allowed: ['low'] } } }],
+        }],
+      }),
+    }))
+    expect(container.textContent).toContain('high')
+    act(() => useStore.getState().setInputImages(images.slice(0, 1)))
+    expect(container.textContent).toContain('low')
+    expect(useStore.getState().params.quality).toBe('high')
+    act(() => useStore.getState().setInputImages([]))
+    expect(container.textContent).toContain('high')
+  })
+
+  it('从可选格式切到固定 JPEG 时使用实际格式及数量匹配规则', () => {
+    const submit = { path: 'example', body: { format: '$params.output_format', n: '$params.n', quality: '$params.quality' } }
+    act(() => useStore.setState({
+      settings: normalizeSettings({
+        activeProfileId: 'example', profiles: [{ id: 'example', provider: 'custom-example', model: 'example-selectable', apiKey: 'example' }],
+        customProviders: [{ id: 'custom-example', name: 'Example', submit, modelOverrides: [{
+          models: ['example-fixed'], submit: { ...submit, body: { ...submit.body, format: 'jpeg' } },
+          disabledParameterValues: { output_format: ['png', 'webp', 'gif', 'svg'] },
+          capabilityRules: [{ params: { n: false, output_format: false } }, { when: { output_format: 'jpeg', n: 1 }, params: { quality: false } }],
+        }] }],
+      }),
+      prompt: 'example', inputImages: [], params: { ...DEFAULT_PARAMS, n: 3, output_format: 'webp', quality: 'high' },
+    }))
+    expect(useStore.getState().params).toMatchObject({ n: 3, output_format: 'webp', quality: 'high' })
+    act(() => useStore.getState().setSettings({ profiles: [{ ...useStore.getState().settings.profiles[0], model: 'example-fixed' }] }))
+    expect(useStore.getState().params).toMatchObject({ n: 1, output_format: 'jpeg', quality: 'auto' })
+    expect(container.querySelector<HTMLInputElement>('input[type="number"]')?.disabled).toBe(true)
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')?.disabled).toBe(false)
+  })
+
+  it('WebP 可同时设置背景和压缩率，必填压缩率清空后恢复原值', () => {
+    act(() => useStore.setState({
+      settings: normalizeSettings({
+        profiles: [{ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example' }], activeProfileId: 'example',
+        customProviders: [{
+          id: 'custom-example', name: 'Example',
+          submit: { path: 'image', body: { format: '$params.output_format', compression: '$params.output_compression', background: '$params.background' } },
+          capabilityRules: [{ when: { output_format: 'webp' }, params: { output_compression: { required: true } } }],
+        }],
+      }),
+      inputImages: [], params: { ...DEFAULT_PARAMS, output_format: 'webp', output_compression: 65 },
+    }))
+    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    act(() => more.click())
+    const input = container.querySelector<HTMLInputElement>('[aria-label="压缩率"]')!
+    expect(input.value).toBe('65')
+    for (const [draft, reason] of [['101', '压缩率须为'], ['', '当前接口需要参数 output_compression']]) {
+      act(() => {
+        input.focus()
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, draft)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(input.parentElement?.querySelector('[data-tooltip]')?.textContent).toContain(reason)
+      act(() => input.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: container })))
+      expect(input.parentElement?.querySelector('[data-tooltip]')?.textContent).toContain(reason)
+      act(() => input.blur())
+      expect(input.value).toBe('65')
+      expect(input.parentElement?.querySelector('[data-tooltip]')).toBeNull()
+      expect(useStore.getState().params.output_compression).toBe(65)
+    }
+  })
+
+  it('尺寸弹窗按所选比例及档位应用限制，保留 Seedream 的比例参数', () => {
+    act(() => useStore.setState({
+      settings: normalizeSettings({
+        profiles: [{ id: 'example', provider: 'custom-example', model: 'seedream-5-5', apiKey: 'example', baseUrl: 'https://example.com' }],
+        activeProfileId: 'example',
+        customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'example', body: { size: '$params.size' } },
+          capabilityRules: [{ when: { resolution: '2K' }, params: { aspect_ratio: { allowed: ['auto', '1:1'] } } }],
+        }],
+      }),
+      inputImages: [], params: { ...DEFAULT_PARAMS, aspect_ratio: 'auto', resolution: '2K' },
+    }))
+    const button = (label: string) => Array.from(container.querySelectorAll('button')).find((el) => el.textContent === label)!
+    act(() => button('尺寸2K').click())
+    act(() => button('按比例').click())
+    expect(button('16:9').disabled).toBe(true)
+    act(() => button('1K').click())
+    expect(button('16:9').disabled).toBe(false)
+    act(() => button('16:9').click())
+    expect(button('2K').disabled).toBe(false)
+    act(() => button('2K').click())
+    expect(button('16:9').disabled).toBe(true)
+    act(() => button('确定').click())
+    expect(useStore.getState().params).toMatchObject({ aspect_ratio: '1:1', resolution: '2K' })
+  })
+
+  it('Seedream 禁用档位时，尺寸弹窗用模型默认档位预览和应用所选比例', () => {
+    act(() => useStore.setState({
+      settings: normalizeSettings({ activeProfileId: 'example',
+        profiles: [{ id: 'example', provider: 'custom-example', model: 'seedream-5-5-example', apiKey: 'example' }],
+        customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'image', body: { size: '$params.size' } },
+          capabilityRules: [{ params: { resolution: false } }],
+        }],
+      }),
+      inputImages: [], params: { ...DEFAULT_PARAMS, aspect_ratio: 'auto', resolution: '1.5K' },
+    }))
+    const button = (label: string) => Array.from(container.querySelectorAll('button')).find((el) => el.textContent === label)!
+    act(() => button('尺寸2K').click())
+    act(() => button('按比例').click())
+    expect(button('1.5K').disabled).toBe(true)
+    act(() => button('16:9').click())
+    expect(container.textContent).toContain('2730x1536')
+    expect(button('确定').disabled).toBe(false)
+    act(() => button('确定').click())
+    expect(useStore.getState().params).toMatchObject({ size: '2730x1536', aspect_ratio: '16:9', resolution: undefined })
+  })
+
+  it('像素尺寸弹窗禁用无可用尺寸的档位，切换档位时选中可用比例', () => {
+    act(() => useStore.setState({
+      settings: normalizeSettings({
+        profiles: [{ id: 'example', provider: 'custom-example', model: 'example-image', apiKey: 'example', baseUrl: 'https://example.com' }],
+        activeProfileId: 'example',
+        customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'example', body: { size: '$params.size' } },
+          capabilityRules: [{ params: { size: { allowed: ['1024x1024', '2560x1440'] } }, reason: '当前配置只支持两种宽高' }],
+        }],
+      }),
+      params: { ...DEFAULT_PARAMS, size: '1024x1024' }, inputImages: [],
+    }))
+    const button = (label: string) => Array.from(container.querySelectorAll('button')).find((el) => el.textContent === label)!
+    act(() => button('尺寸1024x1024').click())
+    expect(button('4K').disabled).toBe(true)
+    expect(button('16:9').disabled).toBe(true)
+    act(() => button('4K').parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+    expect(container.querySelector('[data-tooltip]')?.textContent).toBe('当前配置只支持两种宽高')
+    expect(button('2K').disabled).toBe(false)
+    act(() => button('2K').click())
+    expect(button('1:1').disabled).toBe(true)
+    expect(button('16:9').disabled).toBe(false)
+    expect(button('确定').disabled).toBe(false)
+    act(() => button('确定').click())
+    expect(useStore.getState().params.size).toBe('2560x1440')
   })
 
   it('长按显示原因，松开后的兼容点击不会打开预览', () => {
@@ -122,6 +364,20 @@ describe('参考图超限提示', () => {
     const add = container.querySelector<HTMLButtonElement>('button[aria-label="添加图片"]')!
     act(() => add.click())
     expect(add.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('添加参考图后保留已选的 SVG，用户可以改选 PNG', () => {
+    act(() => {
+      useStore.getState().setSettings({ profiles: [{ ...profile, apiKey: 'example', model: 'openai/gpt-image-2.6/sunburst' }] })
+      useStore.setState({ prompt: '测试', inputImages: [], params: { ...DEFAULT_PARAMS, output_format: 'svg' } })
+    })
+    const button = () => container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
+    expect(button().disabled).toBe(false)
+    act(() => useStore.setState({ inputImages: images.slice(0, 1) }))
+    expect(useStore.getState().params.output_format).toBe('svg')
+    expect(button().disabled).toBe(true)
+    act(() => useStore.getState().setParams({ output_format: 'png' }))
+    expect(button().disabled).toBe(false)
   })
 
   it.each(['gif', 'svg'] as const)('进入 Agent 清理 %s、数量和透明输出，切回画廊不恢复', (output_format) => {

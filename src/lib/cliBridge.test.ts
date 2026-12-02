@@ -1,14 +1,21 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PARAMS, type AppSettings, type TaskParams, type TaskRecord } from '../types'
-import { createDefaultOpenAIProfile, normalizeSettings } from './apiProfiles'
+import { createDefaultFalProfile, createDefaultOpenAIProfile, getActiveApiProfile, normalizeSettings } from './apiProfiles'
+import { callImageApi } from './api'
+import { getImageModelFields } from './imageModelParams'
+import { getImageParameterControls } from './imageParameterControls'
 import { normalizeParamsForSettings } from './paramCompatibility'
 import { fetchProviderModels } from './providerModels'
+import { ensureImageCached } from './imageCache'
 import { installCliBridge } from './cliBridge'
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn(), submitTask: vi.fn(), dimensions: vi.fn(), removeTaskOutput: vi.fn() }))
 let state: {
+  appMode?: 'agent' | 'gallery'
   settings: AppSettings
   params: TaskParams
+  imageSourceUrls: Record<string, string>
+  inputImages: { id: string }[]
   tasks: TaskRecord[]
   setParams: (patch: Partial<TaskParams>) => void
   setSettings: (settings: AppSettings) => void
@@ -38,6 +45,8 @@ beforeEach(() => {
     settings: normalizeSettings({ profiles, activeProfileId: 'seedream' }),
     params: { ...DEFAULT_PARAMS },
     tasks: [],
+    inputImages: [],
+    imageSourceUrls: {},
     setParams: (patch) => { state.params = { ...state.params, ...patch } },
     setSettings: (settings) => { state.settings = settings },
     setReusedTaskApiProfile: vi.fn(),
@@ -108,6 +117,103 @@ describe('CLI 供应商模型列表', () => {
   })
 })
 
+describe('CLI 生成任务', () => {
+  it('读取参考图时切换配置或参数仍提交已校验的值，界面只合并命令参数', async () => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', apiKey: 'example-key', model: 'example-a, example-b', selectedModel: 'example-b' })
+    state.settings = normalizeSettings({ profiles: [profile] })
+    state.params = { ...DEFAULT_PARAMS, n: 2 }
+    const url = 'https://example.com/ref.png'
+    state.imageSourceUrls = { 'example-ref': url }
+    vi.mocked(ensureImageCached).mockImplementationOnce(async () => {
+      state = { ...state, settings: normalizeSettings({ profiles: [{ ...profile, id: 'example-other', selectedModel: 'example-a' }] }),
+        params: { ...DEFAULT_PARAMS, n: 3 }, imageSourceUrls: {} }
+      return 'data:image/png;base64,example'
+    })
+
+    await send('generate_image', { prompt: '测试', reference_images: ['example-ref'], size: '1024x1024' })
+    expect(mocks.submitTask).toHaveBeenCalledWith({ input: expect.objectContaining({
+      settings: expect.objectContaining({ activeProfileId: 'example', profiles: [expect.objectContaining({ selectedModel: 'example-b' })] }),
+      prepared: expect.objectContaining({ params: expect.objectContaining({ n: 2, size: '1024x1024' }) }),
+      inputImages: [{ id: 'example-ref', dataUrl: 'data:image/png;base64,example' }], inputImageUrls: [url],
+    }) })
+    expect(state.params).toMatchObject({ n: 3, size: '1024x1024' })
+    expect(state.settings.activeProfileId).toBe('example-other')
+  })
+})
+
+describe('CLI 有效尺寸', () => {
+  it('按规整后的宽高校验规则，查询、保存、任务和请求使用相同尺寸', async ({ onTestFinished }) => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ image: 'aW1hZ2U=' }))
+    onTestFinished(() => fetch.mockRestore())
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'example-image', apiKey: 'example' })
+    state.settings = normalizeSettings({
+      profiles: [profile], activeProfileId: profile.id,
+      customProviders: [{ id: 'custom-example', name: 'Example',
+        submit: { path: 'image', body: { size: '$size.pixels' }, result: { b64JsonPaths: ['image'] } },
+        capabilityRules: [{ params: { size: { allowed: ['1280x720'] } } }],
+      }],
+    })
+    for (const [size, effective, allowed] of [['1281×721', '1280x720', true], ['1535x1025', '1536x1024', false]] as const) {
+      const ui = getImageParameterControls(state.settings, profile, state.params)
+      const error = ui.output.sizeError({ size })
+      const query = (await send('get_parameters', { size })).result.data.profiles[0].models[0]
+      const saved = await send('update_settings', { params: { size } })
+      const generated = await send('generate_image', { prompt: 'example', size })
+      const request = { settings: state.settings, prompt: 'example', inputImageDataUrls: [], params: { ...state.params, size } }
+      if (!allowed) {
+        expect(error).toContain(effective)
+        expect(query.unavailable_reason).toBe(error)
+        expect(saved.error).toBe(error)
+        expect(generated.error).toBe(error)
+        await expect(callImageApi(request)).rejects.toThrow(error!)
+        continue
+      }
+      expect(error).toBeUndefined()
+      expect(query.unavailable_reason).toBeUndefined()
+      expect(query.parameters.size.value).toBe(effective)
+      expect(saved.result.data.params.size).toBe(effective)
+      expect(mocks.submitTask.mock.calls[0][0].input.prepared.params.size).toBe(effective)
+      await callImageApi(request)
+      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ size: effective })
+    }
+    expect(mocks.submitTask).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it.each(['fal', 'openai', 'codex', 'custom-example'])('%s 具体宽高模式在查询、设置和提交前拒绝档位字符串', async (provider) => {
+    const profile = provider === 'fal' ? createDefaultFalProfile({ id: 'example', model: 'example/image', apiKey: 'example' })
+      : createDefaultOpenAIProfile({ id: 'example', provider: provider === 'custom-example' ? provider : 'openai', codexCli: provider === 'codex', apiKey: 'example' })
+    state.settings = normalizeSettings({ profiles: [profile], activeProfileId: profile.id,
+      customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'image', body: { pixels: '$size.pixels' } } }],
+    })
+    const size = '4K'
+    const ui = getImageParameterControls(state.settings, getActiveApiProfile(state.settings), { ...state.params, size })
+    expect(ui.error).toContain('具体宽高')
+    expect((await send('get_parameters', { size })).result.data.profiles[0].models[0].unavailable_reason).toBe(ui.error)
+    expect((await send('update_settings', { params: { size } })).error).toBe(ui.error)
+    expect((await send('generate_image', { prompt: 'example', size })).error).toBe(ui.error)
+    await expect(callImageApi({ settings: state.settings, prompt: 'example', params: { ...state.params, size }, inputImageDataUrls: [] })).rejects.toThrow(ui.error!)
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
+  it('具体宽高要求两边都大于零', async () => {
+    state.settings = normalizeSettings({ profiles: [createDefaultOpenAIProfile({ apiKey: 'example' })] })
+    const model = (await send('get_parameters', { size: '0x512' })).result.data.profiles[0].models[0]
+    expect(model.unavailable_reason).toContain('具体宽高')
+    expect((await send('generate_image', { prompt: 'example', size: '0x512' })).error).toBe(model.unavailable_reason)
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
+  it('Codex CLI 查询和保存使用提示词中的 1K 尺寸', async () => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', model: 'example-image', codexCli: true })
+    state.settings = normalizeSettings({ profiles: [profile], activeProfileId: profile.id })
+    const size = '2049x2049'
+    const query = (await send('get_parameters', { size })).result.data.profiles[0].models[0]
+    expect(query.parameters.size.value).toBe('1024x1024')
+    expect((await send('update_settings', { params: { size } })).result.data.params.size).toBe('1024x1024')
+  })
+})
+
 describe('CLI Seedream dimensions', () => {
   it('uses explicit generation dimensions even after choosing a preset ratio', async () => {
     state.params = { ...DEFAULT_PARAMS, aspect_ratio: '16:9', resolution: '1K' }
@@ -126,9 +232,12 @@ describe('CLI Seedream dimensions', () => {
 
   it.each(['auto', '1K', '1.5K', '2K'])('leaves custom mode for %s', async (size) => {
     state.params = { ...DEFAULT_PARAMS, size: '1281x721', aspect_ratio: 'custom' }
+    const expected = size === 'auto' ? '2K' : size
+    const query = (await send('get_parameters', { size })).result.data.profiles[0].models[0]
+    expect(query.parameters.size.value).toBe(expected)
     const reply = await send('update_settings', { params: { size } })
     expect(reply.error).toBeUndefined()
-    expect(normalizeParamsForSettings(state.params, state.settings)).toMatchObject({ size: size === 'auto' ? '2K' : size, aspect_ratio: 'auto' })
+    expect(state.params).toMatchObject({ size: expected, aspect_ratio: 'auto' })
   })
 
   it('preserves the current custom mode if no size is supplied', async () => {
@@ -145,16 +254,51 @@ describe('CLI Seedream dimensions', () => {
 
   it('rejects an invalid Seedream size before submitting', async () => {
     const reply = await send('generate_image', { prompt: '测试', size: '4K' })
+    const query = await send('get_parameters', { all: true, size: '4K' })
     expect(reply.error).toContain('Seedream size')
+    expect(query.result.data.profiles.find((item: { id: string }) => item.id === 'seedream').models[0].unavailable_reason).toBe(reply.error)
     expect(mocks.submitTask).not.toHaveBeenCalled()
   })
 })
 
 describe('CLI 比例与档位', () => {
+  it('Seedream 禁用档位时，CLI 只接受具体宽高和仍可用的比例', async () => {
+    state.settings = normalizeSettings({ activeProfileId: 'example',
+      profiles: [{ id: 'example', provider: 'custom-example', model: 'seedream-5-5-example', apiKey: 'example' }],
+      customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'example', body: { size: '$params.size' } },
+        capabilityRules: [{ params: { resolution: false }, reason: '不能选择档位' }],
+      }],
+    })
+    state.params = { ...DEFAULT_PARAMS, aspect_ratio: '16:9', resolution: '1.5K' }
+    for (const patch of [{ size: '1.5K' }, { resolution: '1.5K' }]) {
+      expect((await send('get_parameters', patch)).result.data.profiles[0].models[0].unavailable_reason).toContain('不能选择档位')
+      expect((await send('generate_image', { prompt: 'example', ...patch })).error).toContain('不能选择档位')
+    }
+    await send('generate_image', { prompt: 'example', aspect_ratio: '16:9' })
+    expect(mocks.submitTask.mock.lastCall?.[0].input.prepared.params).toMatchObject({ size: '2730x1536', resolution: undefined })
+    await send('generate_image', { prompt: 'example', size: '2048x1152' })
+    expect(mocks.submitTask.mock.lastCall?.[0].input.prepared.params).toMatchObject({ size: '2048x1152', aspect_ratio: 'custom', resolution: undefined })
+  })
+
   it('设置比例和档位后由 Seedream 共用逻辑计算宽高', async () => {
     const reply = await send('update_settings', { params: { aspect_ratio: '16:9', resolution: '2k' } })
     expect(reply.error).toBeUndefined()
     expect(normalizeParamsForSettings(state.params, state.settings)).toMatchObject({ size: '2730x1536', aspect_ratio: '16:9', resolution: '2K' })
+  })
+
+  it.each(['$params.size', '$size.pixels'])('Seedream 可通过 %s 接收比例与档位，显式参数按映射和上限校验', async (size) => {
+    state.settings = normalizeSettings({
+      activeProfileId: 'example',
+      profiles: [{ id: 'example', provider: 'custom-example', model: 'seedream-5-5', baseUrl: 'https://example.com', apiKey: 'example' }],
+      customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'example', body: { size } }, capabilityRules: [{ params: { n: { max: 1 } } }] }],
+    })
+    for (const [args, reason] of [[{ n: 4 }, '最大值为 1'], [{ watermark: true }, '未映射水印参数']] as const) {
+      expect((await send('generate_image', { prompt: '测试', ...args })).error).toContain(reason)
+    }
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+    await send('generate_image', { prompt: '测试', aspect_ratio: '16:9', resolution: '2K', n: 1 })
+    expect(mocks.submitTask).toHaveBeenCalledOnce()
+    expect(normalizeParamsForSettings(state.params, state.settings).size).toBe('2730x1536')
   })
 
   it('从自定义宽高设置档位时恢复自动比例', async () => {
@@ -168,7 +312,7 @@ describe('CLI 比例与档位', () => {
       profiles: [createDefaultOpenAIProfile({ id: 'custom', provider: 'custom-test', model: 'example-image', apiKey: 'test-key' })],
       activeProfileId: 'custom',
       customProviders: [{ id: 'custom-test', name: '测试', imageSize: { mode: 'pixels' }, submit: { path: 'generate' }, modelOverrides: [
-        { models: ['example-*'], imageSize: { mode: 'aspect-ratio', ratios: ['auto', '3:1'], resolutions: ['4K', '8K'] }, submit: { path: 'generate' } },
+        { models: ['example-*'], imageSize: { mode: 'aspect-ratio', ratios: ['auto', '3:1'], resolutions: ['4K', '8K'] }, submit: { path: 'generate', body: { ratio: '$params.aspect_ratio', resolution: '$resolution.upper' } } },
       ] }],
     })
     await send('generate_image', { prompt: '测试', aspect_ratio: '3:1', resolution: '8k' })
@@ -193,6 +337,22 @@ describe('CLI 比例与档位', () => {
 })
 
 describe('CLI 透明背景', () => {
+  it('切换格式时清理草稿继承的透明背景和压缩率', async () => {
+    state.params = { ...state.params, output_format: 'png', background: 'transparent', transparent_output: true }
+    const jpeg = await send('update_settings', { active_profile_id: 'gpt', params: { output_format: 'jpeg', output_compression: 65 } })
+    expect(jpeg.error).toBeUndefined()
+    expect(state.params).toMatchObject({ output_format: 'jpeg', background: 'opaque', transparent_output: false, output_compression: 65 })
+    const png = await send('update_settings', { params: { output_format: 'png' } })
+    expect(png.error).toBeUndefined()
+    expect(state.params).toMatchObject({ output_format: 'png', output_compression: null })
+  })
+
+  it('拒绝互相冲突的显式背景设置', async () => {
+    const reply = await send('generate_image', { prompt: '测试', output_format: 'jpeg', transparent_output: true, background: 'opaque' })
+    expect(reply.error).toContain('background 与 transparent_output 的设置冲突')
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
   it.each([{ transparent_output: true }, { background: 'transparent' }])('拒绝同时指定 JPEG 和透明背景：%o', async (args) => {
     const reply = await send('generate_image', { prompt: '测试', output_format: 'jpeg', ...args })
     expect(reply.error).toContain('JPEG 不支持透明背景')
@@ -200,26 +360,233 @@ describe('CLI 透明背景', () => {
   })
 
   it.each([
-    { model: 'gpt-image-2.6-sunburst', output_format: 'svg', args: { transparent_output: true }, blocked: true },
-    { model: 'gpt-image-2.6-sunburst', output_format: 'gif', args: { background: 'transparent' }, blocked: true },
-    { model: 'gpt-image-2', output_format: 'svg', args: { background: 'transparent' }, blocked: false },
-    { model: 'gpt-image-2', output_format: 'gif', args: { transparent_output: true }, blocked: false },
-  ])('按最终格式校验未映射背景的 $model 请求：$output_format', async ({ model, output_format, args, blocked }) => {
+    { model: 'gpt-image-2.6-sunburst', output_format: 'svg', args: { transparent_output: true }, reason: '未映射 $params.background' },
+    { model: 'gpt-image-2.6-sunburst', output_format: 'gif', args: { background: 'transparent' }, reason: '未映射 $params.background' },
+    { model: 'gpt-image-2', output_format: 'svg', args: { background: 'transparent' }, reason: '不支持此格式' },
+    { model: 'gpt-image-2', output_format: 'gif', args: { transparent_output: true }, reason: '不支持此格式' },
+  ])('按最终格式校验未映射背景的 $model 请求：$output_format', async ({ model, output_format, args, reason }) => {
     state.settings = normalizeSettings({
       profiles: [createDefaultOpenAIProfile({ id: 'custom', provider: 'custom-test', model, apiKey: 'test-key', transparentBackgroundMethod: 'local' })],
       activeProfileId: 'custom',
-      customProviders: [{ id: 'custom-test', name: '测试', submit: { path: 'generate', body: { prompt: '$prompt' } } }],
+      customProviders: [{ id: 'custom-test', name: '测试', submit: { path: 'generate', body: { prompt: '$prompt', format: '$params.output_format' } } }],
     })
-    const reply = await send('generate_image', { prompt: '测试', output_format, n: 3, output_compression: 75, ...args })
-    if (blocked) {
-      expect(reply.error).toContain('未映射 $params.background')
-      expect(mocks.submitTask).not.toHaveBeenCalled()
-    } else {
-      expect(mocks.submitTask).toHaveBeenCalledOnce()
-      expect(normalizeParamsForSettings(state.params, state.settings)).toMatchObject({
-        output_format: 'png', background: 'transparent', transparent_output: true, n: 3, output_compression: null,
-      })
+    const reply = await send('generate_image', { prompt: '测试', output_format, ...args })
+    expect(reply.error).toContain(reason)
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+})
+
+describe('可省略的模型参数', () => {
+  it.each([
+    ['complexity', 'gpt-image-2.6-example', 'low'],
+    ['thinking_level', 'gemini-3.1-flash-image-example', 'minimal'],
+  ] as const)('必填 %s 的 auto 在面板和 CLI 中不可选', async (key, model, fallback) => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model, apiKey: 'example' })
+    state.settings = normalizeSettings({ profiles: [profile], activeProfileId: profile.id, customProviders: [{
+      id: profile.provider, name: 'Example', submit: { path: 'example', body: { value: `$params.${key}` }, result: { b64JsonPaths: ['image'] } },
+      capabilityRules: [{ params: { [key]: { required: true } } }],
+    }] })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ image: 'YQ==' }))
+    onTestFinished(() => fetch.mockRestore())
+    const controls = getImageParameterControls(state.settings, profile, state.params)
+    const option = controls.parameters[key].options!.find((item) => item.value === 'auto')
+    expect(controls.error).toBeNull()
+    expect(option?.disabledReason).toContain(key)
+    const query = (await send('get_parameters', {})).result.data.profiles[0].models[0]
+    expect(query.parameters[key].value).toBe(fallback)
+    expect(query.parameters[key].options.find((item: { value: string }) => item.value === 'auto').enabled).toBe(false)
+    const args = { [key]: 'auto' }
+    expect((await send('update_settings', { params: args })).error).toContain(key)
+    expect((await send('generate_image', { prompt: 'example', ...args })).error).toContain(key)
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+    await send('generate_image', { prompt: 'example' })
+    const prepared = mocks.submitTask.mock.calls[0][0].input.prepared
+    await callImageApi({ settings: state.settings, params: prepared.params, prepared, prompt: 'example', inputImageDataUrls: [] })
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ value: fallback })
+  })
+
+  it.each([false, true])('固定 JPEG 模板以实际格式处理界面、CLI 和请求：显式禁用格式 %s', async (disabled) => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example', apiKey: 'example' })
+    state.settings = normalizeSettings({ profiles: [profile], activeProfileId: profile.id, customProviders: [{
+      id: profile.provider, name: 'Example',
+      submit: { path: 'example', body: { format: 'jpeg', quality: '$params.quality', count: '$params.n' }, result: { b64JsonPaths: ['image'] } },
+      disabledParameterValues: { output_format: ['png', 'webp', 'gif', 'svg'] },
+      capabilityRules: [...(disabled ? [{ params: { output_format: false } }] : []), { when: { output_format: 'jpeg' }, params: { quality: false } }],
+    }] })
+    state.params = { ...DEFAULT_PARAMS, n: 2, quality: 'high' }
+    const controls = getImageParameterControls(state.settings, profile, state.params, { formatPolicy: 'draft' })
+    expect(controls.error).toBeNull()
+    expect(controls.params).toMatchObject({ output_format: 'jpeg', n: 2 })
+    expect(controls.parameters.quality.disabledReason).toBeTruthy()
+    const model = (await send('get_parameters', {})).result.data.profiles[0].models[0]
+    expect(model.unavailable_reason).toBeUndefined()
+    expect(model.parameters.output_format).toMatchObject({ enabled: false, value: 'jpeg' })
+    expect(model.parameters.quality.enabled).toBe(false)
+    expect((await send('generate_image', { prompt: 'example', output_format: 'png' })).error).toBeTruthy()
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+    await send('generate_image', { prompt: 'example' })
+    const prepared = mocks.submitTask.mock.calls[0][0].input.prepared
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ image: 'YQ==' }))
+    onTestFinished(() => fetch.mockRestore())
+    await callImageApi({ settings: state.settings, params: prepared.params, prepared, prompt: 'example', inputImageDataUrls: [] })
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ format: 'jpeg', count: 2 })
+  })
+
+  it('禁用格式与数量时使用一次默认位图请求，显式参数和矢量／动画重试会提示原因', async ({ onTestFinished }) => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example', apiKey: 'example', codexCli: true })
+    state.settings = normalizeSettings({ profiles: [profile], activeProfileId: profile.id, customProviders: [{
+      id: profile.provider, name: 'Example', submit: { path: 'example', body: { n: '$params.n', format: '$params.output_format', prompt: '$prompt', frames: '$params.frame_count' }, result: { b64JsonPaths: ['image'] } },
+      capabilityRules: [{ params: { output_format: false, n: false }, reason: '使用接口默认值' }],
+    }] })
+    state.params = { ...DEFAULT_PARAMS, n: 4, output_format: 'webp' }
+    const controls = getImageParameterControls(state.settings, profile, state.params, { formatPolicy: 'draft' })
+    expect(controls.error).toBeNull()
+    expect(controls.params).toMatchObject({ n: 1, output_format: 'png' })
+    expect(controls.output.canSplit).toBe(false)
+    expect(controls.parameters.frame_count.disabledReason).toBeTruthy()
+    const result = (await send('get_parameters', {})).result.data.profiles[0].models[0]
+    expect(result.unavailable_reason).toBeUndefined()
+    expect(result.parameters.n).toMatchObject({ value: 1, max: 1, enabled: false })
+    expect(result.parameters.output_format).toMatchObject({ value: 'png', enabled: false })
+    for (const patch of [{ n: 1 }, { output_format: 'png' }]) {
+      expect((await send('update_settings', { params: patch })).error).toContain('使用接口默认值')
+      expect((await send('generate_image', { prompt: 'example', ...patch })).error).toContain('使用接口默认值')
     }
+    for (const format of ['gif', 'svg'] as const) {
+      expect(getImageParameterControls(state.settings, profile, { ...state.params, output_format: format }, { formatPolicy: 'retry' }).error).toBeTruthy()
+    }
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+    await send('generate_image', { prompt: 'example' })
+    const prepared = mocks.submitTask.mock.calls[0][0].input.prepared
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ image: 'YQ==' }))
+    onTestFinished(() => fetch.mockRestore())
+    await callImageApi({ settings: state.settings, params: prepared.params, prepared, prompt: 'example', inputImageDataUrls: [] })
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(Object.keys(JSON.parse(String(fetch.mock.calls[0][1]?.body)))).toEqual(['prompt'])
+  })
+})
+
+describe('CLI 显式参数校验', () => {
+  it.each([
+    [{ frame_count: 5 }, '仅 GIF 输出可设置帧数'],
+    [{ quality: 'max' }, '不支持此质量'],
+    [{ output_compression: 50 }, '仅 JPEG 和 WebP 支持压缩率'],
+    [{ watermark: false }, '不使用水印参数'],
+  ] as const)('设置和生成均在写入前拒绝禁用项 %o', async (params, reason) => {
+    const original = { ...state.params }
+    const saved = await send('update_settings', { active_profile_id: 'gpt', params })
+    expect(saved.error).toContain(reason)
+    expect(state.settings.activeProfileId).toBe('seedream')
+    state.settings = normalizeSettings({ ...state.settings, activeProfileId: 'gpt' })
+    const generated = await send('generate_image', { prompt: '测试', ...params })
+    expect(generated.error).toContain(reason)
+    expect(state.params).toEqual(original)
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
+  it('关闭 GIF 声明后查询和提交拒绝 GIF，SVG 仍可用', async () => {
+    const fields = getImageModelFields(null)
+    const original = fields.gif
+    onTestFinished(() => { fields.gif = original })
+    delete fields.gif
+    state.settings = normalizeSettings({ profiles: [createDefaultOpenAIProfile({ model: 'gpt-image-2.6-example', apiKey: 'example' })] })
+    const model = (await send('get_parameters', { output_format: 'gif' })).result.data.profiles[0].models[0]
+    expect(model.unavailable_reason).toBe('当前模型不支持 GIF 输出')
+    expect((await send('generate_image', { prompt: 'example', output_format: 'gif' })).error).toBe(model.unavailable_reason)
+    expect((await send('get_parameters', { output_format: 'svg' })).result.data.profiles[0].models[0].unavailable_reason).toBeUndefined()
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
+  it('固定 PNG 时，省略格式可用，手动传 PNG 在查询和生成中均被拒绝', async () => {
+    state.settings = normalizeSettings({ profiles: [createDefaultOpenAIProfile({ id: 'example', codexCli: true, apiKey: 'example' })] })
+    const model = (await send('get_parameters', {})).result.data.profiles[0].models[0]
+    expect(model.parameters.output_format).toMatchObject({ value: 'png', enabled: false })
+    expect(model.unavailable_reason).toBeUndefined()
+    const requested = (await send('get_parameters', { output_format: 'png' })).result.data.profiles[0].models[0]
+    expect(requested.unavailable_reason).toContain('固定为 PNG')
+    expect((await send('generate_image', { prompt: '测试', output_format: 'png' })).error).toBe(requested.unavailable_reason)
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
+  it.each(['google_search', 'image_search'] as const)('搜索规则仅覆盖本次请求，CLI 显式指定不支持的 %s 值时返回原因', async (key) => {
+    state.settings = normalizeSettings({
+      activeProfileId: 'example', profiles: [createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gemini-example-image', apiKey: 'example' })],
+      customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'example', body: { web: '$params.google_search', images: '$params.image_search' } },
+        capabilityRules: [{ params: { [key]: { allowed: [true] } }, reason: '当前请求需要搜索' }],
+      }],
+    })
+    const model = (await send('get_parameters', {})).result.data.profiles[0].models[0]
+    expect(model.parameters[key]).toMatchObject({ value: true, options: [{ value: false, enabled: false }, { value: true, enabled: true }] })
+    const requested = (await send('get_parameters', { [key]: false })).result.data.profiles[0].models[0]
+    expect(requested.unavailable_reason).toContain('当前请求需要搜索')
+    expect((await send('update_settings', { params: { [key]: false } })).error).toBe(requested.unavailable_reason)
+    expect((await send('generate_image', { prompt: '示例', [key]: false })).error).toBe(requested.unavailable_reason)
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+    await send('generate_image', { prompt: '示例' })
+    expect(mocks.submitTask.mock.calls[0][0].input.prepared.params[key]).toBe(true)
+    expect(state.params[key]).toBe(false)
+  })
+
+  it('更新混合 Agent 的其他参数时保留后续文生图使用的质量', async () => {
+    state.appMode = 'agent'
+    state.inputImages = [{ id: 'example' }]
+    state.params.quality = 'high'
+    state.settings = normalizeSettings({
+      activeProfileId: 'example', agentApiConfigMode: 'hybrid', agentImageProfileId: 'example',
+      profiles: [createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example' })],
+      customProviders: [{ id: 'custom-example', name: 'Example',
+        submit: { path: 'image', body: { quality: '$params.quality', moderation: '$params.moderation', refs: '$inputImages.dataUrls' } },
+        capabilityRules: [{ when: { mode: 'edit' }, params: { quality: { allowed: ['low'] } } }],
+      }],
+    })
+    expect((await send('update_settings', { params: { moderation: 'low' } })).error).toBeUndefined()
+    expect(state.params).toMatchObject({ quality: 'high', moderation: 'low' })
+  })
+
+  it('CLI 查询、设置和生成共用预设的质量禁用项', async () => {
+    const submit = { path: 'example', body: { quality: '$params.quality' } }
+    state.settings = normalizeSettings({
+      activeProfileId: 'example', profiles: [createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example', apiKey: 'example' })],
+      customProviders: [{ id: 'custom-example', name: 'Example', disabledParameterValues: { quality: ['medium'] }, submit, modelOverrides: [{ models: ['gpt-image-*'], submit }] }],
+    })
+    const query = await send('get_parameters', {})
+    const options = query.result.data.profiles[0].models[0].parameters.quality.options
+    const blocked = options.find((option: { value: string }) => option.value === 'medium')
+    expect(blocked).toMatchObject({ enabled: false, disabled_reason: '当前接口不支持 quality=medium' })
+    expect((await send('generate_image', { prompt: '测试', quality: 'medium' })).error).toContain(blocked.disabled_reason)
+    expect((await send('update_settings', { params: { quality: 'medium' } })).error).toContain(blocked.disabled_reason)
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+
+    state.params.quality = 'medium'
+    const inherited = (await send('get_parameters', {})).result.data.profiles[0].models[0]
+    expect(inherited.unavailable_reason).toBeUndefined()
+    expect(inherited.parameters.quality.value).toBe('auto')
+    expect(state.params.quality).toBe('medium')
+    await send('generate_image', { prompt: '测试' })
+    expect(mocks.submitTask).toHaveBeenCalledOnce()
+    expect(state.params.quality).toBe('auto')
+  })
+
+  it('按实际生成或编辑映射校验格式，查询和执行返回同一原因', async () => {
+    const submit = { path: 'generate', body: { format: '$params.output_format' } }
+    state.settings = normalizeSettings({
+      activeProfileId: 'example',
+      profiles: [createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-flare', apiKey: 'example' })],
+      customProviders: [{ id: 'custom-example', name: 'Example', submit, editSubmit: { ...submit, path: 'edit', disabledParameterValues: { output_format: ['jpeg', 'webp', 'svg'] } } }],
+    })
+    state.inputImages = [{ id: 'example' }]
+    const query = await send('get_parameters', { has_input_images: true })
+    const formats = query.result.data.profiles[0].models[0].parameters.output_format.options
+    expect(formats.find((option: { value: string }) => option.value === 'gif').enabled).toBe(true)
+    const reason = formats.find((option: { value: string }) => option.value === 'svg').disabled_reason
+    expect(reason).toBe('当前接口不支持 SVG 输出')
+    const params = { output_format: 'svg' }
+    expect((await send('generate_image', { prompt: '测试', reference_images: ['example'], ...params })).error).toContain(reason)
+    expect((await send('update_settings', { params })).error).toContain(reason)
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+    await send('generate_image', { prompt: '测试', ...params })
+    expect(mocks.submitTask).toHaveBeenCalledOnce()
+    expect(state.params.output_format).toBe('svg')
   })
 })
 
@@ -240,6 +607,32 @@ describe('CLI 参数查询', () => {
     expect({ settings: state.settings, params: state.params }).toEqual(original)
     expect(JSON.stringify(reply.result.data)).not.toContain('test-key')
     expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
+  it('返回当前条件下的压缩率范围，并用数字列出不连续的出图数量', async () => {
+    state.settings = normalizeSettings({
+      activeProfileId: 'example',
+      profiles: [createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example', apiKey: 'example' })],
+      customProviders: [{
+        id: 'custom-example', name: 'Example',
+        submit: { path: 'image', body: { format: '$params.output_format', compression: '$params.output_compression', quality: '$params.quality', count: '$params.n' } },
+        capabilityRules: [
+          { params: { n: { allowed: [2, 4, 8] } } },
+          { when: { quality: 'high' }, params: { output_compression: { min: 20, max: 65, required: true } } },
+        ],
+      }],
+    })
+    state.params = { ...DEFAULT_PARAMS, n: 2, output_format: 'webp', quality: 'high' }
+    const query = await send('get_parameters', { quality: 'high' })
+    const controls = query.result.data.profiles[0].models[0].parameters
+    expect(controls.n).toMatchObject({ min: 2, max: 8, allowed_values: [2, 4, 8] })
+    expect(controls.output_compression).toMatchObject({ min: 20, max: 65, nullable: false })
+    expect((await send('generate_image', { prompt: 'example', output_compression: null })).error).toContain('需要参数 output_compression')
+    expect(controls.output_compression).not.toHaveProperty('allowed_values')
+    expect((await send('generate_image', { prompt: 'example', output_compression: 66 })).error).toContain('65')
+    expect((await send('generate_image', { prompt: 'example', n: 3 })).error).toBeTruthy()
+    const other = await send('get_parameters', { quality: 'low' })
+    expect(other.result.data.profiles[0].models[0].parameters.output_compression).toMatchObject({ min: 0, max: 100 })
   })
 
   it('查询全部配置和模型，分别使用模型覆盖后的尺寸选项', async () => {
@@ -263,17 +656,152 @@ describe('CLI 参数查询', () => {
     expect(state.settings.profiles[0].selectedModel).toBe('ratio-model')
   })
 
-  it('按参考图和输出格式预览限制，使用规整后的格式计算数量上限', async () => {
+  it('草稿数量按上限整理后，查询和显式参数都使用实际数量', async () => {
+    state.settings = normalizeSettings({
+      activeProfileId: 'example',
+      profiles: [createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example', apiKey: 'example' })],
+      customProviders: [{
+        id: 'custom-example', name: 'Example',
+        submit: { path: 'image', body: { quality: '$params.quality', count: '$params.n' } },
+        capabilityRules: [{ params: { n: { max: 1 } } }, { when: { n: 1 }, params: { quality: false }, reason: '单张图片不支持设置质量' }],
+      }],
+    })
+    state.params = { ...DEFAULT_PARAMS, n: 4 }
+    const query = await send('get_parameters', {})
+    const controls = query.result.data.profiles[0].models[0].parameters
+    expect(controls.n.value).toBe(1)
+    expect(controls.quality).toMatchObject({ enabled: false, disabled_reason: '单张图片不支持设置质量' })
+    expect((await send('generate_image', { prompt: 'example', quality: 'high' })).error).toContain('单张图片不支持设置质量')
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
+  it('查询和提交都按编辑模式、比例和档位限制数量', async () => {
+    const submit = { path: 'example', body: { ratio: '$params.aspect_ratio', resolution: '$params.resolution', n: '$params.n', images: '$inputImages.dataUrls' } }
+    state.settings = normalizeSettings({
+      activeProfileId: 'example',
+      profiles: [createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'example-image', apiKey: 'example' })],
+      customProviders: [{ id: 'custom-example', name: 'Example', submit,
+        imageSize: { mode: 'aspect-ratio', ratios: ['1:1', '16:9'], resolutions: ['1K', '2K'] },
+        capabilityRules: [{ when: { mode: 'edit', aspect_ratio: '16:9', resolution: '2K' }, params: { n: { max: 1 } } }],
+      }],
+    })
+    state.inputImages = [{ id: 'example' }]
+    const dims = { aspect_ratio: '16:9', resolution: '2k' }
+    const query = await send('get_parameters', { has_input_images: true, ...dims })
+    expect(query.result.data.profiles[0].models[0].parameters.n.max).toBe(1)
+    const invalid = await send('get_parameters', { input_image_count: 2, ...dims, n: 2 })
+    const model = invalid.result.data.profiles[0].models[0]
+    expect(model.unavailable_reason).toContain('1')
+    expect(model.parameters.resolution.options).toContainEqual(expect.objectContaining({ value: '2K', enabled: true }))
+    const generated = await send('get_parameters', dims)
+    expect(generated.result.data.profiles[0].models[0].parameters.n.max).toBe(10)
+    expect((await send('generate_image', { prompt: '测试', reference_images: ['example'], n: 2, ...dims })).error).toContain('最大值为 1')
+    expect((await send('update_settings', { params: { n: 2, ...dims } })).error).toContain('最大值为 1')
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
+  it('通过 size 发送比例时，查询、设置和提交使用同一条比例限制', async () => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gemini-example-image', apiKey: 'example' })
+    state.settings = normalizeSettings({ profiles: [profile], activeProfileId: profile.id, customProviders: [{
+      id: profile.provider, name: 'Example', submit: { path: 'example', body: { ratio: '$params.size' } },
+      capabilityRules: [{ params: { size: { allowed: ['16:9'] } } }],
+    }] })
+    const query = await send('get_parameters', { aspect_ratio: '16:9' })
+    const ratio = query.result.data.profiles[0].models[0].parameters.aspect_ratio
+    const option = ratio.options.find((item: { value: string }) => item.value === '1:1')
+    expect(option.enabled).toBe(false)
+    expect(option.disabled_reason).toContain('size=1:1')
+    const params = { aspect_ratio: '1:1' }
+    expect((await send('generate_image', { prompt: 'example', ...params })).error).toContain(option.disabled_reason)
+    expect((await send('update_settings', { params })).error).toContain(option.disabled_reason)
+    state.settings.customProviders[0].capabilityRules = [{ params: { size: false } }]
+    const disabled = await send('get_parameters', {})
+    expect(disabled.result.data.profiles[0].models[0].parameters.aspect_ratio.enabled).toBe(false)
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
+  it('查询和提交都拒绝显式指定的不兼容尺寸组合', async () => {
+    const submit = { path: 'example', body: { size: '$params.size' } }
+    state.settings = normalizeSettings({
+      activeProfileId: 'example',
+      profiles: [createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'seedream-5-5', apiKey: 'example' })],
+      customProviders: [{ id: 'custom-example', name: 'Example', submit,
+        capabilityRules: [
+          { when: { resolution: '2K' }, params: { aspect_ratio: { allowed: ['1:1'] } } },
+          { params: { aspect_ratio: { excluded: ['custom'] } } },
+        ],
+      }],
+    })
+    state.params = { ...DEFAULT_PARAMS, aspect_ratio: '16:9', resolution: '1K' }
+    for (const args of [{ resolution: '2k' }, { aspect_ratio: '16:9', resolution: '2k' }]) {
+      const query = await send('get_parameters', args)
+      const result = query.result.data.profiles[0].models[0]
+      expect(result.parameters.resolution.value).toBe('2K')
+      expect(result.unavailable_reason).toBeTruthy()
+      expect((await send('generate_image', { prompt: '测试', ...args })).error).toBeTruthy()
+    }
+    const custom = { size: '1281x721' }
+    const reason = (await send('get_parameters', custom)).result.data.profiles[0].models[0].unavailable_reason
+    expect(reason).toContain('aspect_ratio=custom')
+    expect((await send('generate_image', { prompt: '测试', ...custom })).error).toBe(reason)
+    expect((await send('update_settings', { params: { size: '2k' } })).error).toBeTruthy()
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
+  it('按查询的输出格式显示参考图和数量限制', async () => {
     state.settings = normalizeSettings({ profiles: [createDefaultOpenAIProfile({ id: 'fal', provider: 'fal', model: 'fal-ai/gpt-image-2.6-sunburst' })], activeProfileId: 'fal' })
     const generated = await send('get_parameters', { output_format: 'svg' })
     expect(generated.result.data.profiles[0].models[0].parameters.n.max).toBe(1)
     const edited = await send('get_parameters', { output_format: 'svg', has_input_images: true })
     const params = edited.result.data.profiles[0].models[0].parameters
-    expect(params.output_format.value).toBe('png')
-    expect(params.n.max).toBe(4)
+    expect(params.output_format.value).toBe('svg')
+    expect(params.n.max).toBe(1)
+    expect(edited.result.data.profiles[0].models[0]).toMatchObject({ reference_images: { max: 0 }, mask: { enabled: false } })
     expect(params.output_format.options.find((option: { value: string }) => option.value === 'svg')).toMatchObject({ enabled: false, disabled_reason: 'fal.ai 的参考图编辑不支持 SVG' })
     expect(params.quality.options.find((option: { value: string }) => option.value === 'max').enabled).toBe(false)
     expect(state.params.output_format).toBe(DEFAULT_PARAMS.output_format)
+  })
+
+  it('按 GET 实际发送的字段查询和校验参考图、数量和像素尺寸', async () => {
+    state.settings = normalizeSettings({
+      activeProfileId: 'example', profiles: [createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'example', apiKey: 'example' })],
+      customProviders: [{ id: 'custom-example', name: 'Example', capabilityRules: [{ params: { input_image_count: { max: 4 }, n: { max: 4 } } }],
+        submit: { path: 'example', method: 'GET', query: { ref: '$inputImages.urls.0', size: 'default' }, body: { size: '$params.size', count: '$params.n', images: '$inputImages.dataUrls' } },
+      }],
+    })
+    const query = await send('get_parameters', { input_image_count: 1 })
+    expect(query.result.data.profiles[0].models[0]).toMatchObject({
+      reference_images: { max: 1, url_required_positions: [1] }, parameters: { n: { max: 1 }, size: { enabled: false } },
+    })
+    vi.mocked(ensureImageCached).mockResolvedValueOnce('data:image/png;base64,YQ==')
+    expect((await send('generate_image', { prompt: 'example', reference_images: ['example-local'] })).error).toContain('只接受链接参考图')
+    expect((await send('generate_image', { prompt: 'example', reference_images: ['first', 'second'] })).error).toContain('最多支持 1 张')
+    expect((await send('generate_image', { prompt: 'example', n: 2 })).error).toContain('最大值为 1')
+    expect((await send('update_settings', { params: { size: '1024x1024' } })).error).toContain('未映射尺寸')
+    expect(mocks.submitTask).not.toHaveBeenCalled()
+  })
+
+  it('GIF 只能用于文生图时，查询、带图提交和遮罩均按 GIF 判断', async () => {
+    const submit = { path: 'example', body: { format: '$params.output_format' } }
+    state.settings = normalizeSettings({
+      activeProfileId: 'example', profiles: [createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example', apiKey: 'example' })],
+      customProviders: [{ id: 'custom-example', name: 'Example', submit, capabilityRules: [{ params: { input_image_count: { max: 4 } } }], editSubmit: {
+        ...submit, disabledParameterValues: { output_format: ['gif'] }, files: [{ field: 'image', source: 'inputImages' }, { field: 'mask', source: 'mask' }],
+      } }],
+    })
+    for (const edit of [false, true]) {
+      const query = await send('get_parameters', { has_input_images: edit, output_format: 'gif' })
+      const model = query.result.data.profiles[0].models[0]
+      expect(model.parameters.output_format.value).toBe('gif')
+      expect(model.reference_images.max).toBe(0)
+      expect(model.mask.enabled).toBe(false)
+      expect(model.unavailable_reason).toBe(edit ? '当前接口不支持 GIF 输出' : undefined)
+    }
+    const png = await send('get_parameters', { has_input_images: true, output_format: 'png' })
+    expect(png.result.data.profiles[0].models[0]).toMatchObject({ reference_images: { max: 4 }, mask: { enabled: true } })
+    const blocked = await send('generate_image', { prompt: '猫', output_format: 'gif', reference_images: ['example'] })
+    expect(blocked.error).toContain('当前接口不支持 GIF 输出')
+    expect(mocks.submitTask).not.toHaveBeenCalled()
   })
 
   it('查询其他配置不改变当前配置，预览 JPEG 时禁用透明背景', async () => {
@@ -322,6 +850,13 @@ describe('CLI 任务结果', () => {
       { index: 2, error: '生成失败' },
       { index: 3, image_id: 'image-2', width: null, height: null, aspect_ratio: null, resolution: null },
     ])
+  })
+
+  it('历史区分待恢复任务和最终失败', async () => {
+    const pending = { ...state.tasks[0], status: 'error' as const, outputImages: [], outputErrors: undefined, customTaskId: 'example-id', customRecoverable: true }
+    state.tasks = [pending, { ...pending, id: 'example-failed', customRecoverable: false }]
+    const reply = await send('list_history', {})
+    expect(reply.result.data.tasks.map((t: { status: string }) => t.status)).toEqual(['recovering', 'error'])
   })
 
   it('generate 的 JSON 也包含逐张真实尺寸', async () => {

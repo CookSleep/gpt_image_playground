@@ -12,7 +12,7 @@
 
 **支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 5.5 的图片生成与编辑工具**
 
-提供 Web UI 和 Windows 客户端，支持官方接口、OpenAI 兼容接口、sub2api 和 fal.ai，也可通过自定义供应商配置接入非标准 API。<br>
+提供 Web UI 和 Windows 客户端，支持 OpenAI 兼容、Google、xAI、字节跳动、sub2api 和 fal.ai 接口，也可通过自定义供应商配置接入非标准 API。<br>
 支持文本生图、参考图编辑、画板标注、遮罩编辑与 Agent 多轮对话，图片和历史记录保存在本地。
 
 <br>
@@ -447,7 +447,7 @@ VITE_DEFAULT_API_URL=https://api.openai.com/v1?model=gpt-image-2.6-sunburst&apiM
 
 - **仓库内或本地文件（推荐）**：填写相对项目根目录的路径，如 `./gpt-image-config.example.json`。Docker 中填写容器内路径，宿主机文件需挂载到容器内。
 - **远程文件**：填写以 `.json` 结尾的 HTTP／HTTPS 地址，只需部署服务器能访问（可位于内网），用户浏览器不必能访问。
-- **导入链接**：在 [Vercel 在线体验](https://gpt-image-playground.cooksleep.dev) 或 [GitHub Pages 在线体验](https://cooksleep.github.io/gpt_image_playground) 中配置好后，复制配置的导入链接（含 `?settings=` 参数，不勾选“New API 变量配置”）。链接只包含当前选中的配置及其关联的自定义供应商。
+- **导入链接**：在 [Vercel 在线体验](https://gpt-image-playground.cooksleep.dev) 或 [GitHub Pages 在线体验](https://cooksleep.github.io/gpt_image_playground) 中配置好后，复制配置的导入链接（不勾选“New API 变量配置”）。链接只包含当前选中的配置及其关联的自定义供应商。
 
 ```dotenv
 VITE_DEFAULT_API_URL=./gpt-image-config.example.json
@@ -479,21 +479,22 @@ VITE_DEFAULT_API_URL=https://你的域名?settings=%7B%22profiles%22%3A%5B...%5D
 | 字段 | 必填 | 说明 |
 |------|------|------|
 | `id` | 定向更新时填写 | 配置标识，见表下说明。 |
-| `name` | 是 | 配置名称。 |
+| `isDefault` | 否 | 有多个配置时为默认项设置 `true`（只能有一个），新用户首次使用时自动选中；只有一个配置时不填。 |
 | `description` | 否 | 配置说明，支持 Markdown，显示在“当前配置”下方的说明卡片中。 |
+| `showInModelList` | 否 | 在输入框模型列表中展示此配置及其模型，默认 `false`。当前配置的模型始终可见。 |
+| `name` | 是 | 配置名称。 |
 | `provider` | 是 | `"openai"`（OpenAI 兼容）、`"google"`（Google）、`"xai"`（xAI）、`"bytedance"`（字节跳动）、`"sb2api-async"`（sub2api 异步）、`"fal"`（fal.ai），或 `customProviders` 中的供应商 ID。 |
 | `baseUrl` | 是 | API 基础地址，末尾 `/` 的规则见表下说明；fal.ai 可留空。 |
+| `apiProxy` | 否 | 网页版是否使用部署端 API 代理，默认 `false`。桌面端和 CLI 忽略此开关。 |
 | `apiKey` | 否 | API Key。建议省略，由用户自行填写。 |
+| `apiMode` | 否 | `"images"` 或 `"responses"`，默认 `"images"`。 |
 | `model` | 是 | 模型 ID。多个模型以逗号分隔，默认使用第一个，用户可在首页切换。 |
 | `imageGenerationModel` | 否 | Responses API 的 `image_generation` 工具模型，可填任意该接口支持的图像模型，如 `gpt-image-2.6-sunburst`、`gpt-image-2.6-flare`；留空时不发送，使用 API 默认值。 |
-| `apiMode` | 否 | `"images"` 或 `"responses"`，默认 `"images"`。 |
 | `svgModel` | 否 | SVG 编写模型。OpenAI 兼容 Images API 留空使用 `gpt-6.1-sol`；Responses API 留空不指定，由接口使用外层 Responses 模型或默认编写模型；fal.ai 留空使用接口默认模型。 |
 | `svgReasoningEffort` | 否 | SVG 编写模型的推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。省略时使用编写模型自身默认值，fal.ai 不适用。 |
-| `isDefault` | 否 | 有多个配置时为默认项设置 `true`（只能有一个），首次使用时自动选中；只有一个配置时不填。 |
-| `timeout` | 否 | 请求超时秒数，默认 600。 |
-| `apiProxy` | 否 | 网页版是否使用部署端 API 代理，默认 `false`。桌面端和 CLI 忽略此开关。 |
-| `responseFormatB64Json` | 否 | 是否要求返回 Base64 图片数据。省略时，仅网页版对 `x.ai`、`volces.com`、`bytepluses.com` 及其子域名默认开启；客户端及网页其他域名默认关闭。显式设置 `true` 或 `false` 后不随地址变化。 |
 | `transparentBackgroundMethod` | 否 | 透明背景实现方式：`"api"`（API 原生）或 `"local"`（本地后处理），默认值见表下说明。 |
+| `responseFormatB64Json` | 否 | 是否要求返回 Base64 图片数据。省略时，仅网页版对 `x.ai`、`volces.com`、`bytepluses.com` 及其子域名默认开启；客户端及网页其他域名默认关闭。显式设置 `true` 或 `false` 后不随地址变化。 |
+| `timeout` | 否 | 请求超时秒数，默认 600。 |
 
 补充说明：
 
@@ -508,8 +509,8 @@ VITE_DEFAULT_API_URL=https://你的域名?settings=%7B%22profiles%22%3A%5B...%5D
   "profiles": [
     {
       "id": "my-openai",
-      "name": "我的 OpenAI 配置",
       "description": "使用前请阅读 [接口说明](https://example.com/docs)。",
+      "name": "我的 OpenAI 配置",
       "provider": "openai",
       "baseUrl": "https://api.openai.com/v1",
       "model": "gpt-image-2.6-sunburst"
@@ -518,32 +519,35 @@ VITE_DEFAULT_API_URL=https://你的域名?settings=%7B%22profiles%22%3A%5B...%5D
 }
 ```
 
-### 示例：OpenAI 兼容 + sub2api + fal.ai 多配置
+### 示例：OpenAI 兼容、Google 和 xAI 多配置
 
 ```json
 {
   "profiles": [
     {
-      "id": "openai-main",
-      "name": "OpenAI",
+      "id": "example-openai",
+      "isDefault": true,
+      "showInModelList": false,
+      "name": "OpenAI 兼容",
       "provider": "openai",
       "baseUrl": "https://api.openai.com/v1",
-      "model": "gpt-image-2.6-sunburst",
-      "isDefault": true
-    },
-    {
-      "id": "sub2api-profile",
-      "name": "sub2api 异步",
-      "provider": "sb2api-async",
-      "baseUrl": "https://api.example.com/v1",
       "model": "gpt-image-2.6-sunburst"
     },
     {
-      "id": "fal-profile",
-      "name": "fal.ai",
-      "provider": "fal",
-      "baseUrl": "",
-      "model": "openai/gpt-image-2"
+      "id": "example-google",
+      "showInModelList": false,
+      "name": "Google",
+      "provider": "google",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+      "model": "gemini-nano-banana-2.1"
+    },
+    {
+      "id": "example-xai",
+      "showInModelList": false,
+      "name": "xAI",
+      "provider": "xai",
+      "baseUrl": "https://api.x.ai/v1",
+      "model": "grok-imagine-image-2.0"
     }
   ]
 }
@@ -562,20 +566,20 @@ VITE_DEFAULT_API_URL=https://你的域名?settings=%7B%22profiles%22%3A%5B...%5D
   "profiles": [
     {
       "id": "default-openai",
+      "isDefault": true,
       "name": "图像配置",
       "provider": "openai",
       "baseUrl": "https://api.example.com/v1",
-      "model": "image-model",
       "apiMode": "images",
-      "isDefault": true
+      "model": "image-model"
     },
     {
       "id": "default-openai-agent",
       "name": "文本配置",
       "provider": "openai",
       "baseUrl": "https://api.example.com/v1",
-      "model": "text-model",
-      "apiMode": "responses"
+      "apiMode": "responses",
+      "model": "text-model"
     }
   ],
   "agent": {
@@ -595,7 +599,7 @@ VITE_DEFAULT_API_URL=https://你的域名?settings=%7B%22profiles%22%3A%5B...%5D
 <a id="custom-provider-config"></a>
 ## 🔌 自定义供应商
 
-支持接入非标准的图像生成接口，包括同步请求和异步任务。可以通过以下两种方式让 AI 根据提示词和第三方 API 文档生成配置：
+支持接入非标准的图像生成接口，包括同步请求和异步任务。每个模型都可按输出格式、参考图数量或其他已选参数，设置哪些参数可用、哪些必填，以及允许的取值和范围。可以通过以下两种方式让 AI 根据提示词和第三方 API 文档生成配置：
 
 - **作为用户在网页/应用中添加**：进入 **「设置 → API 配置 → 供应商类型 → 创建自定义供应商」**，点击“复制生成提示词”，将提示词和 API 文档发给 AI；复制返回的 JSON，再回到网页或应用点击“从剪贴板粘贴并导入”。
 - **作为部署者配置预置供应商**：将 [文档中的提示词](docs/custom-provider-llm-prompt.md) 和 API 文档发给 AI，获取完整配置 JSON，再按 [预置配置](#preset-config) 的说明用于部署。
@@ -611,22 +615,23 @@ VITE_DEFAULT_API_URL=https://你的域名?settings=%7B%22profiles%22%3A%5B...%5D
 
 | 参数 | 说明 | 示例 |
 |------|------|------|
+| `profileId` | 目标配置 ID；匹配到同 ID 配置时直接更新 | `?profileId=my-service` |
+| `showInModelList` | 在输入框模型列表中展示此配置及其模型，默认关闭 | `?showInModelList=true` |
+| `profileName` | 配置名称，默认“URL 参数配置” | `?profileName=我的配置` |
 | `apiUrl` | API Base URL | `?apiUrl=https://api.example.com/v1` |
 | `apiKey` | API Key | `?apiKey=sk-xxxx` |
-| `model` | 模型 ID，多个模型以逗号分隔，可在首页切换 | `?model=gpt-image-2.6-sunburst,gpt-image-2` |
-| `imageGenerationModel` | Responses API 的图像生成工具模型，留空使用 API 默认值 | `?imageGenerationModel=gpt-image-2.6-sunburst` |
 | `apiMode` | `images` 或 `responses`，默认 `images` | `?apiMode=responses` |
-| `profileName` | 配置名称，默认“URL 参数配置” | `?profileName=我的配置` |
+| `model` | 模型 ID，多个模型以逗号分隔，可在首页切换 | `?model=gpt-image-2.6-sunburst,gpt-image-2` |
 | `reasoningEffort` | Responses API 推理强度 | `?reasoningEffort=high` |
+| `imageGenerationModel` | Responses API 的图像生成工具模型，留空使用 API 默认值 | `?imageGenerationModel=gpt-image-2.6-sunburst` |
 | `svgModel` | SVG 编写模型；留空行为见上方配置字段说明 | `?svgModel=gpt-6.1-sol` |
 | `svgReasoningEffort` | SVG 编写模型的独立推理强度，fal.ai 不适用 | `?svgReasoningEffort=high` |
-| `timeout` | 请求超时秒数 | `?timeout=600` |
-| `responseFormatB64Json` | 是否要求返回 Base64 图片数据，留空按默认值 | `?responseFormatB64Json=false` |
-| `codexCli` | Codex CLI 兼容模式 | `?codexCli=true` |
 | `streamImages` | 流式传输，`true` 开启、`false` 关闭 | `?streamImages=true` |
 | `streamPartialImages` | 中间步骤图像数（需配合 streamImages） | `?streamPartialImages=2` |
-| `profileId` | 目标配置 ID；匹配到同 ID 配置时直接更新 | `?profileId=my-service` |
 | `transparentBackgroundMethod` | 透明背景实现方式：`api`（原生）或 `local`（本地后处理） | `?transparentBackgroundMethod=local` |
+| `responseFormatB64Json` | 是否要求返回 Base64 图片数据，留空按默认值 | `?responseFormatB64Json=false` |
+| `codexCli` | Codex CLI 兼容模式 | `?codexCli=true` |
+| `timeout` | 请求超时秒数 | `?timeout=600` |
 
 手写链接省略参数时，更新已有配置会保留原值，新建配置使用部署或程序默认值。应用复制的配置链接会明确携带默认值和关闭状态；`reasoningEffort=`、`svgModel=`、`svgReasoningEffort=`、`responseFormatB64Json=` 均表示恢复默认。
 

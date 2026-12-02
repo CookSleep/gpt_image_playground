@@ -12,7 +12,7 @@ const provider: CustomProviderDefinition = {
   imageSize: { mode: 'aspect-ratio', ratios: ['auto', '1:1', '16:9'], resolutions: ['1K', '2K'] },
   submit: {
     path: 'generate',
-    body: { size: '$params.size', ratio: '$params.aspect_ratio', resolution: '$resolution.lower', quality: '$params.quality' },
+    body: { size: '$params.size', ratio: '$params.aspect_ratio', resolution: '$resolution.lower', quality: '$params.quality', format: '$params.output_format' },
     result: { b64JsonPaths: ['image'] },
   },
   modelOverrides: [{
@@ -34,9 +34,9 @@ describe('自定义服务商尺寸模式', () => {
   it('清洗导入配置，保留模型覆盖及配置往返', () => {
     const normalized = normalizeCustomProviderDefinition({
       ...provider,
-      imageSize: { mode: 'aspect-ratio', ratios: ['auto', '16:9', '0:1', '错误', '16:9'], resolutions: ['2k', '2K', '4k'] },
+      imageSize: { mode: 'aspect-ratio', ratios: ['auto', '16:9', 'match_input_image', '0:1', '错误', '16:9'], resolutions: ['2k', '2K', '4k'] },
     })!
-    expect(normalized.imageSize).toEqual({ mode: 'aspect-ratio', ratios: ['auto', '16:9'], resolutions: ['2K', '4K'] })
+    expect(normalized.imageSize).toEqual({ mode: 'aspect-ratio', ratios: ['auto', '16:9', 'match_input_image'], resolutions: ['2K', '4K'] })
     const imported = importCustomProviderSettingsFromJson(JSON.stringify({ customProviders: [normalized], profiles: [] }))
     expect(imported.customProviders[0].imageSize).toEqual(normalized.imageSize)
     expect(resolveCustomProviderModel(imported.customProviders[0], 'pixel-test').imageSize).toEqual({ mode: 'pixels' })

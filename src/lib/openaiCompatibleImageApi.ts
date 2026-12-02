@@ -1,22 +1,23 @@
-import { createSettingsForApiProfile, shouldReturnBase64 } from './apiProfiles'
+import { shouldReturnBase64 } from './apiProfiles'
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderPollMapping, type CustomProviderResultMapping, type CustomProviderSubmitMapping, type ImageApiResponse, type ImageResponseItem, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
-import { assertInputImageLimit } from './inputImageLimits'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from './canvasImage'
 import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import {
-  applyGptImage26Params,
+  createResponsesImageTool,
+  getGptImageFields,
+  getSvgOptions,
   assertImageInputPayloadSize,
   assertMaskEditFileSize,
   appendStreamingFormatHint,
-  createRequestTimeoutError,
+  createTimedImageRequest,
   maybeAppendStreamingHint,
   type CallApiOptions,
   type CallApiResult,
-  fetchImageUrlAsDataUrl,
+  collectGeneratedImages,
   getApiErrorMessage,
   getDataUrlDecodedByteSize,
   getDataUrlEncodedByteSize,
-  getResponsesImageResultBase64,
+  getResponsesImageResult,
   isDataUrl,
   isHttpUrl,
   mergeActualParams,
@@ -27,16 +28,15 @@ import {
   normalizeBase64Image,
   pickActualParams,
   PROMPT_REWRITE_GUARD_PREFIX,
-  getRequestBackground,
 } from './imageApiShared'
-import { getImageGenerationModel, getImageModelFamily, isVectorOrAnimatedFormat, usesGrokSizeParams } from './imageModels'
-import { getImageModelParams, getSeedreamSize } from './imageModelParams'
+import { getProviderOutputFormat, isVectorOrAnimatedFormat } from './imageModels'
 import { getByPath, OPENAI_IMAGE_TASK_PROVIDER, resolveCustomProviderModel } from './imageProviderMappings'
-import { getImageRequestExecution } from './imageRequestExecution'
+import type { resolveImageParameters } from './paramCompatibility'
 import { apiFetch, FetchConnectError } from './platform'
 import { isEventStreamResponse, readJsonServerSentEvents } from './serverSentEvents'
 import { prependCodexCliSizePrompt } from './size'
-import { getMaskDisabledReason, normalizeParamsForSettings } from './paramCompatibility'
+
+type ImageOutputOptions = ReturnType<typeof resolveImageParameters>['output']
 
 function getStreamPartialImages(profile: ApiProfile): number {
   return profile.streamPartialImages ?? DEFAULT_STREAM_PARTIAL_IMAGES
@@ -127,48 +127,6 @@ function getStreamEventErrorMessage(event: Record<string, unknown>): string | nu
   return null
 }
 
-function createResponsesImageTool(
-  params: TaskParams,
-  isEdit: boolean,
-  profile: ApiProfile,
-  maskDataUrl?: string,
-  nativeTransparentBackground?: boolean,
-): Record<string, unknown> {
-  const tool: Record<string, unknown> = {
-    type: 'image_generation',
-    action: isEdit ? 'edit' : 'generate',
-    output_format: params.output_format,
-  }
-  const imageModel = getImageGenerationModel(profile)
-  if (imageModel) tool.model = imageModel
-
-  if (!profile.codexCli) {
-    tool.size = params.size
-    tool.quality = params.quality
-    tool.moderation = params.moderation
-  }
-
-  if (profile.streamImages && !isVectorOrAnimatedFormat(params.output_format)) {
-    tool.partial_images = getStreamPartialImages(profile)
-  }
-
-  applyGptImage26Params(tool, params, profile)
-
-  if (params.output_format !== 'png' && params.output_compression != null) {
-    tool.output_compression = params.output_compression
-  }
-
-  tool.background = getRequestBackground(params, nativeTransparentBackground)
-
-  if (maskDataUrl) {
-    tool.input_image_mask = {
-      image_url: maskDataUrl,
-    }
-  }
-
-  return tool
-}
-
 function createResponsesInput(prompt: string, inputImageDataUrls: string[], allowPromptRewrite: boolean): unknown {
   const text = allowPromptRewrite ? prompt : `${PROMPT_REWRITE_GUARD_PREFIX}\n${prompt}`
   if (!inputImageDataUrls.length) return text
@@ -187,11 +145,7 @@ function createResponsesInput(prompt: string, inputImageDataUrls: string[], allo
   ]
 }
 
-function parseResponsesImageResults(payload: ResponsesApiResponse, fallbackMime: string): Array<{
-  image: string
-  actualParams?: Partial<TaskParams>
-  revisedPrompt?: string
-}> {
+async function parseResponsesImageResults(payload: ResponsesApiResponse, mime: string, signal: AbortSignal | undefined, timeout: number): Promise<CallApiResult> {
   const output = payload.output
   if (!Array.isArray(output) || !output.length) {
     const err = new Error('接口未返回图片数据')
@@ -199,31 +153,30 @@ function parseResponsesImageResults(payload: ResponsesApiResponse, fallbackMime:
     throw err
   }
 
-  const results: Array<{ image: string; actualParams?: Partial<TaskParams>; revisedPrompt?: string }> = []
-
-  for (const item of output) {
-    if (item?.type !== 'image_generation_call') continue
-
-    const b64 = getResponsesImageResultBase64(item.result)
-    if (b64) {
-      results.push({
-        image: normalizeBase64Image(b64, fallbackMime),
-        actualParams: mergeActualParams(pickActualParams(item)),
-        revisedPrompt: typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined,
-      })
-    }
-  }
-
-  if (!results.length) {
+  const items = output.flatMap((item) => {
+    const value = item?.type === 'image_generation_call' ? getResponsesImageResult(item.result) : undefined
+    return value ? [{
+      value: isHttpUrl(value) ? value : normalizeBase64Image(value, mime),
+      actualParams: mergeActualParams(pickActualParams(item)),
+      revisedPrompt: typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined,
+    }] : []
+  })
+  if (!items.length) {
     const err = new Error('接口没有返回可识别的图片数据，请查看原始响应内容确认服务商实际返回的数据结构。如果使用的是中转或兼容接口，建议创建并使用「自定义服务商」配置。')
     ;(err as any).rawResponsePayload = JSON.stringify(payload, null, 2)
     throw err
   }
 
-  return results
+  const { downloaded, result } = await collectGeneratedImages(items, mime, signal, timeout)
+  return {
+    ...result,
+    actualParams: items[0].actualParams,
+    actualParamsList: downloaded.map((item) => item.actualParams),
+    revisedPrompts: downloaded.map((item) => item.revisedPrompt),
+  }
 }
 
-async function parseImagesApiResponse(payload: ImageApiResponse, mime: string, signal?: AbortSignal): Promise<CallApiResult> {
+async function parseImagesApiResponse(payload: ImageApiResponse, mime: string, signal: AbortSignal | undefined, timeout: number): Promise<CallApiResult> {
   const data = payload.data
   if (!Array.isArray(data) || !data.length) {
     const err = new Error('接口没有返回图片数据，请查看原始响应内容确认服务商实际返回的数据结构。如果使用的是中转或兼容接口，建议创建并使用「自定义服务商」配置。')
@@ -231,46 +184,29 @@ async function parseImagesApiResponse(payload: ImageApiResponse, mime: string, s
     throw err
   }
 
-  const images: string[] = []
-  const rawImageUrls = data.map((item) => item.url).filter(isHttpUrl)
-  const revisedPrompts: Array<string | undefined> = []
-  try {
-    for (const item of data) {
-      const b64 = item.b64_json
-      if (b64) {
-        images.push(normalizeBase64Image(b64, mime))
-        revisedPrompts.push(typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined)
-        continue
-      }
-
-      if (isHttpUrl(item.url) || isDataUrl(item.url)) {
-        images.push(await fetchImageUrlAsDataUrl(item.url, mime, signal))
-        revisedPrompts.push(typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined)
-      }
-    }
-  } catch (err) {
-    if (rawImageUrls.length > 0 && err instanceof Error) {
-      (err as any).rawImageUrls = rawImageUrls
-    }
-    throw err
-  }
-
-  if (!images.length) {
+  const actualParams = mergeActualParams(pickActualParams(payload))
+  const items = await collectImageResponseItems(data, mime, signal, timeout, actualParams)
+  if (!items.result.images.length && !items.result.remoteOutputs?.length) {
     const err = new Error('接口没有返回可识别的图片数据，请查看原始响应内容确认服务商实际返回的数据结构。如果使用的是中转或兼容接口，建议创建并使用「自定义服务商」配置。')
     ;(err as any).rawResponsePayload = JSON.stringify(payload, null, 2)
     throw err
   }
 
-  const actualParams = mergeActualParams(
-    pickActualParams(payload),
-  )
   return {
-    images,
+    ...items.result,
     actualParams,
-    actualParamsList: images.map(() => actualParams),
-    revisedPrompts,
-    ...(rawImageUrls.length ? { rawImageUrls } : {}),
+    actualParamsList: items.downloaded.map((item) => item.actualParams),
+    revisedPrompts: items.downloaded.map((item) => item.revisedPrompt),
   }
+}
+
+function collectImageResponseItems(data: ImageResponseItem[], mime: string, signal: AbortSignal | undefined, timeout: number, actualParams?: Partial<TaskParams>) {
+  const items = data.flatMap((item) => {
+    const value = item.b64_json ? normalizeBase64Image(item.b64_json, mime) : item.url
+    if (!isDataUrl(value) && !isHttpUrl(value)) return []
+    return [{ value, url: item.url, actualParams: mergeActualParams(actualParams, pickActualParams(item)), revisedPrompt: typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined }]
+  })
+  return collectGeneratedImages(items, mime, signal, timeout)
 }
 
 function eventToImageResponseItem(event: Record<string, unknown>): ImageResponseItem {
@@ -286,22 +222,51 @@ function eventToImageResponseItem(event: Record<string, unknown>): ImageResponse
   }
 }
 
+type ImageStreamOptions = Pick<CallApiOptions, 'signal' | 'onPartialImage' | 'onResultReceived'>
+
+async function readImageResultStream(response: Response, opts: ImageStreamOptions, signal: AbortSignal, onEvent: (event: Record<string, unknown>) => boolean | 'complete' | void) {
+  let received = false
+  let complete = false
+  let failure: string | null = null
+  try {
+    await readJsonServerSentEvents(response, (event) => {
+      const result = onEvent(event)
+      complete = result === 'complete'
+      if (result && !received) {
+        received = true
+        opts.onResultReceived?.()
+      }
+    }, {
+      signals: [signal],
+      isComplete: () => complete,
+      formatErrorMessage: appendStreamingFormatHint,
+      getEventErrorMessage: (event) => {
+        failure = getStreamEventErrorMessage(event)
+        return failure
+      },
+    })
+  } catch (err) {
+    if (opts.signal?.aborted) throw opts.signal.reason
+    if (!received) throw err
+  }
+  return failure as string | null
+}
+
 async function parseImagesApiStreamResponse(
   response: Response,
   mime: string,
-  onPartialImage?: CallApiOptions['onPartialImage'],
-  signal?: AbortSignal,
+  opts: ImageStreamOptions, signal: AbortSignal, timeout: number,
 ): Promise<CallApiResult> {
   const completedItems: ImageResponseItem[] = []
   let resultPayload: ImageApiResponse | null = null
 
-  await readJsonServerSentEvents(response, (event) => {
+  const failure = await readImageResultStream(response, opts, signal, (event) => {
     const type = getStringValue(event, 'type')
     const object = getStringValue(event, 'object')
     if (type === 'image_generation.partial_image' || type === 'image_edit.partial_image') {
       const b64 = getStringValue(event, 'b64_json')
       if (b64) {
-        onPartialImage?.({
+        opts.onPartialImage?.({
           image: normalizeBase64Image(b64, mime),
           partialImageIndex: getNumberValue(event, 'partial_image_index'),
         })
@@ -310,58 +275,44 @@ async function parseImagesApiStreamResponse(
     }
 
     if (object === 'image.generation.result' || object === 'image.edit.result') {
-      resultPayload = normalizeImageApiPayload(event)
+      const payload = normalizeImageApiPayload(event)
+      if (payload.data?.some((item) => item?.b64_json || isHttpUrl(item?.url) || isDataUrl(item?.url))) {
+        resultPayload = payload
+        return 'complete'
+      }
       return
     }
 
     if (type === 'image_generation.completed' || type === 'image_edit.completed') {
-      completedItems.push(eventToImageResponseItem(event))
+      const item = eventToImageResponseItem(event)
+      if (item.b64_json || isHttpUrl(item.url) || isDataUrl(item.url)) {
+        completedItems.push(item)
+        return true
+      }
     }
-  }, {
-    signals: [signal],
-    formatErrorMessage: appendStreamingFormatHint,
-    getEventErrorMessage: getStreamEventErrorMessage,
   })
 
   if (resultPayload) {
-    return parseImagesApiResponse(resultPayload, mime)
+    const result = await parseImagesApiResponse(resultPayload, mime, opts.signal, timeout)
+    if (failure) result.failedRequests = [{ requestIndex: result.images.length + (result.remoteOutputs?.length ?? 0), error: failure }]
+    return result
   }
 
   if (!completedItems.length) {
     throw new Error('流式接口未返回最终图片数据')
   }
 
-  const images: string[] = []
-  const rawImageUrls = completedItems.map((item) => item.url).filter(isHttpUrl)
-  try {
-    for (const item of completedItems) {
-      if (item.b64_json) {
-        images.push(normalizeBase64Image(item.b64_json, mime))
-        continue
-      }
-      if (isHttpUrl(item.url) || isDataUrl(item.url)) {
-        images.push(await fetchImageUrlAsDataUrl(item.url, mime, signal))
-      }
-    }
-  } catch (err) {
-    if (rawImageUrls.length > 0 && err instanceof Error) {
-      (err as any).rawImageUrls = rawImageUrls
-    }
-    throw err
-  }
-  if (!images.length) throw new Error('流式接口未返回可用图片数据')
+  const { downloaded, result } = await collectImageResponseItems(completedItems, mime, opts.signal, timeout)
+  const count = result.images.length + (result.remoteOutputs?.length ?? 0)
+  if (!count) throw new Error('流式接口未返回可用图片数据')
 
-  const actualParamsList = completedItems.map((item) => mergeActualParams(pickActualParams(item)))
-  const actualParams = mergeActualParams(
-    actualParamsList[0],
-    images.length > 1 ? { n: images.length } : undefined,
-  )
+  const actualParamsList = downloaded.map((item) => item.actualParams)
   return {
-    images,
-    actualParams,
+    ...result,
+    ...(failure ? { failedRequests: [{ requestIndex: count, error: failure }] } : {}),
+    actualParams: mergeActualParams(pickActualParams(completedItems[0]), count > 1 ? { n: count } : undefined),
     actualParamsList,
-    revisedPrompts: completedItems.map((item) => item.revised_prompt),
-    ...(rawImageUrls.length ? { rawImageUrls } : {}),
+    revisedPrompts: downloaded.map((item) => item.revisedPrompt),
   }
 }
 
@@ -380,17 +331,17 @@ function getResponsesStreamPayload(event: Record<string, unknown>): ResponsesApi
 async function parseResponsesApiStreamResponse(
   response: Response,
   mime: string,
-  onPartialImage?: CallApiOptions['onPartialImage'],
+  opts: ImageStreamOptions, signal: AbortSignal, timeout: number,
 ): Promise<CallApiResult> {
   let completedPayload: ResponsesApiResponse | null = null
   const outputItems: ResponsesOutputItem[] = []
 
-  await readJsonServerSentEvents(response, (event) => {
+  const failure = await readImageResultStream(response, opts, signal, (event) => {
     const type = getStringValue(event, 'type')
     if (type === 'response.image_generation_call.partial_image') {
       const b64 = getStringValue(event, 'partial_image_b64')
       if (b64) {
-        onPartialImage?.({
+        opts.onPartialImage?.({
           image: normalizeBase64Image(b64, mime),
           partialImageIndex: getNumberValue(event, 'partial_image_index'),
         })
@@ -403,94 +354,73 @@ async function parseResponsesApiStreamResponse(
 
     if (type === 'response.output_item.done' && Array.isArray(payload.output)) {
       outputItems.push(...payload.output)
-      return
+      return payload.output.some((item) => item.type === 'image_generation_call' && getResponsesImageResult(item.result))
     }
 
     completedPayload = payload
-  }, {
-    formatErrorMessage: appendStreamingFormatHint,
-    getEventErrorMessage: getStreamEventErrorMessage,
+    const hasImages = payload.output?.some((item) => item.type === 'image_generation_call' && getResponsesImageResult(item.result))
+    if (type === 'response.completed' && (hasImages || outputItems.some((item) => getResponsesImageResult(item.result)))) return 'complete'
+    return hasImages
   })
 
-  const payload = completedPayload ?? (outputItems.length ? { output: outputItems } : null)
-  if (!payload) throw new Error('流式接口未返回最终图片数据')
-
-  let imageResults: ReturnType<typeof parseResponsesImageResults>
-  try {
-    imageResults = parseResponsesImageResults(payload, mime)
-  } catch (err) {
-    const collectedImageItems = outputItems.filter((item) => getResponsesImageResultBase64(item.result))
-    if (collectedImageItems.length === 0) throw err
-    imageResults = parseResponsesImageResults({ output: collectedImageItems }, mime)
-  }
-  const actualParams = mergeActualParams(imageResults[0]?.actualParams ?? {})
-  return {
-    images: imageResults.map((result) => result.image),
-    actualParams,
-    actualParamsList: imageResults.map((result) => mergeActualParams(result.actualParams ?? {})),
-    revisedPrompts: imageResults.map((result) => result.revisedPrompt),
-  }
+  const payload = completedPayload as ResponsesApiResponse | null
+  if (!payload && !outputItems.length) throw new Error('流式接口未返回最终图片数据')
+  const pending = outputItems.filter((item) => item.type === 'image_generation_call' && getResponsesImageResult(item.result))
+  const output = (payload?.output ?? []).map((item) => {
+    if (item.type !== 'image_generation_call') return item
+    const value = getResponsesImageResult(item.result)
+    const idx = pending.findIndex((other) => item.id && other.id ? item.id === other.id : !value || getResponsesImageResult(other.result) === value)
+    if (idx < 0) return item
+    const [done] = pending.splice(idx, 1)
+    return { ...done, ...item, result: value ? item.result : done.result }
+  })
+  const result = await parseResponsesImageResults({ ...payload, output: [...output, ...pending] }, mime, opts.signal, timeout)
+  if (failure) result.failedRequests = [{ requestIndex: result.images.length + (result.remoteOutputs?.length ?? 0), error: failure }]
+  return result
 }
 
-export async function callOpenAICompatibleImageApi(opts: CallApiOptions, profile: ApiProfile, customProvider?: CustomProviderDefinition | null): Promise<CallApiResult> {
-  assertInputImageLimit(profile, opts.inputImageDataUrls.length)
-  const family = getImageModelFamily(profile)
-  if (profile.codexCli && !family) {
-    const maskReason = getMaskDisabledReason(profile)
-    if (opts.maskDataUrl && maskReason) throw new Error(`${maskReason}，请使用参考图和提示词描述修改内容`)
-    opts = { ...opts, params: normalizeParamsForSettings(opts.params, createSettingsForApiProfile(opts.settings, profile)) }
+export async function callOpenAICompatibleImageApi(opts: CallApiOptions, profile: ApiProfile, output: ImageOutputOptions): Promise<CallApiResult> {
+  if (output.promptSize && (!opts.agent || opts.settings.agentApiConfigMode === 'hybrid')) {
+    opts = { ...opts, prompt: prependCodexCliSizePrompt(opts.prompt, output.promptSize) }
   }
-  if (family) {
-    if (opts.maskDataUrl) throw new Error('此模型不支持遮罩编辑，请使用参考图和提示词描述修改内容')
-    if (family !== 'seedream') opts = { ...opts, nativeTransparentBackground: false }
-  }
-  const execution = getImageRequestExecution(profile, opts.params, opts.inputImageDataUrls.length > 0, customProvider)
+  const family = output.family
+  const request = output.request
   let callSingle: (options: CallApiOptions) => Promise<CallApiResult>
-  if (execution.customProvider) {
-    const provider = execution.customProvider
-    callSingle = (options) => callCustomHttpImageApi(options, profile, provider)
+  if (request) {
+    callSingle = (options) => callCustomHttpImageApi(options, profile, request, createCustomProviderContext(options, profile, output))
   } else if (family) {
-    callSingle = (options) => callModelImagesApi(options, profile)
+    callSingle = (options) => callModelImagesApi(options, profile, output)
   } else if (profile.apiMode === 'responses') {
     // Responses 的 GIF 可流式返回生命周期事件，但不请求中间图。
     const requestProfile = opts.params.output_format === 'svg' ? { ...profile, streamImages: false } : profile
-    callSingle = (options) => callResponsesImageApiSingle(options, requestProfile)
+    callSingle = (options) => callResponsesImageApiSingle(options, requestProfile, output)
   } else {
     const requestProfile = isVectorOrAnimatedFormat(opts.params.output_format) ? { ...profile, streamImages: false } : profile
-    if (execution.concurrent && profile.codexCli) opts = { ...opts, params: { ...opts.params, quality: 'auto' } }
-    callSingle = (options) => callImagesApiSingle(options, requestProfile)
+    callSingle = (options) => callImagesApiSingle(options, requestProfile, output)
   }
-  return execution.concurrent ? callConcurrentImageRequests(opts, callSingle) : callSingle(opts)
+  return output.concurrent ? callConcurrentImageRequests(opts, callSingle) : callSingle(opts)
 }
 
-async function callModelImagesApi(opts: CallApiOptions, profile: ApiProfile): Promise<CallApiResult> {
-  const family = getImageModelFamily(profile)
-  const params = getImageModelParams(profile, opts.params)
+async function callModelImagesApi(opts: CallApiOptions, profile: ApiProfile, output: ImageOutputOptions): Promise<CallApiResult> {
+  const family = output.family
+  const params = opts.params
   const isEdit = opts.inputImageDataUrls.length > 0
-  const grokSizeParams = usesGrokSizeParams(profile)
-  const body: Record<string, unknown> = { model: profile.model, prompt: opts.prompt, n: opts.params.n > 0 ? opts.params.n : 1 }
+  const body: Record<string, unknown> = { model: profile.model, prompt: opts.prompt, n: params.n }
   if (family === 'seedream') {
     if (profile.provider === 'bytedance') delete body.n
     body.watermark = opts.params.watermark ?? false
-    body.size = getSeedreamSize(profile, opts.params)
-    body.background = opts.params.background === 'transparent' && profile.transparentBackgroundMethod === 'local' ? 'opaque' : opts.params.background ?? 'auto'
-    body.output_format = opts.params.output_format === 'jpeg' && body.background !== 'transparent' ? 'jpeg' : 'png'
+    body.size = params.size
+    body.background = output.requestBackground
+    body.output_format = params.output_format
     if (isEdit) body.image = opts.inputImageDataUrls
   } else if (family === 'gemini') {
     body.size = params.aspect_ratio
     body.resolution = params.resolution
     if (isEdit) body.image_urls = opts.inputImageDataUrls
-  } else if (grokSizeParams) {
-    if (params.aspect_ratio !== 'auto') body.size = params.aspect_ratio
-    if (isEdit) {
-      const urls = opts.inputImageUrls?.filter(isHttpUrl) ?? []
-      if (urls.length !== opts.inputImageDataUrls.length) throw new Error('此模型只接受链接参考图，请通过图片链接添加参考图')
-      body.image_urls = urls
-    }
   } else {
     if (params.aspect_ratio !== 'auto') body.aspect_ratio = params.aspect_ratio
     body.resolution = params.resolution?.toLowerCase()
-    if (params.quality !== undefined) body.quality = params.quality
+    body.quality = output.choices.quality.value
     const images = opts.inputImageDataUrls.map((url) => ({ type: 'image_url', url }))
     if (images.length === 1) body.image = images[0]
     if (images.length > 1) body.images = images
@@ -498,13 +428,9 @@ async function callModelImagesApi(opts: CallApiOptions, profile: ApiProfile): Pr
   if (shouldReturnBase64(profile)) body.response_format = 'b64_json'
   assertImageInputPayloadSize(opts.inputImageDataUrls.reduce((sum, url) => sum + url.length, 0))
   const proxyConfig = readClientDevProxyConfig()
-  const controller = new AbortController()
-  const abortFromCaller = () => controller.abort(opts.signal?.reason)
-  if (opts.signal?.aborted) abortFromCaller()
-  opts.signal?.addEventListener('abort', abortFromCaller, { once: true })
-  const timeoutId = setTimeout(() => controller.abort(createRequestTimeoutError(profile.timeout)), profile.timeout * 1000)
+  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
   try {
-    const response = await apiFetch(buildApiUrl(profile.baseUrl, family === 'grok' && !grokSizeParams && isEdit ? 'images/edits' : 'images/generations', proxyConfig, profile.provider === 'openai' && shouldUseApiProxy(profile.apiProxy, proxyConfig), profile.provider === 'bytedance' ? 'v3' : 'v1'), {
+    const response = await apiFetch(buildApiUrl(profile.baseUrl, family === 'grok' && isEdit ? 'images/edits' : 'images/generations', proxyConfig, profile.provider === 'openai' && shouldUseApiProxy(profile.apiProxy, proxyConfig), profile.provider === 'bytedance' ? 'v3' : 'v1'), {
       method: 'POST',
       headers: { ...createRequestHeaders(profile), 'Content-Type': 'application/json' },
       cache: 'no-store',
@@ -514,29 +440,28 @@ async function callModelImagesApi(opts: CallApiOptions, profile: ApiProfile): Pr
     if (!response.ok) throw new Error(await getApiErrorMessage(response))
     const payload = await response.json()
     const taskId = getByPath(payload, 'data.0.task_id') ?? (getByPath(payload, 'data.object') === 'generation.task' ? getByPath(payload, 'data.id') : undefined)
+    const mime = MIME_MAP[getProviderOutputFormat(profile) ?? params.output_format]
     if (typeof taskId === 'string' && taskId.trim()) {
       clearTimeout(timeoutId)
       opts.onCustomTaskEnqueued?.({ taskId })
-      return await pollCustomTaskResult(profile, OPENAI_IMAGE_TASK_PROVIDER.poll!, taskId, family === 'grok' ? 'image/jpeg' : 'image/png', controller.signal)
+      return await pollCustomTaskResult(profile, OPENAI_IMAGE_TASK_PROVIDER.poll!, taskId, mime, controller.signal)
     }
-    return await parseImagesApiResponse(payload, family === 'grok' || body.output_format === 'jpeg' ? 'image/jpeg' : 'image/png', controller.signal)
+    clearTimeout(timeoutId)
+    opts.onResultReceived?.()
+    return await parseImagesApiResponse(payload, mime, opts.signal, profile.timeout)
   } catch (err) {
     console.warn('图像请求失败', err)
     throw err
   } finally {
-    opts.signal?.removeEventListener('abort', abortFromCaller)
-    clearTimeout(timeoutId)
+    dispose()
   }
 }
 
-async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile): Promise<CallApiResult> {
-  const { prompt: originalPrompt, params, inputImageDataUrls } = opts
-  const sizePrompt = profile.codexCli && !opts.skipCodexCliSizePrompt
-    ? prependCodexCliSizePrompt(originalPrompt, params.size)
-    : originalPrompt
+async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, output: ImageOutputOptions): Promise<CallApiResult> {
+  const { params, inputImageDataUrls } = opts
   const prompt = profile.codexCli && !opts.settings.allowPromptRewrite
-    ? `${PROMPT_REWRITE_GUARD_PREFIX}\n${sizePrompt}`
-    : sizePrompt
+    ? `${PROMPT_REWRITE_GUARD_PREFIX}\n${opts.prompt}`
+    : opts.prompt
   const isEdit = inputImageDataUrls.length > 0
   const mime = MIME_MAP[params.output_format] || 'image/png'
   const proxyConfig = readClientDevProxyConfig()
@@ -544,8 +469,7 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile): P
   const requestHeaders = createRequestHeaders(profile)
   const paths = createOpenAICompatiblePaths()
 
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(createRequestTimeoutError(profile.timeout)), profile.timeout * 1000)
+  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
 
   try {
     let response: Response
@@ -554,30 +478,18 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile): P
       const formData = new FormData()
       formData.append('model', profile.model)
       formData.append('prompt', prompt)
-      if (!profile.codexCli) {
-        formData.append('size', params.size)
-        formData.append('quality', params.quality)
-        formData.append('moderation', params.moderation)
-      }
-      formData.append('output_format', params.output_format)
-      const background = getRequestBackground(opts.params, opts.nativeTransparentBackground)
-      if (background) formData.append('background', background)
-
-      const gptImage26Params: Record<string, unknown> = {}
-      applyGptImage26Params(gptImage26Params, params, profile)
+      const fields = getGptImageFields(params, profile, output)
+      fields.background = output.requestBackground
       // 表单只能传字符串，嵌套的 svg 字段展开为 svg[model]、svg[reasoning][effort]
       const appendField = (key: string, value: unknown) => {
         if (value && typeof value === 'object') {
           for (const [name, item] of Object.entries(value)) appendField(`${key}[${name}]`, item)
-        } else {
+        } else if (value !== undefined) {
           formData.append(key, String(value))
         }
       }
-      for (const [key, value] of Object.entries(gptImage26Params)) appendField(key, value)
+      for (const [key, value] of Object.entries(fields)) appendField(key, value)
 
-      if (params.output_format !== 'png' && params.output_compression != null) {
-        formData.append('output_compression', String(params.output_compression))
-      }
       if (params.n > 1) {
         formData.append('n', String(params.n))
       }
@@ -633,20 +545,8 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile): P
       const body: Record<string, unknown> = {
         model: profile.model,
         prompt,
-        output_format: params.output_format,
-      }
-
-      body.background = getRequestBackground(opts.params, opts.nativeTransparentBackground)
-
-      if (!profile.codexCli) {
-        body.size = params.size
-        body.quality = params.quality
-        body.moderation = params.moderation
-      }
-      applyGptImage26Params(body, params, profile)
-
-      if (params.output_format !== 'png' && params.output_compression != null) {
-        body.output_compression = params.output_compression
+        ...getGptImageFields(params, profile, output),
+        background: output.requestBackground,
       }
       if (params.n > 1) {
         body.n = params.n
@@ -677,12 +577,15 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile): P
     }
 
     if (profile.streamImages && isEventStreamResponse(response)) {
-      return await parseImagesApiStreamResponse(response, mime, opts.onPartialImage, controller.signal)
+      return await parseImagesApiStreamResponse(response, mime, opts, controller.signal, profile.timeout)
     }
 
-    return await parseImagesApiResponse(await response.json() as ImageApiResponse, mime, controller.signal)
-  } finally {
+    const payload = await response.json() as ImageApiResponse
     clearTimeout(timeoutId)
+    opts.onResultReceived?.()
+    return await parseImagesApiResponse(payload, mime, opts.signal, profile.timeout)
+  } finally {
+    dispose()
   }
 }
 
@@ -731,7 +634,8 @@ function buildTaskPath(path: string, taskId: string): string {
 
 function resolveTemplateValue(value: unknown, context: Record<string, unknown>, omitValues?: CustomProviderSubmitMapping['omitValues']): unknown {
   if (typeof value === 'string' && value.startsWith('$')) {
-    const resolved = getByPath(context, value.slice(1))
+    const source = getByPath(context, value.slice(1))
+    const resolved = value === '$inputImages.urls' && Array.isArray(source) ? source.filter(isHttpUrl) : source
     return omitValues?.[value]?.some((item) => item === resolved) ? undefined : resolved
   }
   if (Array.isArray(value)) {
@@ -746,61 +650,37 @@ function resolveTemplateValue(value: unknown, context: Record<string, unknown>, 
   return value
 }
 
-function createCustomProviderContext(opts: CallApiOptions, profile: ApiProfile, imageSize?: CustomProviderDefinition['imageSize']) {
-  const sizePrompt = profile.codexCli && !opts.skipCodexCliSizePrompt
-    ? prependCodexCliSizePrompt(opts.prompt, opts.params.size)
-    : opts.prompt
+function createCustomProviderContext(opts: CallApiOptions, profile: ApiProfile, output: ImageOutputOptions) {
   const prompt = profile.codexCli && !opts.settings.allowPromptRewrite
-    ? `${PROMPT_REWRITE_GUARD_PREFIX}\n${sizePrompt}`
-    : sizePrompt
-  // 2.6 参数与原生接口同样处理：不适用的字段为 undefined，模板中自动省略
-  const gptImage26Params: Record<string, unknown> = {}
-  applyGptImage26Params(gptImage26Params, opts.params, profile)
-  // sub2api 的编辑表单从单个 svg 字段读取 JSON。
-  if (profile.provider === 'sb2api-async' && opts.inputImageDataUrls.length && gptImage26Params.svg) {
-    gptImage26Params.svg = JSON.stringify(gptImage26Params.svg)
-  }
+    ? `${PROMPT_REWRITE_GUARD_PREFIX}\n${opts.prompt}`
+    : opts.prompt
+  const { mode, mask, input_image_count, ...values } = output.requestData
+  const svg = values.output_format === 'svg' ? getSvgOptions(profile) : undefined
   const params = {
-    ...opts.params,
-    background: getImageModelFamily(profile) ? undefined : getRequestBackground(opts.params, opts.nativeTransparentBackground),
-    watermark: undefined,
-    complexity: undefined,
-    frame_count: undefined,
-    frame_duration_ms: undefined,
-    ...gptImage26Params,
-    ...(profile.codexCli ? { size: undefined, quality: undefined } : {}),
+    ...values,
+    n: output.disabledReason('n') ? undefined : opts.params.n,
+    output_format: output.disabledReason('output_format') ? undefined : values.output_format,
+    aspect_ratio: output.family === 'seedream' && values.aspect_ratio === 'custom' ? undefined : values.aspect_ratio,
+    // sub2api 的编辑表单从单个 svg 字段读取 JSON。
+    svg: svg && profile.provider === 'sb2api-async' && opts.inputImageDataUrls.length ? JSON.stringify(svg) : svg,
   }
-  const familyParams = getImageModelFamily(profile) ? getImageModelParams(profile, opts.params) : null
-  const modelParams = imageSize?.mode === 'pixels' ? null
-    : imageSize?.mode === 'aspect-ratio' ? getImageModelParams(profile, opts.params, imageSize) : familyParams
-  const seedreamParams = getImageModelFamily(profile) === 'seedream' ? {
-    watermark: opts.params.watermark ?? false,
-    background: opts.params.background === 'transparent' && profile.transparentBackgroundMethod === 'local' ? 'opaque' : opts.params.background ?? 'auto',
-    aspect_ratio: modelParams?.aspect_ratio === 'custom' ? undefined : modelParams?.aspect_ratio,
-    size: imageSize ? params.size : getSeedreamSize(profile, opts.params),
-    output_format: opts.params.output_format === 'jpeg' && opts.params.background !== 'transparent' ? 'jpeg' : 'png',
-    quality: undefined, moderation: undefined, output_compression: undefined,
-    google_search: undefined, image_search: undefined, thinking_level: undefined,
-  } : null
 
-  const inputImageUrls = opts.inputImageUrls?.filter(isHttpUrl) ?? []
-  const requestParams = { ...params, ...(modelParams ? { ...modelParams, size: modelParams.aspect_ratio } : {}), ...(familyParams ? { quality: familyParams.quality } : {}), ...seedreamParams }
-
+  const inputImageUrls = opts.inputImageUrls?.map((url) => isHttpUrl(url) ? url : undefined)
   return {
     profile,
     prompt,
-    params: requestParams,
-    size: { pixels: typeof requestParams.size === 'string' && /^[1-9]\d*x[1-9]\d*$/.test(requestParams.size) ? requestParams.size : undefined },
-    mode: opts.inputImageDataUrls.length ? 'image-to-image' : 'text-to-image',
-    resolution: modelParams?.resolution ? { upper: modelParams.resolution, lower: modelParams.resolution.toLowerCase() } : undefined,
+    params,
+    size: { pixels: typeof values.size === 'string' && /^[1-9]\d*x[1-9]\d*$/.test(values.size) ? values.size : undefined },
+    mode: mode === 'edit' ? 'image-to-image' : 'text-to-image',
+    resolution: typeof values.resolution === 'string' ? { upper: values.resolution, lower: values.resolution.toLowerCase() } : undefined,
     inputImages: {
       dataUrls: opts.inputImageDataUrls.length ? opts.inputImageDataUrls : undefined,
       base64: opts.inputImageDataUrls.length ? opts.inputImageDataUrls.map((url) => url.replace(/^data:[^;]+;base64,/, '')) : undefined,
-      urls: inputImageUrls.length ? inputImageUrls : undefined,
-      count: opts.inputImageDataUrls.length,
+      urls: inputImageUrls?.some(Boolean) ? inputImageUrls : undefined,
+      count: Number(input_image_count),
     },
     mask: {
-      dataUrl: opts.maskDataUrl,
+      dataUrl: mask ? opts.maskDataUrl : undefined,
     },
   }
 }
@@ -860,49 +740,26 @@ async function createCustomMultipartBody(mapping: CustomProviderSubmitMapping, o
   return formData
 }
 
-async function extractCustomImages(payload: unknown, result: CustomProviderResultMapping, mime: string, signal?: AbortSignal): Promise<CallApiResult> {
-  const images: string[] = []
-  const imageUrls = (result.imageUrlPaths ?? []).flatMap((path) =>
-    getAllByPath(payload, path).filter((value): value is string => isHttpUrl(value) || isDataUrl(value)),
+async function extractCustomImages(payload: unknown, result: CustomProviderResultMapping, mime: string, signal: AbortSignal | undefined, timeout: number): Promise<CallApiResult> {
+  const values = (result.b64JsonPaths ?? []).flatMap((path) =>
+    getAllByPath(payload, path).flatMap((value) => typeof value === 'string' && value.trim() ? [normalizeBase64Image(value, mime)] : []),
   )
-  const rawImageUrls = imageUrls.filter(isHttpUrl)
-  try {
-    for (const path of result.b64JsonPaths ?? []) {
-      for (const value of getAllByPath(payload, path)) {
-        if (typeof value === 'string' && value.trim()) images.push(normalizeBase64Image(value, mime))
-      }
-    }
-    for (const url of imageUrls) {
-      images.push(await fetchImageUrlAsDataUrl(url, mime, signal))
-    }
-  } catch (err) {
-    if (rawImageUrls.length > 0 && err instanceof Error) {
-      (err as any).rawImageUrls = rawImageUrls
-    }
-    throw err
+  for (const path of result.imageUrlPaths ?? []) {
+    values.push(...getAllByPath(payload, path).filter((value): value is string => isHttpUrl(value) || isDataUrl(value)))
   }
-
-  if (!images.length) {
+  if (!values.length) {
     const err = new Error('接口没有返回可识别的图片数据，请查看原始响应内容确认接口实际返回的数据结构，并根据 API 文档调整「自定义服务商」配置中的结果提取路径。')
     ;(err as any).rawResponsePayload = JSON.stringify(payload, null, 2)
     throw err
   }
-  return { images, ...(rawImageUrls.length ? { rawImageUrls } : {}) }
+  return (await collectGeneratedImages(values.map((value) => ({ value })), mime, signal, timeout)).result
 }
 
-async function submitCustomRequest(mapping: CustomProviderSubmitMapping, opts: CallApiOptions, profile: ApiProfile, controller: AbortController, proxyConfig: ReturnType<typeof readClientDevProxyConfig>, useApiProxy: boolean, imageSize?: CustomProviderDefinition['imageSize']): Promise<unknown> {
+async function submitCustomRequest(request: NonNullable<ImageOutputOptions['request']>, opts: CallApiOptions, profile: ApiProfile, controller: AbortController, proxyConfig: ReturnType<typeof readClientDevProxyConfig>, useApiProxy: boolean, context: ReturnType<typeof createCustomProviderContext>): Promise<unknown> {
+  const mapping = request.submit
   const requestHeaders = createRequestHeaders(profile)
-  const context = createCustomProviderContext(opts, profile, imageSize)
-  const template = JSON.stringify([mapping.body, mapping.query])
-  // 只用链接传参考图时，不能把其余参考图静默丢掉；同时用其他方式传参考图时链接只是补充
-  const linkOnly = template.includes('$inputImages.urls')
-    && !template.includes('$inputImages.dataUrls')
-    && !template.includes('$inputImages.base64')
-    && !mapping.files?.some((file) => file.source === 'inputImages')
-  const missingUrlCount = context.inputImages.count - (context.inputImages.urls?.length ?? 0)
-  if (linkOnly && missingUrlCount > 0) {
-    throw new Error(`当前服务商只接受链接参考图，有 ${missingUrlCount} 张参考图不是通过链接添加的。请在输入框的「+ → 添加链接」中添加，或移除这些参考图后重试。`)
-  }
+  const urlError = request.inputUrlError(context.inputImages.urls ?? [], opts.inputImageDataUrls.length)
+  if (urlError) throw new Error(urlError)
   const method = mapping.method ?? 'POST'
   const contentType = mapping.contentType ?? 'json'
   const path = appendQuery(mapping.path.replace(/\{model\}/g, encodeURIComponent(profile.model)), renderQuery(mapping.query, context, mapping.omitValues))
@@ -1001,7 +858,7 @@ async function pollCustomTaskResult(
     }
     if (state === 'success') {
       try {
-        return await extractCustomImages(taskPayload, poll.result, mime, signal)
+        return await extractCustomImages(taskPayload, poll.result, mime, signal, profile.timeout)
       } catch (err) {
         if (!signal?.aborted && isRecoverablePollingError(err)) continue
         throw err
@@ -1019,28 +876,22 @@ export async function getCustomQueuedImageResult(
 ): Promise<CallApiResult> {
   customProvider = resolveCustomProviderModel(customProvider, profile.model)
   if (!customProvider.poll) throw new Error('自定义异步任务缺少 poll 配置')
-  const mime = MIME_MAP[params.output_format] || 'image/png'
+  const mime = MIME_MAP[getProviderOutputFormat(profile) ?? params.output_format] || 'image/png'
   return pollCustomTaskResult(profile, customProvider.poll, taskId, mime, signal)
 }
 
-async function callCustomHttpImageApi(opts: CallApiOptions, profile: ApiProfile, customProvider: CustomProviderDefinition): Promise<CallApiResult> {
-  const { params, inputImageDataUrls } = opts
-  const isEdit = inputImageDataUrls.length > 0
-  const mime = MIME_MAP[params.output_format] || 'image/png'
-  const controller = new AbortController()
-  const abortFromCaller = () => controller.abort(opts.signal?.reason)
-  if (opts.signal?.aborted) abortFromCaller()
-  opts.signal?.addEventListener('abort', abortFromCaller, { once: true })
-  let timeoutId: ReturnType<typeof setTimeout> | null = setTimeout(() => controller.abort(createRequestTimeoutError(profile.timeout)), profile.timeout * 1000)
+async function callCustomHttpImageApi(opts: CallApiOptions, profile: ApiProfile, request: NonNullable<ImageOutputOptions['request']>, context: ReturnType<typeof createCustomProviderContext>): Promise<CallApiResult> {
+  const mime = MIME_MAP[opts.params.output_format] || 'image/png'
+  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
 
   try {
     const proxyConfig = readClientDevProxyConfig()
     const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
-    const submitMapping = isEdit && customProvider.editSubmit ? customProvider.editSubmit : customProvider.submit
-    if (useApiProxy && (submitMapping.taskIdPath || customProvider.poll)) {
+    const submitMapping = request.submit
+    if (useApiProxy && (submitMapping.taskIdPath || request.poll)) {
       throw new Error('API 代理暂不支持使用异步任务的自定义服务商。请关闭 API 代理，或改用同步返回图片的自定义服务商配置。')
     }
-    const submitPayload = await submitCustomRequest(submitMapping, opts, profile, controller, proxyConfig, useApiProxy, customProvider.imageSize)
+    const submitPayload = await submitCustomRequest(request, opts, profile, controller, proxyConfig, useApiProxy, context)
     const taskIdValue = submitMapping.taskIdPath ? getByPath(submitPayload, submitMapping.taskIdPath) : undefined
     const taskId = typeof taskIdValue === 'string' ? taskIdValue.trim() : String(taskIdValue ?? '').trim()
     if (submitMapping.taskIdPath && !taskId) {
@@ -1048,31 +899,27 @@ async function callCustomHttpImageApi(opts: CallApiOptions, profile: ApiProfile,
       ;(err as any).rawResponsePayload = JSON.stringify(submitPayload, null, 2)
       throw err
     }
-    if (!taskId) return await extractCustomImages(submitPayload, submitMapping.result ?? {}, mime, controller.signal)
-    if (!customProvider.poll) throw new Error('异步接口返回了 task_id，但服务商配置缺少 poll')
-    if (timeoutId) {
+    if (!taskId) {
       clearTimeout(timeoutId)
-      timeoutId = null
+      opts.onResultReceived?.()
+      return await extractCustomImages(submitPayload, submitMapping.result ?? {}, mime, opts.signal, profile.timeout)
     }
+    if (!request.poll) throw new Error('异步接口返回了 task_id，但服务商配置缺少 poll')
+    clearTimeout(timeoutId)
     opts.onCustomTaskEnqueued?.({ taskId })
-    return await pollCustomTaskResult(profile, customProvider.poll, taskId, mime, controller.signal)
+    return await pollCustomTaskResult(profile, request.poll, taskId, mime, controller.signal)
   } finally {
-    opts.signal?.removeEventListener('abort', abortFromCaller)
-    if (timeoutId) clearTimeout(timeoutId)
+    dispose()
   }
 }
 
-async function callResponsesImageApiSingle(opts: CallApiOptions, profile: ApiProfile): Promise<CallApiResult> {
+async function callResponsesImageApiSingle(opts: CallApiOptions, profile: ApiProfile, output: ImageOutputOptions): Promise<CallApiResult> {
   const { prompt, params, inputImageDataUrls } = opts
-  const requestPrompt = profile.codexCli && !opts.skipCodexCliSizePrompt
-    ? prependCodexCliSizePrompt(prompt, params.size)
-    : prompt
   const mime = MIME_MAP[params.output_format] || 'image/png'
   const proxyConfig = readClientDevProxyConfig()
   const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
   const requestHeaders = createRequestHeaders(profile)
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(createRequestTimeoutError(profile.timeout)), profile.timeout * 1000)
+  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
 
   try {
     if (opts.maskDataUrl) {
@@ -1086,8 +933,8 @@ async function callResponsesImageApiSingle(opts: CallApiOptions, profile: ApiPro
 
     const body: Record<string, unknown> = {
       model: profile.model,
-      input: createResponsesInput(requestPrompt, inputImageDataUrls, opts.settings.allowPromptRewrite),
-      tools: [createResponsesImageTool(params, inputImageDataUrls.length > 0, profile, opts.maskDataUrl, opts.nativeTransparentBackground)],
+      input: createResponsesInput(prompt, inputImageDataUrls, opts.settings.allowPromptRewrite),
+      tools: [createResponsesImageTool(params, profile, output, inputImageDataUrls.length ? 'edit' : 'generate', opts.maskDataUrl)],
       tool_choice: profile.codexCli ? 'auto' : 'required',
     }
     if (profile.reasoningEffort) body.reasoning = { effort: profile.reasoningEffort }
@@ -1112,23 +959,14 @@ async function callResponsesImageApiSingle(opts: CallApiOptions, profile: ApiPro
     }
 
     if (profile.streamImages && isEventStreamResponse(response)) {
-      return await parseResponsesApiStreamResponse(response, mime, opts.onPartialImage)
+      return await parseResponsesApiStreamResponse(response, mime, opts, controller.signal, profile.timeout)
     }
 
     const payload = await response.json() as ResponsesApiResponse
-    const imageResults = parseResponsesImageResults(payload, mime)
-    const actualParams = mergeActualParams(
-      imageResults[0]?.actualParams ?? {},
-    )
-    return {
-      images: imageResults.map((result) => result.image),
-      actualParams,
-      actualParamsList: imageResults.map((result) =>
-        mergeActualParams(result.actualParams ?? {}),
-      ),
-      revisedPrompts: imageResults.map((result) => result.revisedPrompt),
-    }
-  } finally {
     clearTimeout(timeoutId)
+    opts.onResultReceived?.()
+    return await parseResponsesImageResults(payload, mime, opts.signal, profile.timeout)
+  } finally {
+    dispose()
   }
 }

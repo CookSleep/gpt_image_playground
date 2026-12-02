@@ -83,6 +83,12 @@ describe('persisted state codec', () => {
     })
   })
 
+  it('旧草稿的搜索开关默认关闭，已保存的偏好保持原值', () => {
+    expect(normalizePersistedState({ params: {} }, fallback())!.state.params).toMatchObject({ google_search: false, image_search: false })
+    expect(normalizePersistedState({ params: { google_search: true, image_search: false } }, fallback())!.state.params)
+      .toMatchObject({ google_search: true, image_search: false })
+  })
+
   it('retains new defaults when no settings were persisted', () => {
     expect(normalizePersistedState({}, fallback(), 100)!.state.settings.profiles[0].imageGenerationModel).toBe(DEFAULT_IMAGES_MODEL)
   })

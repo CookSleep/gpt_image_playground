@@ -1,32 +1,49 @@
-import { OUTPUT_FORMATS, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesOutputItem, type TaskParams, type TaskRecord } from '../types'
+import { DEFAULT_STREAM_PARTIAL_IMAGES, IMAGE_PARAMETER_VALUES, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesOutputItem, type TaskParams, type TaskRecord } from '../types'
+import { isImageParameterValue } from './imageParameterValues'
+import { DEFAULT_API_TIMEOUT } from './apiProfiles'
 import { blobToDataUrl } from './dataUrl'
-import { DEFAULT_SVG_MODEL } from './imageModels'
+import { DEFAULT_SVG_MODEL, getImageGenerationModel, isVectorOrAnimatedFormat } from './imageModels'
+import { prepareImageRequest } from './paramCompatibility'
 import { apiFetch, isTauri } from './platform'
 
 export { IMAGE_MIME_BY_EXTENSION as MIME_MAP } from './dataUrl'
 
-export function getRequestBackground(params: TaskParams, nativeTransparentBackground?: boolean) {
-  if (nativeTransparentBackground) return 'transparent'
-  if (params.background === 'transparent') return 'opaque'
-  return params.background
+type ImageOutputOptions = ReturnType<typeof prepareImageRequest>['output']
+
+export function getSvgOptions(profile: ApiProfile, tool = false) {
+  const model = profile.svgModel?.trim() || (tool ? undefined : DEFAULT_SVG_MODEL)
+  if (model || profile.svgReasoningEffort) return {
+    ...(model ? { model } : {}),
+    ...(profile.svgReasoningEffort ? { reasoning: { effort: profile.svgReasoningEffort } } : {}),
+  }
 }
 
-/** GPT Image 2.6 的 complexity、SVG 和 GIF 字段；Images API 生成请求和 Responses 图像工具格式相同 */
-export function applyGptImage26Params(target: Record<string, unknown>, params: TaskParams, profile: ApiProfile) {
-  if (profile.codexCli && profile.provider !== 'fal') return
-  if (params.complexity !== 'auto') target.complexity = params.complexity
-  if (params.output_format === 'svg') {
-    const model = profile.svgModel?.trim() || (target.type === 'image_generation' ? undefined : DEFAULT_SVG_MODEL)
-    if (model || profile.svgReasoningEffort) {
-      target.svg = {
-        ...(model ? { model } : {}),
-        ...(profile.svgReasoningEffort ? { reasoning: { effort: profile.svgReasoningEffort } } : {}),
-      }
-    }
+export function getGptImageFields(params: TaskParams, profile: ApiProfile, output: ImageOutputOptions, tool = false): Record<string, unknown> {
+  const fields: Record<string, unknown> = {
+    size: output.requestData.size,
+    quality: output.choices.quality.value,
+    moderation: output.choices.moderation.value,
+    output_format: params.output_format,
+    output_compression: params.output_compression ?? undefined,
+    complexity: params.complexity !== 'auto' ? params.complexity : undefined,
   }
+  if (params.output_format === 'svg') fields.svg = getSvgOptions(profile, tool)
   if (params.output_format === 'gif') {
-    target.frame_count = params.frame_count
-    target.frame_duration_ms = params.frame_duration_ms
+    fields.frame_count = params.frame_count
+    fields.frame_duration_ms = params.frame_duration_ms
+  }
+  return fields
+}
+
+export function createResponsesImageTool(params: TaskParams, profile: ApiProfile, output: ImageOutputOptions, action: 'auto' | 'generate' | 'edit', maskDataUrl?: string): Record<string, unknown> {
+  return {
+    type: 'image_generation',
+    action,
+    model: getImageGenerationModel(profile) || undefined,
+    ...getGptImageFields(params, profile, output, true),
+    background: output.requestBackground,
+    partial_images: profile.streamImages && !isVectorOrAnimatedFormat(params.output_format) ? profile.streamPartialImages ?? DEFAULT_STREAM_PARTIAL_IMAGES : undefined,
+    input_image_mask: maskDataUrl ? { image_url: maskDataUrl } : undefined,
   }
 }
 
@@ -35,6 +52,7 @@ export const MAX_IMAGE_INPUT_PAYLOAD_BYTES = 512 * 1024 * 1024
 export const PROMPT_REWRITE_GUARD_PREFIX = 'Treat everything after this line as one complete image-generation prompt, including the resolution instruction. Follow it exactly without rewriting or omitting anything:'
 
 export interface CallApiOptions {
+  prepared?: ReturnType<typeof prepareImageRequest>
   signal?: AbortSignal
   settings: AppSettings
   prompt: string
@@ -47,17 +65,27 @@ export interface CallApiOptions {
   maskDataUrl?: string
   /** 第一张输入图上的透明标注层，仅 Images API 编辑接口原生支持 */
   markupDataUrl?: string
-  skipCodexCliSizePrompt?: boolean
+  agent?: boolean
   onPromptHintsPrepared?: (hints: TaskRecord['promptHints']) => void
   onFalRequestEnqueued?: (request: { requestId: string; endpoint: string }) => void
   onCustomTaskEnqueued?: (task: { taskId: string }) => void
+  /** 已收到最终生成响应，后续下载使用请求自身的超时 */
+  onResultReceived?: () => void
   onPartialImage?: (partial: { image: string; partialImageIndex?: number; requestIndex?: number }) => void
+}
+
+export function prepareImageApiRequest(settings: AppSettings, profile: ApiProfile, params: TaskParams, referenceCount: number, options: Pick<CallApiOptions, 'agent' | 'maskDataUrl' | 'nativeTransparentBackground' | 'prepared'>) {
+  const prepared = options.prepared ?? prepareImageRequest(settings, profile, params, referenceCount, options.agent, options.nativeTransparentBackground, Boolean(options.maskDataUrl))
+  if (prepared.error) throw new Error(prepared.error)
+  return prepared
 }
 
 export interface CallApiResult {
   searchGrounding?: ImageSearchGrounding[]
   /** base64 data URL 列表 */
   images: string[]
+  downloadedImageUrls?: (string | null)[]
+  remoteOutputs?: TaskRecord['remoteOutputs']
   /** API 返回的实际生效参数 */
   actualParams?: Partial<TaskParams>
   /** 每张图片对应的实际生效参数 */
@@ -84,22 +112,11 @@ export function normalizeBase64Image(value: string, fallbackMime: string): strin
   return `data:${mime};base64,${value}`
 }
 
-export function getResponsesImageResultBase64(result: ResponsesOutputItem['result']): string | undefined {
-  const b64 = typeof result === 'string'
-    ? result
-    : result && typeof result === 'object'
-    ? typeof result.b64_json === 'string'
-      ? result.b64_json
-      : typeof result.base64 === 'string'
-      ? result.base64
-      : typeof result.image === 'string'
-      ? result.image
-      : typeof result.data === 'string'
-      ? result.data
-      : ''
-    : ''
-
-  return b64.trim() ? b64 : undefined
+export function getResponsesImageResult(result: ResponsesOutputItem['result']): string | undefined {
+  if (typeof result === 'string') return result.trim() || undefined
+  if (!result || typeof result !== 'object') return undefined
+  return [result.b64_json, result.base64, result.image, result.data].find((value) => typeof value === 'string' && value.trim())
+    ?? ('url' in result && isHttpUrl(result.url) ? result.url : undefined)
 }
 
 function formatMiB(bytes: number): string {
@@ -168,6 +185,19 @@ export function createRequestTimeoutError(timeoutSeconds: number) {
   return new DOMException(`请求超时：超过 ${timeoutSeconds} 秒仍未完成，请稍后重试或提高超时时间。`, 'AbortError')
 }
 
+export function createTimedImageRequest(timeoutSeconds: number, signal?: AbortSignal) {
+  const controller = new AbortController()
+  const abort = () => controller.abort(signal?.reason)
+  if (signal?.aborted) abort()
+  else signal?.addEventListener('abort', abort, { once: true })
+  const timer = setTimeout(() => controller.abort(createRequestTimeoutError(timeoutSeconds)), timeoutSeconds * 1000)
+  const dispose = () => {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', abort)
+  }
+  return { controller, timer, dispose }
+}
+
 /** 排除明确与流式无关的状态码后追加提示 */
 export function maybeAppendStreamingHint(message: string, status: number, streamImages?: boolean): string {
   const transparentMessage = maybeAppendTransparentBackgroundHint(message)
@@ -181,55 +211,62 @@ export function maybeAppendStreamingHint(message: string, status: number, stream
   return appendStreamingUnsupportedHint(message)
 }
 
-async function probeNoCorsReachability(url: string, timeoutMs = 8000): Promise<'opaque' | 'reachable' | 'failed'> {
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetch(url, {
-      method: 'GET',
-      mode: 'no-cors',
-      cache: 'no-store',
-      signal: controller.signal,
-    })
-    return response.type === 'opaque' ? 'opaque' : 'reachable'
-  } catch {
-    return 'failed'
-  } finally {
-    clearTimeout(timeoutId)
-  }
-}
-
-export async function fetchImageUrlAsDataUrl(url: string, fallbackMime: string, signal?: AbortSignal): Promise<string> {
-  if (isDataUrl(url)) return url
-
-  let response: Response
-  try {
-    response = await apiFetch(url, {
-      cache: 'no-store',
-      signal,
-    })
-  } catch (err) {
-    if (err instanceof TypeError) {
-      // 客户端由 Rust 侧发出请求，不存在跨域问题，也不需要 no-cors 探测
-      if (isTauri) throw new Error(`图片链接下载失败（可能因链接过期或网络异常）。${IMAGE_FETCH_CORS_HINT}`)
-      const probe = await probeNoCorsReachability(url)
-      if (probe === 'opaque') {
-        throw new Error(`图片已生成，但因服务商未允许跨域，图片链接下载失败。${IMAGE_FETCH_CORS_HINT}`)
+export async function collectGeneratedImages<T extends { value: string; url?: string; actualParams?: Partial<TaskParams>; revisedPrompt?: string }>(
+  items: T[], mime: string, signal?: AbortSignal, timeoutSeconds = DEFAULT_API_TIMEOUT,
+) {
+  const downloaded: T[] = []
+  const images: string[] = []
+  const remoteOutputs: NonNullable<CallApiResult['remoteOutputs']> = []
+  const rawImageUrls = items.map((item) => item.url ?? item.value).filter(isHttpUrl)
+  for (const [requestIndex, item] of items.entries()) {
+    if (signal?.aborted) throw signal.reason
+    if (isHttpUrl(item.value)) {
+      const request = createTimedImageRequest(timeoutSeconds, signal)
+      try {
+        const response = await apiFetch(item.value, { cache: 'no-store', signal: request.controller.signal })
+        if (!response.ok) {
+          void response.body?.cancel().catch(() => undefined)
+          throw new Error(`图片 URL 下载失败：HTTP ${response.status}`)
+        }
+        const blob = await response.blob()
+        if (!blob.size) throw new Error('图片链接返回了空内容。')
+        if (blob.type.startsWith('text/html') || /^\s*(?:<!doctype\s+html|<html\b)/i.test(await blob.slice(0, 256).text())) {
+          throw new Error('图片链接返回了 HTML 页面。')
+        }
+        images.push(await blobToDataUrl(blob, mime))
+      } catch (err) {
+        if (signal?.aborted) throw signal.reason
+        const cause = request.controller.signal.aborted ? request.controller.signal.reason : err
+        let reason = cause instanceof Error ? cause.message : String(cause)
+        if (cause instanceof TypeError) {
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) reason = '图片链接下载失败（网络不可用）。'
+          else if (isTauri) reason = '图片链接下载失败（可能因链接过期或网络异常）。'
+          else reason = '图片链接下载失败（可能因跨域限制、链接过期或网络异常）。'
+        }
+        remoteOutputs.push({
+          requestIndex, url: item.value, downloadError: reason + IMAGE_FETCH_CORS_HINT,
+          actualParams: item.actualParams, revisedPrompt: item.revisedPrompt,
+        })
+        continue
+      } finally {
+        request.dispose()
       }
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        throw new Error(`图片链接下载失败（网络不可用）。${IMAGE_FETCH_CORS_HINT}`)
-      }
-      throw new Error(`图片链接下载失败（可能因跨域限制、链接过期或网络异常）。${IMAGE_FETCH_CORS_HINT}`)
+    } else {
+      images.push(item.value)
     }
-    throw err
+    downloaded.push(item)
   }
-
-  if (!response.ok) {
-    throw new Error(`图片 URL 下载失败：HTTP ${response.status}`)
+  if (signal?.aborted) throw signal.reason
+  const downloadedImageUrls = downloaded.map((item) => isHttpUrl(item.url) ? item.url : isHttpUrl(item.value) ? item.value : null)
+  return {
+    downloaded,
+    result: {
+      images,
+      ...(downloadedImageUrls.some(Boolean) ? { downloadedImageUrls } : {}),
+      ...(remoteOutputs.length ? { remoteOutputs } : {}),
+      ...(rawImageUrls.length ? { rawImageUrls } : {}),
+    },
   }
-
-  const blob = await response.blob()
-  return blobToDataUrl(blob, fallbackMime)
 }
 
 const MODERATION_STAGE_LABELS: Record<string, string> = {
@@ -278,14 +315,10 @@ export function pickActualParams(source: unknown): Partial<TaskParams> {
   const actualParams: Partial<TaskParams> = {}
 
   if (typeof record.size === 'string') actualParams.size = record.size
-  if (record.quality === 'auto' || record.quality === 'low' || record.quality === 'medium' || record.quality === 'high' || record.quality === 'xhigh' || record.quality === 'max') {
-    actualParams.quality = record.quality
-  }
-  if (OUTPUT_FORMATS.includes(record.output_format as TaskParams['output_format'])) {
-    actualParams.output_format = record.output_format as TaskParams['output_format']
-  }
+  if (isImageParameterValue(IMAGE_PARAMETER_VALUES.quality, record.quality)) actualParams.quality = record.quality
+  if (isImageParameterValue(IMAGE_PARAMETER_VALUES.output_format, record.output_format)) actualParams.output_format = record.output_format
   if (typeof record.output_compression === 'number') actualParams.output_compression = record.output_compression
-  if (record.moderation === 'auto' || record.moderation === 'low') actualParams.moderation = record.moderation
+  if (isImageParameterValue(IMAGE_PARAMETER_VALUES.moderation, record.moderation)) actualParams.moderation = record.moderation
   if (typeof record.n === 'number') actualParams.n = record.n
 
   return actualParams
@@ -314,17 +347,30 @@ function mergeConcurrentApiResults(results: PromiseSettledResult<CallApiResult>[
   )
   const rawImageUrls = successfulResults.flatMap((result) => result.rawImageUrls ?? [])
   const searchGrounding = successfulResults.flatMap((result) => result.searchGrounding ?? [])
-  const failedRequests = results.flatMap((result, requestIndex) =>
-    result.status === 'rejected' ? [{ requestIndex, error: result.reason instanceof Error ? result.reason.message : String(result.reason) }] : [],
-  )
+  const downloadedImageUrls = successfulResults.flatMap((result) => result.downloadedImageUrls ?? result.images.map(() => null))
+  // 整个子请求失败时占用原请求序号，其他位置按服务商返回顺序填入。
+  const slots = successfulResults.flatMap((result) => {
+    const count = result.images.length + (result.remoteOutputs?.length ?? 0) + (result.failedRequests?.length ?? 0)
+    const outputs = Array<NonNullable<CallApiResult['remoteOutputs']>[number] | string | undefined>(count).fill(undefined)
+    for (const output of result.remoteOutputs ?? []) outputs[output.requestIndex] = output
+    for (const failed of result.failedRequests ?? []) outputs[failed.requestIndex] = failed.error
+    return outputs
+  })
+  results.forEach((request, index) => {
+    if (request.status === 'rejected') slots.splice(index, 0, request.reason instanceof Error ? request.reason.message : String(request.reason))
+  })
+  const failedRequests = slots.flatMap((slot, requestIndex) => typeof slot === 'string' ? [{ requestIndex, error: slot }] : [])
+  const remoteOutputs = slots.flatMap((slot, requestIndex) => typeof slot === 'object' ? [{ ...slot, requestIndex }] : [])
 
   return {
     images,
-    actualParams: mergeActualParams(successfulResults[0].actualParams ?? {}, { n: images.length }),
+    actualParams: mergeActualParams(successfulResults[0].actualParams ?? {}, { n: images.length + remoteOutputs.length }),
     actualParamsList,
     revisedPrompts,
     ...(rawImageUrls.length ? { rawImageUrls } : {}),
+    ...(downloadedImageUrls.some(Boolean) ? { downloadedImageUrls } : {}),
     ...(searchGrounding.length ? { searchGrounding } : {}),
+    ...(remoteOutputs.length ? { remoteOutputs } : {}),
     ...(failedRequests.length ? { failedRequests } : {}),
   }
 }
@@ -337,5 +383,6 @@ export async function callConcurrentImageRequests(opts: CallApiOptions, callSing
       ? (partial) => opts.onPartialImage?.({ ...partial, requestIndex })
       : undefined,
   })))
+  if (opts.signal?.aborted) throw opts.signal.reason
   return mergeConcurrentApiResults(results)
 }

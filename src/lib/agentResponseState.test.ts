@@ -418,7 +418,8 @@ describe('Agent response recovery derivation', () => {
     const pending = task('pending', {
       agentRoundId: 'round-a',
       agentToolCallId: 'pending-call',
-      status: 'running',
+      status: 'error',
+      customTaskId: 'example-id',
       outputImages: [],
       finishedAt: null,
       elapsed: null,

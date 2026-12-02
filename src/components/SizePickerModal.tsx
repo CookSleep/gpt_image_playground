@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { TaskParams } from '../types'
+import { getSeedreamSizeParams } from '../lib/imageModelParams'
 import { SIZE_TIERS as TIERS, SIZE_RATIOS as RATIOS, SIZE_LIMIT_TEXT, CODEX_CLI_SIZE_LIMIT_TEXT, SEEDREAM_SIZE_LIMIT_TEXT, calculateImageSize, getSeedreamRatioSize, normalizeCodexCliImageSize, normalizeImageSize, normalizeSeedreamImageSize, parseRatio, SEEDREAM_RESOLUTIONS, type SizeTier } from '../lib/size'
 import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
 import ViewportTooltip from './ViewportTooltip'
@@ -7,12 +9,13 @@ const CLAMPED_SIZE_TEXT = '由于模型限制，原始分辨率已被自动规�
 
 interface Props {
   currentSize: string
-  onSelect: (size: string) => void
+  onSelect: (params: Partial<TaskParams>) => void
   onClose: () => void
   /** 不能使用自动尺寸的原因；设置后“自动”置灰 */
   autoDisabledReason?: string
+  resolveSizeSelection: (params: Partial<TaskParams>, selecting?: 'ratio' | 'tier') => { params: Partial<TaskParams>; error?: string }
   codexCli?: boolean
-  seedream?: boolean
+  seedream?: { ratios: string[]; currentRatio?: string; currentResolution?: string }
 }
 
 type Mode = 'auto' | 'ratio' | 'resolution'
@@ -35,7 +38,7 @@ function findPresetForSize(size: string) {
   return null
 }
 
-export default function SizePickerModal({ currentSize, onSelect, onClose, autoDisabledReason, codexCli = false, seedream = false }: Props) {
+export default function SizePickerModal({ currentSize, onSelect, onClose, autoDisabledReason, resolveSizeSelection, codexCli = false, seedream }: Props) {
   usePreventBackgroundScroll(true)
 
   const modalRef = useRef<HTMLDivElement>(null)
@@ -66,17 +69,18 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
   const [mode, setMode] = useState<Mode>(() => {
     if (seedream && (SEEDREAM_RESOLUTIONS as readonly string[]).includes(currentSize)) return 'auto'
     if (!currentSize || currentSize === 'auto') return autoDisabledReason ? 'ratio' : 'auto'
-    if (currentPreset) return 'ratio'
+    if (currentPreset || seedream?.currentRatio && !['auto', 'custom'].includes(seedream.currentRatio)) return 'ratio'
     return 'resolution'
   })
 
   // Ratio mode state
   const [tier, setTier] = useState<SizeTier | '1.5K'>(
-    currentPreset?.tier
+    SEEDREAM_RESOLUTIONS.find((item) => item === seedream?.currentResolution) ?? currentPreset?.tier
     ?? (seedream && (SEEDREAM_RESOLUTIONS as readonly string[]).includes(currentSize) ? currentSize as SizeTier | '1.5K' : seedream ? '2K' : '1K'),
   )
-  const [ratio, setRatio] = useState(currentPreset?.ratio ?? (autoDisabledReason ? '4:3' : '1:1'))
-  const [customRatio, setCustomRatio] = useState('16:9')
+  const savedRatio = seedream?.currentRatio && !['auto', 'custom'].includes(seedream.currentRatio) ? seedream.currentRatio : undefined
+  const [ratio, setRatio] = useState(savedRatio ? RATIOS.some((item) => item.value === savedRatio) ? savedRatio : 'custom' : currentPreset?.ratio ?? (autoDisabledReason ? '4:3' : '1:1'))
+  const [customRatio, setCustomRatio] = useState(savedRatio ?? '16:9')
 
   // Resolution mode state
   const [customW, setCustomW] = useState(currentParsedSize?.width ?? '1024')
@@ -103,39 +107,33 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
     Math.max(parsedCustomRatio.width, parsedCustomRatio.height) / Math.min(parsedCustomRatio.width, parsedCustomRatio.height) > (seedream ? 16 : 3),
   )
 
-  const previewSize = useMemo(() => {
-    if (mode === 'auto') return seedream ? tier : 'auto'
-    
-    if (mode === 'ratio') {
-      if (seedream) return getSeedreamRatioSize(tier, activeRatio)
-      const size = calculateImageSize(tier as SizeTier, activeRatio)
-      return size ? normalizeSize(size) : ''
-    }
-    
-    if (mode === 'resolution') {
-      const w = parseInt(customW, 10)
-      const h = parseInt(customH, 10)
-      if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
-        return normalizeSize(`${w}x${h}`)
-      }
-      return ''
-    }
-    
-    return ''
-  }, [mode, tier, activeRatio, customW, customH, normalizeSize, seedream])
+  function ratioSize(resolution: typeof tier, aspect: string) {
+    return seedream ? getSeedreamRatioSize(resolution, aspect) : normalizeSize(calculateImageSize(resolution as SizeTier, aspect) ?? '')
+  }
 
-  const isClamped = useMemo(() => {
-    if (!previewSize || previewSize === 'auto') return false
-    if (mode === 'ratio' && ratio === 'custom') return customRatioClamped
-    if (mode === 'resolution') {
-      const w = parseInt(customW, 10)
-      const h = parseInt(customH, 10)
-      if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
-        return `${w}x${h}` !== previewSize
-      }
-    }
-    return false
-  }, [mode, ratio, customRatioClamped, customW, customH, previewSize])
+  const width = parseInt(customW, 10)
+  const height = parseInt(customH, 10)
+  const customSize = Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0 ? `${width}x${height}` : ''
+  const previewSize = mode === 'auto' ? seedream ? tier : 'auto'
+    : mode === 'ratio' ? ratioSize(tier, activeRatio) : normalizeSize(customSize)
+
+  function sizeSelection(size: string, aspect?: string, resolution?: string): Partial<TaskParams> {
+    if (!seedream) return { size }
+    return aspect && seedream.ratios.includes(aspect) ? { size, aspect_ratio: aspect, resolution } : getSeedreamSizeParams(size)
+  }
+
+  function ratioReason(resolution: typeof tier, aspect: string, selecting: 'ratio' | 'tier') {
+    const size = ratioSize(resolution, aspect)
+    return size ? resolveSizeSelection(sizeSelection(size, aspect, resolution), seedream ? selecting : undefined).error : '尺寸无效'
+  }
+
+  const candidate = sizeSelection(previewSize, mode === 'ratio' ? activeRatio : undefined, tier)
+  const selection = resolveSizeSelection(candidate, seedream && mode !== 'resolution' ? 'ratio' : undefined)
+  const previewError = previewSize ? selection.error : undefined
+
+  const isClamped = previewSize && (mode === 'ratio' && ratio === 'custom' && customRatioClamped
+    || mode === 'resolution' && customSize !== previewSize)
+  const candidateRatios = [...new Set([...RATIOS.map((item) => item.value), customRatio, ...(seedream?.ratios ?? [])])]
 
   const showHint = () => setHintVisible(true)
   const hideHint = () => {
@@ -167,8 +165,8 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
   })
 
   const applySize = () => {
-    if (!previewSize) return
-    onSelect(previewSize)
+    if (!previewSize || previewError) return
+    onSelect(selection.params)
     onClose()
   }
 
@@ -247,9 +245,15 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                   <h4 className="text-sm font-medium text-gray-800 dark:text-gray-200">{seedream ? '自动比例' : '自动尺寸'}</h4>
                   {seedream && (
                     <div className="mt-4 grid grid-cols-3 gap-2">
-                      {SEEDREAM_RESOLUTIONS.map((item) => (
-                        <button key={item} className={buttonClass(tier === item)} onClick={() => setTier(item)}>{item}</button>
-                      ))}
+                      {SEEDREAM_RESOLUTIONS.map((item) => {
+                        const reason = resolveSizeSelection(sizeSelection(item), 'tier').error
+                        return (
+                          <div key={item} className="relative" {...disabledHintHandlers(item, Boolean(reason))}>
+                            <button className={`${buttonClass(tier === item)} w-full disabled:cursor-not-allowed disabled:opacity-40`} disabled={Boolean(reason)} onClick={() => setTier(item)}>{item}</button>
+                            <ViewportTooltip visible={disabledHint === item} className="w-52 text-center">{reason}</ViewportTooltip>
+                          </div>
+                        )
+                      })}
                     </div>
                   )}
                   <p className="mt-2 text-xs text-gray-400 leading-relaxed dark:text-gray-500">
@@ -271,18 +275,29 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                   <div className="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">基准分辨率</div>
                   <div className="grid grid-cols-3 gap-2">
                     {(seedream ? SEEDREAM_RESOLUTIONS : TIERS).map((item) => {
-                      const disabled = codexCli && item !== '1K'
+                      const currentReason = ratioReason(item, activeRatio, 'tier')
+                      const alternative = currentReason ? candidateRatios.find((aspect) => aspect !== 'auto' && aspect !== activeRatio && !ratioReason(item, aspect, 'tier')) : undefined
+                      const reason = codexCli && item !== '1K' ? 'Codex CLI 不支持 1K 以上的分辨率' : alternative ? undefined : currentReason
+                      const disabled = Boolean(reason)
                       return (
                         <div key={item} className="relative" {...disabledHintHandlers(item, disabled)}>
                           <button
                             className={`${buttonClass(tier === item)} w-full disabled:cursor-not-allowed disabled:opacity-40`}
-                            onClick={() => setTier(item)}
+                            onClick={() => {
+                              setTier(item)
+                              if (!alternative) return
+                              if (RATIOS.some((option) => option.value === alternative)) setRatio(alternative)
+                              else {
+                                setRatio('custom')
+                                setCustomRatio(alternative)
+                              }
+                            }}
                             disabled={disabled}
                           >
                             {item}
                           </button>
                           <ViewportTooltip visible={disabledHint === item} className="w-52 text-center">
-                            Codex CLI 不支持 1K 以上的分辨率
+                            {reason}
                           </ViewportTooltip>
                         </div>
                       )
@@ -297,23 +312,27 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                       const [w, h] = item.value.split(':').map(Number)
                       const isHorizontal = w > h
                       const isSquare = w === h
+                      const reason = ratioReason(tier, item.value, 'ratio')
                       return (
-                        <button
-                          key={item.value}
-                          className={`${buttonClass(ratio === item.value)} flex flex-col items-center justify-center gap-1.5 !py-2.5`}
-                          onClick={() => setRatio(item.value)}
-                        >
-                          <div className="flex h-5 w-5 items-center justify-center">
-                            <div
-                              className="border-[1.5px] border-current rounded-[3px] opacity-60"
-                              style={{
-                                width: isHorizontal || isSquare ? '100%' : `${(w / h) * 100}%`,
-                                height: !isHorizontal || isSquare ? '100%' : `${(h / w) * 100}%`,
-                              }}
-                            />
-                          </div>
-                          <span className="text-xs">{item.label}</span>
-                        </button>
+                        <div key={item.value} className="relative" {...disabledHintHandlers(item.value, Boolean(reason))}>
+                          <button
+                            className={`${buttonClass(ratio === item.value)} flex w-full flex-col items-center justify-center gap-1.5 !py-2.5 disabled:cursor-not-allowed disabled:opacity-40`}
+                            disabled={Boolean(reason)}
+                            onClick={() => setRatio(item.value)}
+                          >
+                            <div className="flex h-5 w-5 items-center justify-center">
+                              <div
+                                className="border-[1.5px] border-current rounded-[3px] opacity-60"
+                                style={{
+                                  width: isHorizontal || isSquare ? '100%' : `${(w / h) * 100}%`,
+                                  height: !isHorizontal || isSquare ? '100%' : `${(h / w) * 100}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="text-xs">{item.label}</span>
+                          </button>
+                          <ViewportTooltip visible={disabledHint === item.value} className="w-52 text-center">{reason}</ViewportTooltip>
+                        </div>
                       )
                     })}
                     <button className={`${buttonClass(ratio === 'custom')} col-span-4`} onClick={() => setRatio('custom')}>
@@ -391,7 +410,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
             <div className="text-xs text-gray-400 dark:text-gray-500">将使用</div>
             <div className="mt-1 flex items-center gap-2">
               <span className="font-mono text-lg font-semibold text-gray-800 dark:text-gray-100">
-                {previewSize || '尺寸无效'}
+                {previewSize ? selection.params.size : '尺寸无效'}
               </span>
               {isClamped && (
                 <div
@@ -412,6 +431,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                 </div>
               )}
             </div>
+            {previewError && <p className="mt-1 text-xs text-red-500" role="status">{previewError}</p>}
           </div>
         </div>
 
@@ -424,7 +444,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
           </button>
           <button
             onClick={applySize}
-            disabled={!previewSize}
+            disabled={!previewSize || Boolean(previewError)}
             className="flex-1 rounded-xl bg-blue-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
             确定

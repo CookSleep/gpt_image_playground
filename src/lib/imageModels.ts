@@ -1,4 +1,4 @@
-import type { ApiProfile } from '../types'
+import type { ApiProfile, TaskParams } from '../types'
 
 export const DEFAULT_IMAGES_MODEL = 'gpt-image-2.6-sunburst'
 /** Images API 生成 SVG 时必填的 svg.model（负责编写 SVG 的文本模型） */
@@ -16,12 +16,12 @@ export function getImageModelFamily(profile: Pick<ApiProfile, 'provider' | 'apiM
   return null
 }
 
-export function supportsGrokQuality(model: string) {
-  return /grok-imagine-image(?:-|\/v)2[.-]0(?:$|[-/])/.test(model.toLowerCase())
+export function getProviderOutputFormat(profile: ApiProfile) {
+  if ((profile.provider === 'openai' || profile.provider === 'xai') && getImageModelFamily(profile) === 'grok') return 'jpeg'
 }
 
-export function usesGrokSizeParams(profile: ApiProfile) {
-  return profile.provider === 'openai' && /(?:^|\/)grok-imagine-1\.5-(?:apimart|ext)$/i.test(profile.model)
+export function supportsGrokQuality(model: string) {
+  return /grok-imagine-image(?:-|\/v)2[.-]0(?:$|[-/])/.test(model.toLowerCase())
 }
 
 export function getImageGenerationModel(profile: ApiProfile) {
@@ -77,4 +77,8 @@ export function supportsImageMarkup(profile: ApiProfile) {
 
 export function isVectorOrAnimatedFormat(format: string | undefined) {
   return format === 'svg' || format === 'gif'
+}
+
+export function supportsOutputCompression(format: TaskParams['output_format']) {
+  return format === 'jpeg' || format === 'webp'
 }

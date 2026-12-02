@@ -5,6 +5,7 @@ import { createDefaultOpenAIProfile, createSettingsForApiProfile, DEFAULT_SETTIN
 import { getCustomQueuedImageResult } from './openaiCompatibleImageApi'
 import { OPENAI_IMAGE_TASK_PROVIDER } from './imageProviderMappings'
 import { getImageModelFamily } from './imageModels'
+import { getImageParameterControls } from './imageParameterControls'
 import { getImageModelOptions } from './imageModelParams'
 import { customProviderSupportsNativeTransparentBackground } from './customProviderCapabilities'
 import { normalizeParamsForSettings } from './paramCompatibility'
@@ -229,28 +230,6 @@ describe('Google 单次生成', () => {
 })
 
 describe('OpenAI Images 模型适配', () => {
-  it('Grok 数字别名使用 size 和链接参考图，在 generations 中提交', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(json({ data: [{ task_id: 'example-task' }] }))
-      .mockResolvedValueOnce(json({ data: { status: 'completed', result: { images: [{ url: [PNG] }] } } }))
-    const config = settings({ model: 'grok-imagine-1.5-ext' })
-    const profile = getActiveApiProfile(config)
-    expect(getImageModelOptions(profile).resolutions).toEqual([])
-    expect(getImageModelOptions(profile).ratios).not.toContain('21:9')
-    const params = normalizeParamsForSettings({ ...DEFAULT_PARAMS, n: 2, aspect_ratio: '16:9', resolution: '2K', quality: 'medium' }, config)
-    expect(params.resolution).toBeUndefined()
-    await callImageApi({ settings: config, prompt: '猫', params, inputImageDataUrls: [PNG], inputImageUrls: ['https://images.example.com/input.png'] })
-    expect(fetchMock.mock.calls[0][0]).toBe('https://example.com/v1/images/generations')
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ model: 'grok-imagine-1.5-ext', prompt: '猫', n: 2, size: '16:9', image_urls: ['https://images.example.com/input.png'] })
-    expect(fetchMock.mock.calls[1][0]).toBe('https://example.com/v1/tasks/example-task')
-  })
-
-  it('Grok 数字别名拒绝本地参考图，避免提交无效的 Base64 请求', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch')
-    await expect(callImageApi({ settings: settings({ model: 'grok-imagine-1.5-ext' }), prompt: '猫', params: DEFAULT_PARAMS, inputImageDataUrls: [PNG], inputImageUrls: [null] })).rejects.toThrow('只接受链接参考图')
-    expect(fetchMock).not.toHaveBeenCalled()
-  })
-
   it('Gemini 替换 GPT 参数，并在 generations 中传递参考图', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ data: [{ b64_json: 'aW1hZ2U=' }] }))
     await callImageApi({ settings: settings({ model: 'gemini-nano-banana-example', streamImages: true }), prompt: '猫', params: { ...DEFAULT_PARAMS, n: 3, quality: 'max', aspect_ratio: '3:2', resolution: '4K' }, inputImageDataUrls: [PNG] })
@@ -261,7 +240,15 @@ describe('OpenAI Images 模型适配', () => {
 
   it.each(['openai', 'xai'])('Grok 在 %s 入口使用 JSON 编辑及原生参数', async (provider) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ data: [{ b64_json: '/9j/aW1hZ2U=' }, { b64_json: '/9j/second' }] }))
-    const result = await callImageApi({ settings: settings({ provider, model: 'grok-imagine-image-2.0', responseFormatB64Json: true }), prompt: '合并', params: { ...DEFAULT_PARAMS, n: 2, aspect_ratio: '16:9', resolution: '2K', quality: 'medium' }, inputImageDataUrls: [PNG, PNG] })
+    const config = settings({ provider, model: 'grok-imagine-image-2.0', responseFormatB64Json: true })
+    const profile = getActiveApiProfile(config)
+    const params = { ...DEFAULT_PARAMS, n: 2, aspect_ratio: '16:9', resolution: '2K', quality: 'medium' as const }
+    const prepared = getImageParameterControls(config, profile, params, { inputImageCount: 2 })
+    expect(prepared.params.output_format).toBe('jpeg')
+    expect(prepared.parameters.output_format.disabledReason).toBe('输出格式由接口决定')
+    const transparent = getImageParameterControls(config, profile, { ...params, transparent_output: true })
+    expect(transparent.params).toMatchObject({ output_format: 'png', transparent_output: true })
+    const result = await callImageApi({ settings: config, prepared, prompt: '合并', params, inputImageDataUrls: [PNG, PNG] })
     expect(fetchMock).toHaveBeenCalledOnce()
     expect(fetchMock.mock.calls[0][0]).toBe('https://example.com/v1/images/edits')
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ model: 'grok-imagine-image-2.0', prompt: '合并', n: 2, aspect_ratio: '16:9', resolution: '2k', quality: 'medium', images: [{ type: 'image_url', url: PNG }, { type: 'image_url', url: PNG }], response_format: 'b64_json' })

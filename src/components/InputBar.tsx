@@ -2,19 +2,14 @@ import { useRef, useEffect, useCallback, useState, useMemo, useLayoutEffect } fr
 import { createPortal } from 'react-dom'
 import { deleteFavoriteCollection, useStore, submitTask, submitAgentMessage, stopAgentResponse, stopBatchPrompts, addImageFromFile, removeMultipleTasks, taskMatchesFilterStatus, taskMatchesSearchQuery } from '../store'
 import { DEFAULT_PARAMS, type TaskRecord } from '../types'
-import { getInputImageLimit, getInputImageProfile } from '../lib/inputImageLimits'
+import { getInputImageProfile } from '../lib/inputImageLimits'
 import { getAgentInputHistory } from '../lib/agentConversationState'
-import { createSettingsForApiProfile, getCustomProviderDefinition, getActiveApiProfile, getAgentImageApiProfile, getApiProfileModelGroups } from '../lib/apiProfiles'
-import { getImageModelFamily } from '../lib/imageModels'
-import { getImageSearchSupport, getImageThinkingSupport } from '../lib/imageSearch'
+import { createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getApiProfileModelGroups } from '../lib/apiProfiles'
 import { getTopDialog } from '../lib/dialogLayers'
 import { ensureImageCached, getCachedImage } from '../lib/imageCache'
-import { toReferenceImage } from '../lib/inputImages'
+import { getInputImageUrls, toReferenceImage } from '../lib/inputImages'
 import { splitBatchPrompts } from '../lib/batchPrompts'
-import { DEFAULT_FAL_IMAGE_SIZE, getChangedParams, getMaskDisabledReason, normalizeParamsForSettings } from '../lib/paramCompatibility'
 import { getAtImageQuery, getImageComments, getImageMentionLabel, getPromptIndexFromVisibleIndex, getPromptMentionParts, imageMentionMatches, insertImageMentionAtVisibleRange, insertTextMentionAtVisibleRange, isCursorInSelectedImageMention, stripImageMentionMarkers } from '../lib/promptImageMentions'
-import { normalizeCodexCliImageSize, normalizeImageSize } from '../lib/size'
-import { getSeedreamSize, getSeedreamSizeParams } from '../lib/imageModelParams'
 import { getImageParameterControls } from '../lib/imageParameterControls'
 import { createMaskPreviewDataUrl } from '../lib/canvasImage'
 import { getSafeBoundingClientRect } from '../lib/domRect'
@@ -99,6 +94,7 @@ export default function InputBar() {
   const appMode = useStore((s) => s.appMode)
   const setPrompt = useStore((s) => s.setPrompt)
   const inputImages = useStore((s) => s.inputImages)
+  const imageSourceUrls = useStore((s) => s.imageSourceUrls)
   const addInputImage = useStore((s) => s.addInputImage)
   const setSketchBoard = useStore((s) => s.setSketchBoard)
   const removeInputImage = useStore((s) => s.removeInputImage)
@@ -486,10 +482,16 @@ export default function InputBar() {
   const hasSubmitApiConfig = Boolean(activeProfile.apiKey)
   // 批量进行中暂停画廊和 Agent 的提交，需等待完成或停止后再提交
   const batchRunning = Boolean(batchProgress)
-  const parameterControls = getImageParameterControls(effectiveSettings, activeProfile, params, { hasInputImages: inputImages.length > 0, agent: appMode === 'agent' })
-  const maskDisabledReason = maskDraft ? getMaskDisabledReason(activeProfile, parameterControls.output.format) : undefined
+  const hasMask = Boolean(maskDraft)
+  const parameterControls = useMemo(() => getImageParameterControls(effectiveSettings, activeProfile, params, {
+    inputImageCount: inputImages.length, inputImageUrls: appMode === 'gallery' ? getInputImageUrls(inputImages, imageSourceUrls) : undefined, hasMask, agent: appMode === 'agent', formatPolicy: 'draft',
+  }), [effectiveSettings, activeProfile, params, inputImages, imageSourceUrls, hasMask, appMode])
+  const maskDisabledReason = maskDraft ? parameterControls.output.maskDisabledReason : undefined
   const loadingImages = inputImages.some((img) => !img.dataUrl)
-  const canSubmit = Boolean(prompt.trim() && hasSubmitApiConfig && !activeAgentIsRunning && !batchRunning && !maskDisabledReason && !loadingImages)
+  const inputImageLimit = parameterControls.output.inputImageLimit
+  const inputLimitHint = inputImageLimit === 0
+    ? `${params.output_format.toUpperCase()} 输出不支持参考图，请移除参考图或切换格式`
+    : `超出当前模型的 ${inputImageLimit} 张参考图上限，请移除超限图片或切换模型后提交`
   const batchEnabled = appMode === 'gallery' && settings.showBatchPrompt && settings.batchPromptEnabled
   // 批量进行中始终在画廊显示入口，以便查看进度和停止
   const showBatch = appMode === 'gallery' && (settings.showBatchPrompt || batchRunning)
@@ -499,18 +501,13 @@ export default function InputBar() {
     : hasSubmitApiConfig
     ? maskDraft ? '遮罩编辑' : batchEnabled ? `批量生成 ${batchPromptCount} 条` : '生成图像'
     : '请先配置 API'
-  const submitTooltipText = activeAgentIsRunning
-    ? '停止生成'
-    : maskDisabledReason
-    ? `${maskDisabledReason}，请移除遮罩或切换模型／格式`
-    : !hasSubmitApiConfig
-    ? '尚未完成 API 配置，请在右上角设置中进行'
-    : loadingImages
-    ? '正在读取参考图'
-    : appMode === 'agent'
-    ? '画廊批量任务进行中，请等待完成或回到画廊停止后再提交'
-    : '批量任务进行中，请等待完成或停止后再提交'
-  const showSubmitTooltip = submitHover && (activeAgentIsRunning || !hasSubmitApiConfig || batchRunning || Boolean(maskDisabledReason) || loadingImages)
+  const submitDisabledReason = parameterControls.error ?? (!hasSubmitApiConfig ? '尚未完成 API 配置，请在右上角设置中进行'
+    : loadingImages ? '正在读取参考图'
+    : !batchRunning ? ''
+    : appMode === 'agent' ? '画廊批量任务进行中，请等待完成或回到画廊停止后再提交' : '批量任务进行中，请等待完成或停止后再提交')
+  const canSubmit = Boolean(prompt.trim() && !activeAgentIsRunning && !submitDisabledReason)
+  const submitTooltipText = activeAgentIsRunning ? '停止生成' : submitDisabledReason
+  const showSubmitTooltip = submitHover && Boolean(submitTooltipText)
   const promptPlaceholder = batchEnabled
     ? '每条提示词之间空两行分隔，可输入 @ 来指定参考图...'
     : '描述你想生成的图片，可输入 @ 来指定参考图...'
@@ -533,45 +530,41 @@ export default function InputBar() {
     syncMentionTagSelection(el)
     setPrompt(getContentEditablePlainText(el))
   }, [setPrompt])
-  const activeProvider = activeProfile.provider
-  const isFalProvider = activeProvider === 'fal'
   const agentAutoImageCount = appMode === 'agent'
   const moderationDisabled = Boolean(parameterControls.parameters.moderation.disabledReason)
-  const transparentOutputAvailable = appMode === 'gallery'
-  const showTransparentOutputControl = transparentOutputAvailable && !parameterControls.output.transparentReason
-  const compressionDisabled = Boolean(parameterControls.parameters.output_compression.disabledReason)
   // 不可用的参数和格式仍然显示，置灰并说明原因
   const disabledReasons = parameterControls.disabledReasons
-  const outputImageLimit = parameterControls.output.limit
+  const countControl = parameterControls.parameters.n
+  const outputImageLimit = countControl.max ?? parameterControls.output.limit
+  const outputImageMinimum = countControl.min ?? 1
   const nDraftValue = Number(nInput)
   const effectiveNValue = Number.isNaN(nDraftValue) ? params.n : nDraftValue
-  const streamConcurrentByN = activeProfile.provider === 'openai' && !getImageModelFamily(activeProfile) && activeProfile.streamImages === true && !agentAutoImageCount && effectiveNValue > 1
-  const nLimitHintText = agentAutoImageCount
-    ? 'Agent 模式下数量由模型根据提示词自动决定'
-    : isFalProvider && parameterControls.output.format === 'svg'
-      ? 'SVG 格式最多生成 1 张图片'
-      : `最大请求数量为 ${outputImageLimit}`
-  const imageSize = parameterControls.imageSize
-  const sizeFamily = imageSize ? imageSize.mode === 'pixels' ? null : 'custom' : getImageModelFamily(activeProfile)
-  const displaySize = sizeFamily === 'seedream'
-    ? getSeedreamSize(activeProfile, params)
-    : disabledReasons.autoSize && params.size === 'auto'
-      ? DEFAULT_FAL_IMAGE_SIZE
-      : (activeProfile.codexCli ? normalizeCodexCliImageSize(params.size) : normalizeImageSize(params.size)) || DEFAULT_PARAMS.size
-  const sizePickerCurrentSize = sizeFamily === 'seedream' ? displaySize : disabledReasons.autoSize && params.size === 'auto' ? DEFAULT_FAL_IMAGE_SIZE : params.size
+  const streamConcurrentByN = activeProfile.provider === 'openai' && activeProfile.streamImages === true && !agentAutoImageCount
+    && effectiveNValue > 1 && parameterControls.output.canSplit
+  const valueReason = parameterControls.output.valueReason
+  const nLimitHintText = countControl.disabledReason ?? (countControl.allowedValues ? `可选请求数量为 ${countControl.allowedValues.join('、')}`
+    : nInput.trim() && nDraftValue < outputImageMinimum ? `最小请求数量为 ${outputImageMinimum}`
+    : nDraftValue <= outputImageLimit && valueReason('n', nDraftValue) || `最大请求数量为 ${outputImageLimit}`)
+  const seedreamSize = parameterControls.sizeMode === 'seedream'
+  const sizeOptions = parameterControls.parameters.size.options
+  const autoSizeReason = seedreamSize && sizeOptions?.slice(1).some((option) => !option.disabledReason)
+    ? undefined : sizeOptions?.[0]?.disabledReason
+  const displaySize = parameterControls.params.size
 
-  const qualityOptions = parameterControls.parameters.quality.options ?? []
-  const inputImageLimit = getInputImageLimit(activeProfile)
   const uploadImageTooltipText = '添加图片'
   const transparentOutputHint = useHintTooltip()
   const handleTransparentOutputMenuOpenChange = useCallback((open: boolean) => {
     if (open) transparentOutputHint.hide()
   }, [transparentOutputHint.hide])
-  const compressionHint = useHintTooltip({ enabled: () => compressionDisabled })
+  const compressionControl = parameterControls.parameters.output_compression
+  const compressionValue = outputCompressionInput.trim() ? Number(outputCompressionInput) : null
+  const compressionReason = compressionControl.disabledReason ?? valueReason('output_compression', compressionValue)
+    ?? (compressionControl.allowedValues ? `可选压缩率为 ${compressionControl.allowedValues.join('、')}` : undefined)
+  const compressionHint = useHintTooltip()
   const moderationHint = useHintTooltip({ enabled: () => moderationDisabled })
   const complexityHint = useHintTooltip({ enabled: () => Boolean(disabledReasons.complexity) })
-  const sizeHint = useHintTooltip({ enabled: () => Boolean(disabledReasons.autoSize) || activeProfile.codexCli })
-  const qualityHint = useHintTooltip({ enabled: () => activeProfile.codexCli || Boolean(getImageModelFamily(activeProfile)) })
+  const sizeHint = useHintTooltip({ enabled: () => Boolean(parameterControls.parameters.size.disabledReason || disabledReasons.autoSize) || activeProfile.codexCli })
+  const qualityHint = useHintTooltip({ enabled: () => Boolean(parameterControls.parameters.quality.disabledReason) })
   const nLimitHint = useHintTooltip({ autoHideMs: 2000 })
   const streamConcurrentHint = useHintTooltip({ enabled: () => streamConcurrentByN })
   const maskTargetImage = maskDraft
@@ -695,25 +688,17 @@ export default function InputBar() {
 
   useEffect(() => {
     setOutputCompressionInput(
-      params.output_compression == null ? '' : String(params.output_compression),
+      parameterControls.params.output_compression == null ? '' : String(parameterControls.params.output_compression),
     )
-  }, [params.output_compression])
+  }, [parameterControls.params.output_compression])
 
   useEffect(() => {
     setNInput(agentAutoImageCount ? 'auto' : String(params.n))
   }, [agentAutoImageCount, params.n])
 
   useEffect(() => {
-    const normalizedParams = normalizeParamsForSettings(params, effectiveSettings, { hasInputImages: inputImages.length > 0, agent: appMode === 'agent' })
-    if (appMode === 'agent') {
-      normalizedParams.n = 1
-      normalizedParams.transparent_output = false
-    }
-    const patch = getChangedParams(params, normalizedParams)
-    if (Object.keys(patch).length) {
-      setParams(patch)
-    }
-  }, [appMode, inputImages.length, params, effectiveSettings, setParams])
+    if (Object.keys(parameterControls.draftChanges).length) setParams(parameterControls.draftChanges)
+  }, [parameterControls.draftChanges, setParams])
 
   useEffect(() => () => {
     if (imageHintTimerRef.current != null) {
@@ -743,21 +728,13 @@ export default function InputBar() {
   }, [maskDraft, maskTargetImage?.id, maskTargetImage?.dataUrl])
 
   const commitOutputCompression = useCallback(() => {
-    if (outputCompressionInput.trim() === '') {
-      setOutputCompressionInput('')
-      setParams({ output_compression: null })
-      return
-    }
-
-    const nextValue = Number(outputCompressionInput)
-    if (Number.isNaN(nextValue)) {
+    if (valueReason('output_compression', compressionValue)) {
       setOutputCompressionInput(params.output_compression == null ? '' : String(params.output_compression))
       return
     }
-
-    setOutputCompressionInput(String(nextValue))
-    setParams({ output_compression: nextValue })
-  }, [outputCompressionInput, params.output_compression, setParams])
+    setOutputCompressionInput(compressionValue === null ? '' : String(compressionValue))
+    setParams({ output_compression: compressionValue })
+  }, [compressionValue, params.output_compression, setParams, valueReason])
 
   const commitN = useCallback(() => {
     nLimitHint.hide()
@@ -765,13 +742,14 @@ export default function InputBar() {
       setNInput('auto')
       return
     }
-    const nextValue = Number(nInput)
-    const normalizedValue =
-      nInput.trim() === '' ? DEFAULT_PARAMS.n : Number.isNaN(nextValue) ? params.n : nextValue
-    const clampedValue = Math.min(outputImageLimit, Math.max(1, normalizedValue))
-    setNInput(String(clampedValue))
-    setParams({ n: clampedValue })
-  }, [agentAutoImageCount, nInput, nLimitHint, outputImageLimit, params.n, setParams])
+    const nextValue = nInput.trim() ? Number(nInput) : DEFAULT_PARAMS.n
+    if (!Number.isInteger(nextValue) || nextValue < outputImageMinimum || nextValue > outputImageLimit || valueReason('n', nextValue)) {
+      setNInput(String(params.n))
+      return
+    }
+    setNInput(String(nextValue))
+    if (nextValue !== params.n) setParams({ n: nextValue })
+  }, [agentAutoImageCount, nInput, nLimitHint, outputImageLimit, outputImageMinimum, params.n, setParams, valueReason])
 
   const showNLimitHint = useCallback(() => {
     nLimitHint.show()
@@ -781,18 +759,18 @@ export default function InputBar() {
     nLimitHint.hide()
   }, [nLimitHint])
 
-  const showAgentNHint = useCallback(() => {
-    if (agentAutoImageCount) showNLimitHint()
-  }, [agentAutoImageCount, showNLimitHint])
+  const hasCountHint = Boolean(countControl.disabledReason || countControl.allowedValues)
+  const showCountHint = useCallback(() => {
+    if (hasCountHint) showNLimitHint()
+  }, [hasCountHint, showNLimitHint])
 
-  const clearAgentNHintTouchTimer = useCallback(() => {
+  const clearCountHintTouchTimer = useCallback(() => {
     nLimitHint.clearTimer()
   }, [nLimitHint])
 
-  const startAgentNHintTouch = useCallback(() => {
-    if (!agentAutoImageCount) return
-    nLimitHint.startTouch()
-  }, [agentAutoImageCount, nLimitHint])
+  const startCountHintTouch = useCallback(() => {
+    if (hasCountHint) nLimitHint.startTouch()
+  }, [hasCountHint, nLimitHint])
 
   const handleNInputChange = useCallback((value: string) => {
     if (agentAutoImageCount) {
@@ -801,12 +779,12 @@ export default function InputBar() {
     }
     setNInput(value)
     const nextValue = Number(value)
-    if (!Number.isNaN(nextValue) && nextValue > outputImageLimit) {
+    if (value.trim() && (nextValue < outputImageMinimum || nextValue > outputImageLimit || valueReason('n', nextValue))) {
       showNLimitHint()
     } else {
       hideNLimitHint()
     }
-  }, [agentAutoImageCount, hideNLimitHint, outputImageLimit, showNLimitHint])
+  }, [agentAutoImageCount, hideNLimitHint, outputImageLimit, outputImageMinimum, showNLimitHint, valueReason])
 
   const handleNLimitIncreaseAttempt = useCallback((preventDefault: () => void) => {
     if (agentAutoImageCount) {
@@ -1341,7 +1319,7 @@ export default function InputBar() {
     const imageHintText = maskUnavailable
       ? `${maskDisabledReason}，可点击图片，在预览中移除遮罩`
       : overLimit
-      ? `超出当前模型的 ${inputImageLimit} 张参考图上限，请移除超限图片或切换模型后提交`
+      ? inputLimitHint
       : isMaskTarget ? '遮罩图必须为第 1 张图' : ''
     const displaySrc = isMaskTarget && maskPreviewUrl ? maskPreviewUrl : img.dataUrl
     const isImageDragging = imageDragIndex === idx
@@ -1709,28 +1687,24 @@ export default function InputBar() {
 
   const renderParams = () => (
     <InputParamsPanel
-      params={params}
+      params={parameterControls.params}
       setParams={setParams}
       activeProfile={activeProfile}
-      imageSize={imageSize}
-      searchSupport={getImageSearchSupport(activeProfile, getCustomProviderDefinition(settings, activeProfile.provider))}
-      thinkingSupport={getImageThinkingSupport(activeProfile, getCustomProviderDefinition(settings, activeProfile.provider))}
+      family={parameterControls.output.family}
+      sizeMode={parameterControls.sizeMode}
       modelGroups={visibleModelGroups}
       activeProfileId={activeProfile.id}
       canSwitchProfile={canSwitchProfile}
       onModelChange={handleModelPick}
       onOpenSettings={openApiSettings}
-      isFalProvider={isFalProvider}
       displaySize={displaySize}
-      qualityOptions={qualityOptions}
       parameterControls={parameterControls.parameters}
+      valueReason={valueReason}
+      compressionReason={compressionReason}
       selectClass={selectClass}
-      transparentOutputAvailable={transparentOutputAvailable}
-      showTransparentOutputControl={showTransparentOutputControl}
       transparentOutputHint={transparentOutputHint}
       onTransparentOutputMenuOpenChange={handleTransparentOutputMenuOpenChange}
       compressionHint={compressionHint}
-      compressionDisabled={compressionDisabled}
       outputCompressionInput={outputCompressionInput}
       setOutputCompressionInput={setOutputCompressionInput}
       commitOutputCompression={commitOutputCompression}
@@ -1738,18 +1712,16 @@ export default function InputBar() {
       moderationDisabled={moderationDisabled}
       complexityHint={complexityHint}
       disabledReasons={disabledReasons}
-      hasInputImages={inputImages.length > 0}
       agentAutoImageCount={agentAutoImageCount}
-      outputImageLimit={outputImageLimit}
       nInput={nInput}
       setNInputFocused={setNInputFocused}
       commitN={commitN}
       handleNInputChange={handleNInputChange}
       handleNLimitIncreaseAttempt={handleNLimitIncreaseAttempt}
-      showAgentNHint={showAgentNHint}
+      showCountHint={showCountHint}
       hideNLimitHint={hideNLimitHint}
-      startAgentNHintTouch={startAgentNHintTouch}
-      clearAgentNHintTouchTimer={clearAgentNHintTouchTimer}
+      startCountHintTouch={startCountHintTouch}
+      clearCountHintTouchTimer={clearCountHintTouchTimer}
       nLimitHint={nLimitHint}
       nLimitHintText={nLimitHintText}
       streamConcurrentByN={streamConcurrentByN}
@@ -1776,16 +1748,17 @@ export default function InputBar() {
     <>
       <DragUploadOverlay visible={isDragging} maxImages={inputImageLimit} />
 
-      {showAddImageUrls && <AddImageUrlsModal onClose={() => setShowAddImageUrls(false)} />}
+      {showAddImageUrls && <AddImageUrlsModal inputImageLimit={inputImageLimit} onClose={() => setShowAddImageUrls(false)} />}
 
       {showSizePicker && (
         <SizePickerModal
-          currentSize={sizePickerCurrentSize}
-          onSelect={(size) => setParams(sizeFamily === 'seedream' ? getSeedreamSizeParams(size) : { size })}
+          currentSize={displaySize}
+          onSelect={setParams}
           onClose={() => setShowSizePicker(false)}
-          autoDisabledReason={disabledReasons.autoSize}
-          codexCli={activeProfile.codexCli}
-          seedream={sizeFamily === 'seedream'}
+          autoDisabledReason={autoSizeReason}
+          codexCli={parameterControls.output.codexCliSize}
+          seedream={seedreamSize ? { ratios: parameterControls.output.modelOptions.ratios, currentRatio: parameterControls.params.aspect_ratio, currentResolution: parameterControls.params.resolution } : undefined}
+          resolveSizeSelection={parameterControls.output.resolveSizeSelection}
         />
       )}
 

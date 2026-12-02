@@ -1,167 +1,185 @@
-import { DEFAULT_PARAMS, type ApiProfile, type AppSettings, type ParamDisabledReasons, type TaskParams } from '../types'
-import { getActiveApiProfile, getCustomProviderDefinition, isOpenAICompatibleProvider } from './apiProfiles'
-import { customProviderSupportsNativeTransparentBackground } from './customProviderCapabilities'
-import { getImageModelFamily, isGptImage26PlusModel, isVectorOrAnimatedFormat, supportsExtendedQuality, supportsGptImage26Params } from './imageModels'
-import { getImageModelParams, getSeedreamSize } from './imageModelParams'
-import { getImageSearchSupport, getImageThinkingSupport } from './imageSearch'
-import { resolveCustomProviderModel } from './imageProviderMappings'
-import { normalizeCodexCliImageSize, normalizeImageSize } from './size'
+import { OUTPUT_IMAGE_COUNT_RANGE, type ApiProfile, type AppSettings, type CustomProviderDefinition, type TaskParams } from '../types'
+import { getActiveApiProfile, getCustomProviderDefinition } from './apiProfiles'
+import { getProviderOutputFormat, isVectorOrAnimatedFormat, supportsOutputCompression } from './imageModels'
+import { getImageSearchPreferences } from './imageSearch'
+import { createImageCandidateEvaluator } from './imageParameterCandidate'
+import { getImageFormatOptions } from './imageParameterChoices'
+import { getInputImageLimitError } from './inputImageLimits'
 
-export const DEFAULT_FAL_IMAGE_SIZE = '1360x1024'
-export const MAX_FAL_OUTPUT_IMAGES = 4
-export const MAX_OPENAI_OUTPUT_IMAGES = 10
-
-export function getMaskDisabledReason(profile: ApiProfile, format?: TaskParams['output_format']) {
-  if (getImageModelFamily(profile)) return '当前模型不支持遮罩编辑'
-  if (profile.codexCli && profile.provider !== 'fal') return 'Codex CLI 不支持遮罩编辑'
-  if (format === 'gif') return 'GIF 不支持遮罩编辑'
-  return undefined
+/** 格式切换只清理继承的草稿值，显式参数保留给请求校验。 */
+export function getImageParameterPatch(draft: TaskParams, input: Partial<TaskParams>): Partial<TaskParams> {
+  const patch = { ...input }
+  if (input.background !== undefined) patch.transparent_output = input.background === 'transparent'
+  if (input.output_format === 'jpeg' && patch.transparent_output === undefined) {
+    patch.transparent_output = false
+    if (draft.background === 'transparent') patch.background = 'opaque'
+  }
+  if (input.output_format && !supportsOutputCompression(input.output_format) && input.output_compression === undefined) {
+    patch.output_compression = null
+  }
+  return patch
 }
 
-export function getTaskParamSupport(settings: AppSettings, profile: ApiProfile) {
+export type ImageParameterContext = { hasInputImages?: boolean; inputImageCount?: number; inputImageUrls?: (string | null)[]; hasMask?: boolean; agent?: boolean; formatPolicy?: 'draft' | 'requested' | 'retry'; explicitParams?: Partial<TaskParams>; nativeTransparentBackground?: boolean }
+
+function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition | null, params: TaskParams, edit: boolean, context: ImageParameterContext = {}) {
+  const { evaluate, family, fields, request, sizeOptions, codexCliSize, formats: modelFormats, base } = createImageCandidateEvaluator(profile, provider, params, edit, context)
+  const { sizeMode, modelOptions, ratios, resolutions } = sizeOptions
+  const ratio = sizeMode === 'seedream' && params.aspect_ratio === 'custom' ? 'custom'
+    : ratios.find((value) => value === params.aspect_ratio) ?? ratios[0]
+  const resolution = ratio === 'custom' ? undefined : resolutions.find((value) => value === params.resolution?.toUpperCase())
+    ?? (family === 'seedream' && !request?.imageSize && resolutions.includes('2K') ? '2K' : !request?.imageSize && resolutions.includes('1K') ? '1K' : resolutions[0])
+  const requested = evaluate(ratio, resolution)
+  let selected = requested
+  // 整理草稿时只替换受限的尺寸选项，保留用作条件的比例或档位。
+  if (requested.dimensionError && context.formatPolicy !== 'requested') {
+    for (const aspect of requested.ratioError ? ratios : [ratio]) {
+      const tiers = aspect === 'custom' ? [undefined] : requested.resolutionError ? resolutions : [resolution]
+      for (const tier of tiers) {
+        const candidate = evaluate(aspect, tier)
+        if (!candidate.dimensionError) {
+          selected = candidate
+          break
+        }
+      }
+      if (!selected.dimensionError) break
+    }
+  }
+  const { disabled } = selected
+  const correctedExplicitSize = (ratio === params.aspect_ratio && ratio !== selected.dimensions.aspect_ratio)
+    || (resolution === params.resolution?.toUpperCase() && resolution !== selected.dimensions.resolution)
+  const requestedDimensionError = correctedExplicitSize && !context.agent && context.formatPolicy !== 'retry' ? requested.dimensionError : undefined
+  const formats = getImageFormatOptions(modelFormats, disabled, selected.valueReason)
+  function resolveSizeSelection(next: Partial<TaskParams>, selecting?: 'ratio' | 'tier') {
+    const aspect = next.aspect_ratio ?? selected.dimensions.aspect_ratio
+    const tier = aspect === 'custom' ? undefined : next.resolution ?? selected.dimensions.resolution
+    const candidate = next.size === selected.size && aspect === selected.dimensions.aspect_ratio && tier === selected.dimensions.resolution
+      ? selected : evaluate(aspect, tier, next.size)
+    const error = (next.size === 'auto' ? base.autoSize : undefined) ?? candidate.invalidSize ?? candidate.dimensionError ?? candidate.disabledReason('size')
+      ?? (next.aspect_ratio && next.aspect_ratio !== 'custom' && (!selecting || next.aspect_ratio !== 'auto') ? candidate.disabledReason('aspect_ratio') : undefined)
+      ?? (selecting === 'tier' || next.resolution && selecting !== 'ratio' ? candidate.disabledReason('resolution') : undefined)
+      ?? candidate.capability.valueReason('size', candidate.promptSize ?? candidate.requestData.size)
+    return { params: { size: candidate.size, ...candidate.dimensions }, error }
+  }
+  return { family, modelFields: fields, request, sizeMode, codexCliSize, modelOptions, ...selected, requestedDimensionError, formats, resolveSizeSelection }
+}
+
+function getFormatError(options: ReturnType<typeof getImageFormatOptions>, format: TaskParams['output_format']) {
+  const option = options.find((item) => item.value === format)
+  return option ? option.disabledReason : `当前接口不支持 ${format.toUpperCase()} 输出`
+}
+
+export function getImageOutputOptions(settings: AppSettings, profile: ApiProfile, params: TaskParams, context: ImageParameterContext = {}) {
   const provider = getCustomProviderDefinition(settings, profile.provider)
+  const editing = getModeOptions(profile, provider, params, true, context)
+  const hasInputImages = context.inputImageCount !== undefined ? context.inputImageCount > 0 : Boolean(context.hasInputImages)
+  const mode = hasInputImages ? editing : getModeOptions(profile, provider, params, false, context)
+  const { family, request } = mode
+  // 固定格式的接口由模型决定普通位图格式，显式选项仍按原值校验。
+  const formatOptions = mode.formats
+  const useFixedFormat = context.formatPolicy !== undefined || mode.capability.disabledReason('output_format')
+    || getProviderOutputFormat(profile) && (params.output_format === 'png' || params.output_format === 'jpeg')
+  const fixedFormat = useFixedFormat && mode.disabled.outputFormat ? formatOptions.find((option) => !option.disabledReason)?.value : undefined
+  const requested = fixedFormat && !context.explicitParams?.output_format && !isVectorOrAnimatedFormat(params.output_format) && !isVectorOrAnimatedFormat(fixedFormat)
+    ? fixedFormat : params.output_format
+  const requestedFormatError = getFormatError(formatOptions, requested)
+  const editFormatError = getFormatError(editing.formats, requested)
+  const checkDraft = context.formatPolicy === 'draft' && !context.agent
+  const referencesUnsupported = checkDraft && Boolean(editFormatError) && (hasInputImages
+    ? !getFormatError(getModeOptions(profile, provider, params, false).formats, requested) : !requestedFormatError)
+  const keepDraftFormat = checkDraft && requestedFormatError && (referencesUnsupported || !mode.disabled.outputFormat)
+  const format = context.formatPolicy !== 'requested' && !keepDraftFormat && (requestedFormatError || family === 'seedream' && requested === 'jpeg' && mode.requestedTransparent)
+    ? formatOptions.find((option) => !option.disabledReason)?.value ?? 'png' : requested
+  const allowBitmapFallback = context.formatPolicy === 'retry' && !isVectorOrAnimatedFormat(requested) && !isVectorOrAnimatedFormat(format)
+  const formatError = allowBitmapFallback || (context.agent && !context.explicitParams?.output_format) ? getFormatError(formatOptions, format) : requestedFormatError
+  const effectiveParams = format === params.output_format ? params : { ...params, output_format: format }
+  const current = effectiveParams === params ? mode : getModeOptions(profile, provider, effectiveParams, hasInputImages, context)
+  const editMode = hasInputImages ? current : effectiveParams === params ? editing : getModeOptions(profile, provider, effectiveParams, true, context)
+  const editSupport = resolveEditSupport(editMode, format)
+  const { range, maxOutputImages } = current.capability
+  const disabledReason = current.disabledReason
+  const { disabled, choices, valueReason, background: selectedBackground, backgroundOptions, requestBackground, transparentReason, thinking, thinkingLevel } = current
+  const compressionReason = disabledReason('output_compression')
+  const limit = Math.min(OUTPUT_IMAGE_COUNT_RANGE.max, maxOutputImages ?? OUTPUT_IMAGE_COUNT_RANGE.max)
+  const search = { googleSearch: disabledReason('google_search'), imageSearch: disabledReason('image_search') }
+  const watermarkReason = disabledReason('watermark')
+  const urlError = context.inputImageUrls && request?.inputUrlError(context.inputImageUrls)
+  const explicit = context.explicitParams ?? (context.agent ? {} : undefined)
+  const detailError = (['quality', 'complexity', 'moderation'] as const).map((key) =>
+    choices[key].error ?? (!explicit || explicit[key] !== undefined ? choices[key].requestedError : undefined),
+  ).find(Boolean)
+  const parameterError = current.conflict ?? current.invalidSize ?? (current.promptSize ? current.valueReason('size', current.promptSize) : undefined) ?? detailError ?? current.dimensionError ?? current.requestedDimensionError
+    ?? (current.requestedBackground && !context.agent && !disabledReason('background') && !backgroundOptions.length ? '当前接口没有可用的背景选项' : undefined)
+    ?? (!thinking.reason && !thinking.levels.length && valueReason('thinking_level', 'auto') ? '当前接口没有可用的思考等级' : undefined)
   return {
-    thinking: getImageThinkingSupport(profile, provider).levels.length > 0,
-    complexity: !getImageModelFamily(profile) && !getParamDisabledReasons(profile).complexity,
+    provider, family, fields: current.modelFields, request, canSplit: current.canSplit, concurrent: current.count > 1 && current.canSplit, sizeMode: current.sizeMode, codexCliSize: current.codexCliSize, modelOptions: current.modelOptions,
+    dimensions: current.dimensions, size: current.size, promptSize: current.promptSize, resolveSizeSelection: current.resolveSizeSelection, sizeError: (next: Partial<TaskParams>) => current.resolveSizeSelection(next).error,
+    ...editSupport, choices, parameterError, urlError, format, formatError, formatOptions, referencesUnsupported,
+    background: selectedBackground, backgroundOptions, requestBackground, transparent: current.transparent,
+    transparentReason, compressionReason, count: current.count, limit,
+    disabled, valueReason, disabledReason, range, requestData: current.requestData,
+    capabilityError: current.capability.validate(), searchValues: current.searchValues, search, thinking, thinkingLevel, watermarkReason,
+    paramSupport: {
+      thinking: thinking.levels.length > 0, complexity: !disabled.complexity,
+      disabled: (['size', 'quality', 'moderation', 'background', 'watermark', 'output_compression', 'frame_count', 'frame_duration_ms'] as const)
+        .filter((key) => disabledReason(key) || key === 'size' && current.sizeMode === 'aspect-ratio'),
+    },
   }
 }
 
-export function getImageOutputOptions(settings: AppSettings, profile: ApiProfile, params: TaskParams, context: { hasInputImages?: boolean; agent?: boolean } = {}) {
-  const family = getImageModelFamily(profile)
-  const disabled = getParamDisabledReasons(profile, context)
-  const requested = params.output_format
-  const seedreamBackground = context.agent ? 'auto' : params.background ?? 'auto'
-  const background = family === 'seedream' ? seedreamBackground
-    : family || context.agent ? undefined
-    : params.background ?? (params.transparent_output ? 'transparent' : 'auto')
-  const transparent = background === undefined ? params.transparent_output : background === 'transparent'
-  const formatDisabled = disabled.outputFormat || ((requested === 'svg' || requested === 'gif') && disabled[requested])
-  const format = family === 'seedream' && requested === 'jpeg' && !transparent ? 'jpeg'
-    : family || formatDisabled ? 'png' : requested
-  const transparentReason = context.agent ? 'Agent 模式不提供透明背景选项'
-    : format === 'jpeg' ? 'JPEG 不支持透明背景'
-    : !supportsTransparentOutput(settings, profile, format) ? '当前自定义服务商未映射 $params.background，SVG 和 GIF 无法使用透明背景，请关闭透明背景或换用 PNG、WebP' : undefined
-  const compressionReason = family ? '当前模型不使用压缩率参数'
-    : profile.provider === 'fal' ? 'fal.ai 不支持压缩率参数'
-    : disabled.outputFormat ? 'Codex CLI 不支持压缩率参数'
-    : format !== 'jpeg' && format !== 'webp' ? '仅 JPEG 和 WebP 支持压缩率' : undefined
-  const limit = profile.provider !== 'fal' ? MAX_OPENAI_OUTPUT_IMAGES : format === 'svg' ? 1 : MAX_FAL_OUTPUT_IMAGES
-  return { format, background, transparent, transparentReason, compressionReason, limit, disabled }
+function resolveEditSupport(editing: ReturnType<typeof getModeOptions>, format: TaskParams['output_format']) {
+  const formatError = getFormatError(editing.formats, format)
+  const inputImageLimit = formatError ? 0 : editing.capability.maxInputImages
+  const maskDisabledReason = editing.capability.valueReason('mask', true) ?? formatError ?? (inputImageLimit === 0 ? '当前输出格式不支持参考图' : undefined)
+  return { inputImageLimit, maskDisabledReason, urlSlots: editing.request?.urlSlots }
 }
 
-export function normalizeParamsForSettings(
-  params: TaskParams,
-  settings: AppSettings,
-  options: { hasInputImages?: boolean; agent?: boolean } = {},
-): TaskParams {
-  const activeProfile = getActiveApiProfile(settings)
-  const provider = getCustomProviderDefinition(settings, activeProfile.provider)
-  const imageSize = provider ? resolveCustomProviderModel(provider, activeProfile.model).imageSize : undefined
-  const customModelParams = imageSize?.mode === 'aspect-ratio' ? getImageModelParams(activeProfile, params, imageSize) : undefined
-  const customSizeParams = customModelParams
-    ? { aspect_ratio: customModelParams.aspect_ratio, resolution: customModelParams.resolution, size: 'auto' }
-    : imageSize?.mode === 'pixels' ? { size: normalizeImageSize(params.size) || DEFAULT_PARAMS.size, aspect_ratio: undefined, resolution: undefined } : {}
-  const output = getImageOutputOptions(settings, activeProfile, params, options)
-  const nextParams: TaskParams = {
-    ...params,
-    size: normalizeImageSize(params.size) || DEFAULT_PARAMS.size,
-    aspect_ratio: undefined,
-    resolution: undefined,
-    google_search: undefined,
-    image_search: undefined,
-    thinking_level: undefined,
-    background: output.background === 'transparent' && output.transparentReason ? 'opaque' : output.background,
+export function getImageEditSupport(profile: ApiProfile, params: TaskParams, settings: AppSettings, agent = false, inputImageCount = 1) {
+  return getImageOutputOptions(settings, profile, params, { agent, inputImageCount, formatPolicy: 'draft' })
+}
+
+/** 按实际提交方式校验用户选择，再生成任务和请求共用的参数。 */
+export function prepareImageRequest(settings: AppSettings, profile: ApiProfile, params: TaskParams, count: number, agent = false, nativeTransparentBackground?: boolean, hasMask = false) {
+  return resolveImageParameters(settings, profile, params, { inputImageCount: count, hasMask, agent, nativeTransparentBackground })
+}
+
+export function prepareAgentImageRequest(settings: AppSettings, profile: ApiProfile, params: TaskParams, count: number, hasMask: boolean, inputImageUrls?: (string | null)[]) {
+  return resolveImageParameters(settings, profile, params, { inputImageCount: count, inputImageUrls, hasMask, agent: true })
+}
+
+export function normalizeParamsForSettings(params: TaskParams, settings: AppSettings, context: ImageParameterContext = {}) {
+  return resolveImageParameters(settings, getActiveApiProfile(settings), params, context).params
+}
+
+export function resolveImageParameters(settings: AppSettings, profile: ApiProfile, params: TaskParams, context: ImageParameterContext = {}) {
+  const output = getImageOutputOptions(settings, profile, params, context)
+  const normalized = {
+    ...params, ...output.dimensions,
+    quality: output.choices.quality.value ?? 'auto',
+    complexity: output.choices.complexity.value ?? 'auto',
+    moderation: output.choices.moderation.value ?? 'auto',
+    size: output.size,
+    ...output.searchValues,
+    thinking_level: output.thinkingLevel,
+    background: output.background,
     transparent_output: output.transparent && !output.transparentReason,
     output_format: output.format,
     output_compression: output.compressionReason ? null : params.output_compression,
-    watermark: undefined,
-    n: Math.min(output.limit, Math.max(1, params.n || DEFAULT_PARAMS.n)),
+    watermark: output.fields.watermark && !output.watermarkReason ? params.watermark ?? false : undefined,
+    n: output.count,
   }
-
-  const family = getImageModelFamily(activeProfile)
-  if (family) {
-    const modelParams = getImageModelParams(activeProfile, params)
-    const search = getImageSearchSupport(activeProfile, provider)
-    const thinking = getImageThinkingSupport(activeProfile, provider)
-    if (family === 'seedream') {
-      return {
-        ...nextParams, ...modelParams,
-        size: getSeedreamSize(activeProfile, params), quality: 'auto',
-        watermark: params.watermark ?? false,
-        moderation: 'auto', complexity: 'auto',
-        ...customSizeParams,
-      }
-    }
-    return {
-      ...nextParams, ...modelParams,
-      google_search: search.googleSearch ? undefined : params.google_search,
-      image_search: search.imageSearch ? undefined : params.image_search,
-      thinking_level: thinking.levels.includes(params.thinking_level ?? '') ? params.thinking_level : undefined,
-      size: 'auto', quality: modelParams.quality ?? 'auto', moderation: 'auto', complexity: 'auto',
-      ...customSizeParams,
-    }
+  const maskError = context.hasMask && output.maskDisabledReason
+  const error = (maskError ? `${maskError}，请移除遮罩或切换模型／格式` : undefined) ?? output.formatError ?? output.parameterError
+    ?? getInputImageLimitError(context.inputImageCount ?? Number(Boolean(context.hasInputImages)), output.inputImageLimit) ?? output.urlError ?? output.capabilityError ?? null
+  const preferred = getImageSearchPreferences(params)
+  const overrides: Pick<TaskParams, 'google_search' | 'image_search'> = {}
+  for (const key of ['google_search', 'image_search'] as const) {
+    if (normalized[key] !== undefined && normalized[key] !== preferred[key]) overrides[key] = preferred[key]
   }
-
-  if (isOpenAICompatibleProvider(settings, activeProfile.provider) && activeProfile.codexCli) {
-    nextParams.size = normalizeCodexCliImageSize(nextParams.size)
-    nextParams.quality = DEFAULT_PARAMS.quality
-    nextParams.complexity = DEFAULT_PARAMS.complexity
-    nextParams.moderation = DEFAULT_PARAMS.moderation
-  }
-
-  if (activeProfile.provider === 'fal') {
-    nextParams.moderation = DEFAULT_PARAMS.moderation
-  }
-
-  const disabled = output.disabled
-  if (disabled.autoSize && nextParams.size === 'auto') nextParams.size = DEFAULT_FAL_IMAGE_SIZE
-  if (disabled.autoQuality && nextParams.quality === 'auto') nextParams.quality = 'high'
-  if (disabled.extendedQuality && (nextParams.quality === 'xhigh' || nextParams.quality === 'max')) nextParams.quality = 'high'
-  if (disabled.complexity) nextParams.complexity = DEFAULT_PARAMS.complexity
-  return { ...nextParams, ...customSizeParams }
-}
-
-/** 参数面板中不可选的项及原因；normalizeParamsForSettings 按同一结果清洗参数 */
-export function getParamDisabledReasons(profile: ApiProfile, options: { hasInputImages?: boolean; agent?: boolean } = {}): ParamDisabledReasons {
-  const isFal = profile.provider === 'fal'
-  const codexCli = profile.codexCli && !isFal && !getImageModelFamily(profile)
-  // Responses API 的能力取决于 image_generation 工具的图像模型，而不是首页选择的文本模型
-  const isResponses = profile.provider === 'openai' && profile.apiMode === 'responses'
-  const gptImage26 = supportsGptImage26Params(profile)
-  const outputFormat = codexCli ? 'Codex CLI 的输出格式固定为 PNG' : undefined
-  // Agent 的图片会进入对话上下文继续编辑，只用位图格式
-  const gif = outputFormat ?? (options.agent ? 'Agent 模式只能输出位图格式'
-    : gptImage26 ? undefined
-    : isResponses ? '当前图像模型不支持此格式' : '当前模型不支持此格式')
-  return {
-    outputFormat,
-    moderation: codexCli ? 'Codex CLI 不支持审核参数' : undefined,
-    complexity: codexCli ? 'Codex CLI 不支持复杂度参数' : gptImage26 ? undefined
-      : isResponses ? '当前图像模型不支持复杂度参数' : '当前模型不支持复杂度参数',
-    gif,
-    svg: gif ?? (isFal && options.hasInputImages ? 'fal.ai 的参考图编辑不支持 SVG' : undefined),
-    autoQuality: isFal ? 'fal.ai 不支持 auto 质量参数' : undefined,
-    extendedQuality: supportsExtendedQuality(profile) ? undefined
-      : isFal && isGptImage26PlusModel(profile.model) ? 'fal.ai 的 GPT Image 2.6 最高只支持 high'
-      : isResponses ? '当前图像模型不支持此质量' : '当前模型不支持此质量',
-    autoSize: isFal && !getImageModelFamily(profile) && !options.hasInputImages ? '当前模型的文生图模式不支持自动尺寸' : undefined,
-  }
-}
-
-/** 透明背景：JPEG 不支持；SVG 和 GIF 无法本地抠图，需要接口原生透明背景，未映射 $params.background 的自定义服务商不可用 */
-export function supportsTransparentOutput(settings: AppSettings, profile: ApiProfile, format: TaskParams['output_format']) {
-  if (format === 'jpeg') return false
-  if (!isVectorOrAnimatedFormat(format)) return true
-  const customProvider = getCustomProviderDefinition(settings, profile.provider)
-  return !customProvider || customProviderSupportsNativeTransparentBackground(customProvider, profile.model)
-}
-
-export function getChangedParams(current: TaskParams, next: TaskParams): Partial<TaskParams> {
-  const patch: Partial<TaskParams> = {}
-  for (const key of Object.keys(next) as Array<keyof TaskParams>) {
-    if (current[key] !== next[key]) {
-      ;(patch as Record<keyof TaskParams, TaskParams[keyof TaskParams]>)[key] = next[key]
-    }
-  }
-  return patch
+  // 混合 Agent 每次调用工具时才确定参考图，当前面板的取值仅用于预览。
+  const draftChanges: Partial<TaskParams> = context.agent && settings.agentApiConfigMode === 'hybrid' ? {} : Object.fromEntries(
+    (Object.keys(normalized) as Array<keyof TaskParams>).filter((key) => key !== 'google_search' && key !== 'image_search' && params[key] !== normalized[key])
+      .map((key) => [key, normalized[key]]),
+  )
+  return { output, params: normalized, draftChanges, searchPreferences: Object.keys(overrides).length ? overrides : undefined, error }
 }

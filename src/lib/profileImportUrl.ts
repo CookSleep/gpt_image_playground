@@ -23,6 +23,7 @@ export function createCustomProfileImportUrl(
     ...profile,
     id: undefined,
     isDefault: undefined,
+    showInModelList: Boolean(profile.showInModelList),
     apiKey: options.includeApiKey ? profile.apiKey : '',
   }
   if (!options.includeApiKey) {
@@ -65,6 +66,7 @@ export function createOpenAIProfileImportUrl(pageUrl: string, profile: ApiProfil
   url.searchParams.set('svgModel', profile.svgModel?.trim() ?? '')
   url.searchParams.set('svgReasoningEffort', profile.svgReasoningEffort ?? '')
   url.searchParams.set('responseFormatB64Json', profile.responseFormatB64Json === undefined ? '' : String(profile.responseFormatB64Json))
+  url.searchParams.set('showInModelList', String(Boolean(profile.showInModelList)))
   url.searchParams.set('timeout', String(profile.timeout))
   url.searchParams.set('codexCli', String(profile.codexCli))
   url.searchParams.set('streamImages', String(Boolean(profile.streamImages)))

@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PARAMS, type CustomProviderDefinition } from '../types'
 import { createDefaultOpenAIProfile, DEFAULT_SETTINGS, normalizeSettings } from './apiProfiles'
 import { callImageApi } from './api'
-import { getImageSearchSupport, getImageThinkingSupport, parseImageSearchGrounding } from './imageSearch'
-import { normalizeParamsForSettings } from './paramCompatibility'
+import { getImageModelFields, getImageSearchSupport, getImageThinkingSupport } from './imageModelParams'
+import { parseImageSearchGrounding } from './imageSearch'
+import { getImageOutputOptions, normalizeParamsForSettings } from './paramCompatibility'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -14,6 +15,20 @@ const provider: CustomProviderDefinition = {
 }
 
 describe('图像搜索', () => {
+  it.each(['google_search', 'image_search', 'thinking_level'] as const)('原生和自定义接口分别遵循 %s 声明', (key) => {
+    const fields = getImageModelFields('gemini')
+    const original = fields[key]
+    onTestFinished(() => { fields[key] = original })
+    delete fields[key]
+    for (const id of ['google', 'fal', provider.id]) {
+      const profile = createDefaultOpenAIProfile({ provider: id, model: id === 'fal' ? 'fal-ai/nano-banana-2' : 'gemini-3.1-flash-image' })
+      const output = getImageOutputOptions({ ...DEFAULT_SETTINGS, customProviders: [provider] }, profile, DEFAULT_PARAMS)
+      expect(Boolean(output.search.googleSearch)).toBe(key === 'google_search')
+      expect(Boolean(output.search.imageSearch)).toBe(key === 'image_search')
+      if (key === 'thinking_level') expect(output.thinking.reason).toBe('当前模型不提供思考等级选项')
+    }
+  })
+
   it.each(['google/nano-banana-2.1', 'google/nano-banana-2.1/edit'])('按 fal.ai 端点区分网页搜索和图片搜索：%s', (model) => {
     const profile = createDefaultOpenAIProfile({ provider: 'fal', model })
     expect(getImageSearchSupport(profile)).toEqual({ googleSearch: undefined, imageSearch: '当前接口不支持 Image Search' })
@@ -54,8 +69,8 @@ describe('图像搜索', () => {
   it('兼容接口没有统一搜索字段，自定义接口按模型映射判断', () => {
     const profile = createDefaultOpenAIProfile({ model: 'gemini-3.1-flash-image' })
     expect(getImageSearchSupport(profile).googleSearch).toBe('当前接口不支持搜索参数')
-    expect(getImageSearchSupport({ ...profile, provider: provider.id }, provider)).toEqual({ googleSearch: undefined, imageSearch: undefined })
-    expect(getImageSearchSupport({ ...profile, provider: provider.id, model: 'gemini-lite-image' }, provider).imageSearch).toContain('未映射')
+    expect(getImageOutputOptions({ ...DEFAULT_SETTINGS, customProviders: [provider] }, { ...profile, provider: provider.id }, DEFAULT_PARAMS).search).toEqual({ googleSearch: undefined, imageSearch: undefined })
+    expect(getImageOutputOptions({ ...DEFAULT_SETTINGS, customProviders: [provider] }, { ...profile, provider: provider.id, model: 'gemini-lite-image' }, DEFAULT_PARAMS).search.imageSearch).toContain('未映射')
   })
 
   it.each([

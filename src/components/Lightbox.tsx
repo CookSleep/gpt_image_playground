@@ -9,7 +9,7 @@ import { ensureImageCached, getCachedImage } from '../lib/imageCache'
 import { getTopDialog } from '../lib/dialogLayers'
 import { getImageComments } from '../lib/promptImageMentions'
 import { getInputImageProfile } from '../lib/inputImageLimits'
-import { getMaskDisabledReason } from '../lib/paramCompatibility'
+import { getImageEditSupport } from '../lib/paramCompatibility'
 import { CommentPin } from './CommentMarks'
 import MarkupOverlay from './input/markupOverlay'
 import { CloseIcon, EditIcon, RefreshIcon } from './icons'
@@ -33,7 +33,7 @@ export default function Lightbox() {
   const setLightboxImageId = useStore((s) => s.setLightboxImageId)
   const maskDraft = useStore((s) => s.maskDraft)
   const clearMaskDraft = useStore((s) => s.clearMaskDraft)
-  const maskDisabledReason = useStore((s) => getMaskDisabledReason(getInputImageProfile(s), s.params.output_format))
+  const maskDisabledReason = useStore((s) => getImageEditSupport(getInputImageProfile(s), s.params, s.settings, s.appMode === 'agent', s.inputImages.length).maskDisabledReason)
   const lightboxContext = useStore((s) => s.lightboxContext)
   const inputImages = useStore((s) => s.inputImages)
   const lightboxMarkupIds = useStore((s) => s.lightboxMarkupIds)

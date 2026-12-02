@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
-import { DEFAULT_PARAMS } from './types'
-import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL, DEFAULT_SETTINGS, normalizeSettings } from './lib/apiProfiles'
+import { DEFAULT_PARAMS, OUTPUT_FORMATS } from './types'
+import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL, DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './lib/apiProfiles'
 import type { AgentConversation, ExportData, StoredImage, StoredImageThumbnail, TaskRecord } from './types'
+import { prepareImageRequest } from './lib/paramCompatibility'
 import { getSelectedImageMentionLabel } from './lib/promptImageMentions'
 import { hasActiveDataOperations, hasInterruptibleOperations, trackDataTransfer } from './lib/dataOperations'
 import { cancelDataProgress, useDataProgress } from './lib/dataProgress'
@@ -117,12 +118,6 @@ vi.mock('./lib/transparentImage', () => ({
     transparentOutput: true,
     effectivePrompt: `transparent:${prompt}`,
   })),
-  getTransparentRequestParams: vi.fn((params: typeof DEFAULT_PARAMS) => ({
-    ...params,
-    output_format: params.output_format === 'webp' ? 'webp' : 'png',
-    output_compression: params.output_format === 'webp' ? params.output_compression : null,
-    transparent_output: true,
-  })),
   removeKeyedBackgroundFromDataUrl: vi.fn(async (dataUrl: string) => `transparent:${dataUrl}`),
 }))
 vi.mock('./lib/agentApi', async (importOriginal) => {
@@ -148,7 +143,7 @@ import { callImageApi } from './lib/api'
 import { callAgentResponsesApi, callBatchImageSingle } from './lib/agentApi'
 import { getFalQueuedImageResult } from './lib/falAiImageApi'
 import { removeKeyedBackgroundFromDataUrl } from './lib/transparentImage'
-import { clearData, clearFailedTasks, deleteFavoriteCollection, editAgentRoundMessage, editOutputs, getErrorToastMessage, getPersistedState, getTaskApiProfile, importData, initStore, retryAgentMessage, removeMultipleTasks, removeTask, removeTaskOutput, restoreExplicitPresetConfig, retryTask, reuseConfig, stopAgentResponse, submitAgentMessage, submitTask, taskMatchesFilterStatus, taskMatchesSearchQuery, useStore } from './store'
+import { clearData, clearFailedTasks, deleteFavoriteCollection, editAgentRoundMessage, editOutputs, getErrorToastMessage, getPersistedState, getTaskApiProfile, importData, initStore, retryAgentMessage, removeMultipleTasks, removeTask, removeTaskOutput, restoreExplicitPresetConfig, retryTask, reuseConfig, stopAgentResponse, submitAgentMessage, submitTask, taskMatchesFilterStatus, taskMatchesSearchQuery, useStore, waitForTaskSettled } from './store'
 
 const commitTaskDeletionImplementation = vi.mocked(commitTaskDeletion).getMockImplementation()!
 const deleteDbImageImplementation = vi.mocked(deleteDbImage).getMockImplementation()!
@@ -218,7 +213,10 @@ function importFile(data: ExportData, files: Record<string, Uint8Array> = {}): F
 describe('data operation locking', () => {
   it('detects running and recoverable work before import or export', () => {
     expect(hasActiveDataOperations([task({ status: 'running' })], [])).toBe(true)
-    expect(hasActiveDataOperations([task({ falRecoverable: true })], [])).toBe(true)
+    const reconnecting = task({ status: 'error', apiProvider: 'fal', falRequestId: 'example-id', falEndpoint: 'example/queue', falRecoverable: true })
+    expect(hasActiveDataOperations([reconnecting], [])).toBe(true)
+    expect(hasActiveDataOperations([{ ...reconnecting, status: 'done' }], [])).toBe(false)
+    expect(hasActiveDataOperations([{ ...reconnecting, falEndpoint: undefined }], [])).toBe(false)
     expect(hasActiveDataOperations([], [agentConversation({
       rounds: [{
         id: 'round-a',
@@ -1694,6 +1692,40 @@ describe('Seedream concurrent tasks', () => {
     }
   })
 
+  it.each(['openai', 'bytedance'])('%s 兼容异步任务正常完成和重启恢复保存相同的输出', async (provider) => {
+    const compatible = { ...profile, provider }
+    useStore.setState({ params: { ...DEFAULT_PARAMS, n: 1 }, settings: normalizeSettings({ profiles: [compatible], activeProfileId: compatible.id }) })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => init?.method === 'POST'
+      ? Response.json({ data: [{ task_id: 'job-1' }] })
+      : Response.json({ data: { status: 'completed', result: { images: [
+        { url: 'data:image/png;base64,YQ==' }, { url: 'data:image/png;base64,Yg==' },
+      ] } } }))
+    try {
+      const api = await vi.importActual<typeof import('./lib/api')>('./lib/api')
+      vi.mocked(callImageApi).mockImplementationOnce(api.callImageApi)
+      await submitTask()
+      await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('done'))
+      const online = useStore.getState().tasks[0]
+      expect(online.actualParams).toEqual({ n: 2 })
+      await putDbTask(task({
+        id: 'restarted', status: 'running', apiProvider: compatible.provider, apiProfileId: compatible.id,
+        apiModel: compatible.model, customTaskId: 'job-1', params: online.params,
+      }))
+      await initStore()
+      await vi.waitFor(() => expect(useStore.getState().tasks.find((task) => task.id === 'restarted')?.status).toBe('done'))
+      const recovered = (await getAllTasks()).find((task) => task.id === 'restarted')!
+      expect(recovered.actualParams).toEqual(online.actualParams)
+      const readOutputs = (task: TaskRecord) => Promise.all(task.outputImages.map(async (id) => (await getImage(id))?.dataUrl))
+      const expected = ['data:image/png;base64,YQ==', 'data:image/png;base64,Yg==']
+      expect(await readOutputs(online)).toEqual(expected)
+      expect(await readOutputs(recovered)).toEqual(expected)
+      expect(recovered.downloadedImageUrls).toEqual(online.downloadedImageUrls)
+      expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+    } finally {
+      fetch.mockRestore()
+    }
+  })
+
   it('recovers all images from one saved custom batch ID without submitting again', async () => {
     const customProfile = { ...profile, provider: 'custom-async' }
     useStore.setState({ settings: normalizeSettings({
@@ -1817,6 +1849,67 @@ describe('fal task recovery', () => {
       agentConversations: [],
       showToast: vi.fn(),
     })
+  })
+
+  it('persists interrupted fal submissions and polls only the complete receipt after restart', async () => {
+    const base = task({ status: 'running', apiProvider: 'fal', apiProfileId: 'fal-profile', finishedAt: null, elapsed: null })
+    await putDbTask({ ...base, id: 'example-no-receipt' })
+    await putDbTask({ ...base, id: 'example-no-endpoint', falRequestId: 'example-request' })
+    await putDbTask({ ...base, id: 'example-complete', falRequestId: 'example-request', falEndpoint: 'example/queue' })
+    await initStore()
+    await vi.waitFor(() => expect(useStore.getState().tasks.find((t) => t.id === 'example-complete')?.status).toBe('done'))
+    expect(getFalQueuedImageResult).toHaveBeenCalledTimes(1)
+    const saved = await getAllTasks()
+    for (const id of ['example-no-receipt', 'example-no-endpoint']) {
+      expect(saved.find((t) => t.id === id)).toMatchObject({ status: 'error', error: '请求中断', finishedAt: expect.any(Number) })
+    }
+  })
+
+  it.each(['成功', '失败'])('旧回执迟到%s时保留同一任务的新回执', async (outcome) => {
+    const pending = task({ id: 'example-pending', status: 'running', apiProvider: 'fal', apiProfileId: 'fal-profile', falRequestId: 'old', falEndpoint: 'example/queue' })
+    const response = deferred<Awaited<ReturnType<typeof getFalQueuedImageResult>>>()
+    vi.mocked(getFalQueuedImageResult).mockImplementationOnce(() => response.promise)
+    await putDbTask(pending)
+    await initStore()
+    await vi.waitFor(() => expect(getFalQueuedImageResult).toHaveBeenCalledOnce())
+    const replacement = { ...pending, falRequestId: 'new' }
+    useStore.setState({ tasks: [replacement] })
+    await putDbTask(replacement)
+    if (outcome === '成功') response.resolve({ images: ['data:image/png;base64,example'] })
+    else response.reject(new Error('旧请求失败'))
+    await response.promise.catch(() => {})
+    expect(useStore.getState().tasks).toEqual([replacement])
+    expect(await getAllTasks()).toEqual([replacement])
+    expect(await getAllImageIds()).toEqual([])
+  })
+
+  it('恢复期间删除任务后清理正在写入的结果图片', async () => {
+    const pending = task({ id: 'example-pending', status: 'running', apiProvider: 'fal', apiProfileId: 'fal-profile', falRequestId: 'req', falEndpoint: 'example/queue' })
+    const write = vi.mocked(storeImageWithSize).getMockImplementation()!
+    const entered = deferred<void>()
+    const release = deferred<void>()
+    const stored = deferred<string>()
+    vi.mocked(storeImageWithSize).mockImplementationOnce(async (...args) => {
+      entered.resolve()
+      await release.promise
+      const result = await write(...args)
+      stored.resolve(result.id)
+      return result
+    })
+    vi.mocked(getFalQueuedImageResult).mockResolvedValueOnce({ images: ['data:image/png;base64,example'] })
+    await putDbTask(pending)
+    await initStore()
+    await entered.promise
+    try {
+      await removeTask(pending)
+    } finally {
+      release.resolve()
+    }
+    const id = await stored.promise
+    await vi.waitFor(() => expect(deleteDbImage).toHaveBeenCalledWith(id))
+    expect(await getImage(id)).toBeUndefined()
+    expect(await getAllTasks()).toEqual([])
+    expect(useStore.getState().tasks).toEqual([])
   })
 
   it('applies transparent post-processing when a fal task recovers', async () => {
@@ -1993,9 +2086,9 @@ describe('fal task recovery', () => {
     const polling = deferred<Awaited<ReturnType<typeof getFalQueuedImageResult>>>()
     vi.mocked(getFalQueuedImageResult).mockImplementationOnce(() => polling.promise)
     const recoveredImages = {
-      images: ['data:image/png;base64,agent-recovered'],
-      actualParams: {},
-      actualParamsList: [{}],
+      images: ['data:image/png;base64,agent-recovered', 'data:image/png;base64,extra'],
+      remoteOutputs: [{ requestIndex: 2, url: 'https://example.com/extra.png' }],
+      actualParamsList: [{ quality: 'high' as const }, {}],
       revisedPrompts: [],
     }
     const continuation = deferred<Awaited<ReturnType<typeof callAgentResponsesApi>>>()
@@ -2036,7 +2129,9 @@ describe('fal task recovery', () => {
     await vi.waitFor(() => expect(useStore.getState().agentConversations[0]?.rounds[0]?.status).toBe('done'))
 
     const recoveredTask = useStore.getState().tasks.find((item) => item.id === agentTask.id)
-    expect(recoveredTask).toMatchObject({ status: 'done', falRecoverable: false })
+    expect(recoveredTask).toMatchObject({ status: 'done', falRecoverable: false, actualParams: { n: 1, quality: 'high' } })
+    expect(recoveredTask?.outputImages).toHaveLength(1)
+    expect(recoveredTask?.remoteOutputs).toBeUndefined()
     expect(callAgentResponsesApi).toHaveBeenCalledTimes(1)
     const agentInputJson = JSON.stringify(vi.mocked(callAgentResponsesApi).mock.calls[0][0].input)
     expect(agentInputJson).toContain('function_call_output')
@@ -2404,6 +2499,7 @@ describe('fal task recovery', () => {
   it('clears recoverable Agent image tasks when stopping the Agent round', () => {
     const agentTask = task({
       id: 'agent-fal-task',
+      apiProvider: 'fal',
       status: 'error',
       error: '与 fal.ai 的连接已断开，之后会继续查询任务结果。',
       falRequestId: 'fal-request-id',
@@ -4428,6 +4524,40 @@ describe('agent context for removed outputs', () => {
     expect(state.showToast).toHaveBeenCalledWith('已清除 1 条部分失败记录', 'success')
   })
 
+  it('删除未下载结果后，链接列表和剩余图片的下载提示一起更新', async () => {
+    const urls = ['https://images.example.com/a', 'https://images.example.com/b']
+    const outputs = urls.map((url, requestIndex) => ({ url, requestIndex, downloadError: `提示 ${requestIndex}`, revisedPrompt: `提示词 ${requestIndex}` }))
+    const source = task({ id: 'remote', outputImages: [], remoteOutputs: outputs, rawImageUrls: urls })
+    useStore.setState({ tasks: [source] })
+    await removeTaskOutput(source.id, getTaskOutputSlots(source)[0])
+    expect(useStore.getState().tasks[0]).toMatchObject({
+      rawImageUrls: [urls[1]], remoteOutputs: [{ ...outputs[1], requestIndex: 0 }],
+    })
+  })
+
+  it('删除已下载图片只保留其它结果的原始链接', async () => {
+    const url = 'https://images.example.com/local.png'
+    const remote = { requestIndex: 2, url: 'https://images.example.com/expired.png', downloadError: 'HTTP 404' }
+    const source = task({ id: 'mixed', status: 'done', outputImages: ['a', 'inline'], downloadedImageUrls: [url, null], remoteOutputs: [remote] })
+    useStore.setState({ tasks: [source] })
+    await removeTaskOutput(source.id, getTaskOutputSlots(source)[0])
+    const remaining = useStore.getState().tasks[0]
+    expect(remaining.downloadedImageUrls).toEqual([null])
+    expect(getTaskOutputSlots(remaining).map((slot) => slot.sourceUrl).filter(Boolean)).toEqual([remote.url])
+  })
+
+  it('删除重复链接的末张图片后，原始链接仍与剩余图片一一对应', async () => {
+    const urls = ['https://images.example.com/a', 'https://images.example.com/b']
+    const source = task({
+      outputImages: ['a', 'b'],
+      rawImageUrls: [...urls, urls[0]],
+      remoteOutputs: [{ requestIndex: 2, url: urls[0] }],
+    })
+    useStore.setState({ tasks: [source] })
+    await removeTaskOutput(source.id, getTaskOutputSlots(source)[2])
+    expect(getTaskOutputSlots(useStore.getState().tasks[0]).map((slot) => slot.sourceUrl)).toEqual(urls)
+  })
+
   it('keeps failed tasks created after the cleanup snapshot', async () => {
     const failedAtConfirmOpen = task({ id: 'failed-at-confirm-open', status: 'error', error: '生成失败' })
     const failedAfterConfirmOpen = task({ id: 'failed-after-confirm-open', status: 'error', error: '生成失败' })
@@ -4614,6 +4744,7 @@ describe('task deletion', () => {
     useStore.setState({ tasks: [source] })
     await removeTaskOutput(source.id, getTaskOutputSlots(source)[0])
     expect(getTaskOutputSlots(useStore.getState().tasks[0])).toHaveLength(2)
+    expect(useStore.getState().tasks[0].status).toBe('error')
 
     await clearFailedTasks()
 
@@ -5368,6 +5499,132 @@ describe('agent built-in image tool failure', () => {
       agentEditingRoundId: null,
       showToast: vi.fn(),
     })
+  })
+
+  it('混合 Agent 将仅有链接的结果计入生成张数并提示未下载', async () => {
+    const image = createDefaultOpenAIProfile({ id: 'example-image', apiKey: 'example', apiMode: 'images' })
+    useStore.setState({ settings: normalizeSettings({
+      ...useStore.getState().settings, profiles: [responsesProfile, image],
+      agentApiConfigMode: 'hybrid', agentTextProfileId: responsesProfile.id, agentImageProfileId: image.id,
+    }) })
+    vi.mocked(callAgentResponsesApi)
+      .mockResolvedValueOnce({ text: '', images: [], outputItems: [{
+        type: 'function_call', name: 'generate_image', call_id: 'example-call', arguments: JSON.stringify({ id: 'example', prompt: 'example' }),
+      }] })
+      .mockResolvedValueOnce({ text: '完成', images: [], outputItems: [] })
+    const remote = { requestIndex: 0, url: 'https://images.example.com/a.png', downloadError: '图片 URL 下载失败：HTTP 404', revisedPrompt: '改写', actualParams: { quality: 'high' as const } }
+    vi.mocked(callImageApi).mockResolvedValueOnce({ images: [], remoteOutputs: [remote] })
+    await submitAgentMessage()
+    await vi.waitFor(() => expect(useStore.getState().agentConversations[0].rounds[0]?.status).toBe('done'))
+    expect(useStore.getState().tasks[0]).toMatchObject({ prompt: 'example', status: 'done', remoteOutputs: [remote] })
+    expect(useStore.getState().showToast).toHaveBeenCalledWith('Agent 已生成图片，图片未全部下载', 'warning')
+  })
+
+  it.each(['generate_image', 'generate_image_batch'])('混合 Agent 的 %s 按每个工具请求实际引用的图片决定搜索选项', async (name) => {
+    const image = createDefaultOpenAIProfile({ id: 'example-image', provider: 'custom-example', model: 'gemini-example-image', apiKey: 'example' })
+    const submit = { path: 'example', body: { web: '$params.google_search', images: '$params.image_search', references: '$inputImages.dataUrls' } }
+    await putImage(imageA)
+    useStore.setState({
+      settings: normalizeSettings({
+        ...useStore.getState().settings, profiles: [responsesProfile, image],
+        agentApiConfigMode: 'hybrid', agentTextProfileId: responsesProfile.id, agentImageProfileId: image.id,
+        customProviders: [{ id: 'custom-example', name: 'Example', submit, editSubmit: submit, capabilityRules: [
+          { when: { input_image_count: 1 }, params: { google_search: { allowed: [true] }, image_search: { allowed: [false] } } },
+        ] }],
+      }),
+      inputImages: [imageA], params: { ...DEFAULT_PARAMS, google_search: false, image_search: true },
+    })
+    const first = { id: 'example-generate', prompt: '画猫' }
+    const second = { id: 'example-edit', prompt: '修改 <ref id="round-1-reference-1" />' }
+    vi.mocked(callAgentResponsesApi)
+      .mockResolvedValueOnce({ text: '', images: [], outputItems: name === 'generate_image'
+        ? [first, second].map((item) => ({ type: 'function_call', name, call_id: item.id, arguments: JSON.stringify(item) }))
+        : [{ type: 'function_call', name, call_id: 'example-batch', arguments: JSON.stringify({ images: [first, second] }) }],
+      })
+      .mockResolvedValueOnce({ text: '完成', images: [], outputItems: [] })
+    vi.mocked(callImageApi).mockResolvedValue({ images: [imageA.dataUrl] })
+
+    await submitAgentMessage()
+    await vi.waitFor(() => expect(useStore.getState().agentConversations[0].rounds[0]).toMatchObject({ status: 'done', error: null }))
+    expect(callImageApi).toHaveBeenCalledTimes(2)
+    for (const [request] of vi.mocked(callImageApi).mock.calls) {
+      const edit = request.inputImageDataUrls.length === 1
+      expect(request.params).toMatchObject({ google_search: edit, image_search: !edit })
+      expect(useStore.getState().tasks.find((task) => task.prompt === (edit ? second.prompt : first.prompt))?.params).toEqual(request.params)
+    }
+    expect(useStore.getState().params).toMatchObject({ google_search: false, image_search: true })
+  })
+
+  it.each(['切换配置和模型', '删除原文本配置', '移除原图像模型'])('混合 Agent 断线期间%s，恢复沿用此轮的路由和原始参数', async (change) => {
+    const text = { ...responsesProfile, model: 'example-text, example-next-text', selectedModel: 'example-text' }
+    const otherText = { ...text, id: 'example-other-text' }
+    const image = createDefaultOpenAIProfile({ id: 'example-image', provider: 'custom-example', model: 'example-image, example-next-image', selectedModel: 'example-image', apiKey: 'example', baseUrl: 'https://example.com/v1' })
+    await putImage(imageA)
+    useStore.setState({
+      settings: normalizeSettings({
+        profiles: [text, image, otherText], activeProfileId: text.id,
+        agentApiConfigMode: 'hybrid', agentTextProfileId: text.id, agentImageProfileId: image.id,
+        customProviders: [{ id: image.provider, name: 'Example',
+          submit: { path: 'example', taskIdPath: 'id', body: { quality: '$params.quality', refs: '$inputImages.dataUrls' } },
+          poll: { path: 'jobs/{task_id}', statusPath: 'status', successValues: ['done'], result: { b64JsonPaths: ['image'] } },
+          capabilityRules: [{ when: { mode: 'generate' }, params: { quality: { allowed: ['low'] } } }],
+        }],
+      }),
+      params: { ...DEFAULT_PARAMS, quality: 'high' }, inputImages: [imageA],
+    })
+    for (const [id, prompt] of [['generate', 'example'], ['edit', 'edit <ref id="round-1-reference-1" />']]) {
+      vi.mocked(callAgentResponsesApi).mockResolvedValueOnce({ text: '', images: [], outputItems: [{
+        type: 'function_call', name: 'generate_image', call_id: id, arguments: JSON.stringify({ id, prompt }),
+      }] })
+    }
+    vi.mocked(callAgentResponsesApi).mockResolvedValueOnce({ text: '完成', images: [], outputItems: [] })
+    vi.mocked(callImageApi).mockImplementationOnce(async (request) => {
+      request.onCustomTaskEnqueued?.({ taskId: 'example-job' })
+      throw new TypeError('Failed to fetch')
+    }).mockResolvedValueOnce({ images: [imageA.dataUrl] })
+
+    const poll = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 'done', image: 'YQ==' }))
+    vi.useFakeTimers()
+    try {
+      await submitAgentMessage()
+      await vi.waitFor(() => expect(useStore.getState().tasks[0]?.customRecoverable).toBe(true))
+      expect(useStore.getState().tasks[0].params.quality).toBe('low')
+      useStore.getState().setParams({ quality: 'medium' })
+      const before = useStore.getState().settings
+      useStore.setState({ settings: normalizeSettings({
+        ...before, agentApiConfigMode: 'off', activeProfileId: otherText.id,
+        profiles: [
+          ...(change === '删除原文本配置' ? [] : [{ ...text, selectedModel: 'example-next-text', apiKey: 'example-new-text-key' }]),
+          { ...image, model: change === '移除原图像模型' ? 'example-next-image' : image.model, selectedModel: 'example-next-image', apiKey: 'example-new-image-key' },
+          otherText,
+        ],
+      }) })
+      expect(useStore.getState().agentConversations[0].rounds[0].textProfile).toEqual({ id: text.id, model: 'example-text' })
+      await initStore()
+      await vi.advanceTimersByTimeAsync(10_000)
+      const latestRound = () => useStore.getState().agentConversations[0].rounds[0]
+      if (change !== '切换配置和模型') {
+        await vi.waitFor(() => expect(latestRound().error).toContain(change === '删除原文本配置' ? '文本配置或模型已不存在' : '图像配置或模型已不存在'))
+        expect(callImageApi).toHaveBeenCalledOnce()
+        expect(callAgentResponsesApi).toHaveBeenCalledOnce()
+        return
+      }
+      await vi.waitFor(() => expect(latestRound().status).toBe('done'))
+      expect(vi.mocked(callAgentResponsesApi).mock.calls[1][0]).toMatchObject({
+        settings: { agentApiConfigMode: 'hybrid' },
+        profile: { id: text.id, model: 'example-text', apiKey: 'example-new-text-key' },
+      })
+      expect(getActiveApiProfile(vi.mocked(callImageApi).mock.calls[1][0].settings)).toMatchObject({
+        id: image.id, model: 'example-image', apiKey: 'example-new-image-key',
+      })
+      expect(poll).toHaveBeenCalledWith('https://example.com/v1/jobs/example-job', expect.objectContaining({ method: 'GET' }))
+      expect(vi.mocked(callImageApi).mock.calls.map(([request]) => [request.inputImageDataUrls.length, request.params.quality]))
+        .toEqual([[0, 'low'], [1, 'high']])
+      expect(useStore.getState().tasks[0].params.quality).toBe('high')
+    } finally {
+      vi.useRealTimers()
+      poll.mockRestore()
+    }
   })
 
   it('normalizes Agent image params with the Hybrid image profile', async () => {
@@ -6781,6 +7038,33 @@ describe('reused task API profile', () => {
     })
   })
 
+  it('复用任务时恢复原始搜索偏好，缺失的开关沿用当前选择', async () => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'gemini-example-image' })
+    const config = normalizeSettings({ profiles: [profile], activeProfileId: profile.id, customProviders: [
+      { id: profile.provider, name: 'Example', submit: { path: 'example', body: { web: '$params.google_search', images: '$params.image_search' } } },
+    ], reuseTaskApiProfileTemporarily: false })
+    useStore.setState({ settings: config, params: { ...DEFAULT_PARAMS, google_search: true, image_search: true } })
+    const previous = task({ apiProvider: 'openai', apiProfileId: 'old', params: { ...DEFAULT_PARAMS, google_search: undefined, image_search: undefined }, inputImageIds: [] })
+    await reuseConfig(previous)
+    expect(useStore.getState().params).toMatchObject({ google_search: true, image_search: true })
+    await reuseConfig({ ...previous, params: { ...previous.params, google_search: true }, searchPreferences: { google_search: false } })
+    expect(useStore.getState().params).toMatchObject({ google_search: false, image_search: true })
+  })
+
+  it('恢复参考图后切换模型时保留新添加的配置', async () => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', model: 'example-a,example-b', selectedModel: 'example-a' })
+    useStore.setState({ settings: normalizeSettings({ profiles: [profile], activeProfileId: profile.id, reuseTaskApiProfileTemporarily: false }) })
+    const pending = deferred<Awaited<ReturnType<typeof getImage>>>()
+    vi.mocked(getImage).mockImplementationOnce(() => pending.promise)
+    const restoring = reuseConfig(task({ apiModel: 'example-b', inputImageIds: ['example-slow-ref'] }))
+    const added = createDefaultOpenAIProfile({ id: 'example-new' })
+    useStore.getState().setSettings({ profiles: [...useStore.getState().settings.profiles, added] })
+    expect(useStore.getState().settings.profiles.some((item) => item.id === added.id)).toBe(true)
+    pending.resolve(undefined)
+    await restoring
+    expect(useStore.getState().settings.profiles.some((item) => item.id === added.id)).toBe(true)
+  })
+
   it('resolves a task API profile by stored profile id', () => {
     const resolved = getTaskApiProfile(useStore.getState().settings, task({ apiProvider: 'fal', apiProfileId: falProfile.id }))
 
@@ -6865,6 +7149,21 @@ describe('reused task API profile', () => {
     expect(state.reusedTaskApiProfileId).toBe(falProfile.id)
     expect(state.params).toMatchObject({ n: 4, size: '1360x1024', quality: 'high' })
     expect(state.showToast).toHaveBeenCalledWith('已临时复用该任务的 API 配置「fal 配置」', 'success')
+  })
+
+  it('复用编辑任务时同时恢复模型、参考图和自动尺寸', async () => {
+    await putImage(imageA)
+    const snapshots: Array<[number, string]> = []
+    const unsubscribe = useStore.subscribe((state) => {
+      if (state.reusedTaskApiProfileId === falProfile.id) snapshots.push([state.inputImages.length, state.params.size])
+    })
+    try {
+      await reuseConfig(task({ apiProvider: 'fal', apiProfileId: falProfile.id, inputImageIds: [imageA.id], params: { ...DEFAULT_PARAMS, size: 'auto' } }))
+      expect(snapshots.length).toBeGreaterThan(0)
+      for (const snapshot of snapshots) expect(snapshot).toEqual([1, 'auto'])
+    } finally {
+      unsubscribe()
+    }
   })
 
   it('keeps selected image mentions when reusing a task with different current input images', async () => {
@@ -6975,6 +7274,18 @@ describe('task failure notification', () => {
     })
   })
 
+  it('counts a cross-origin result as completed and keeps it when clearing failures', async () => {
+    const url = 'https://images.example.com/generated.png'
+    const remoteOutputs = [{ requestIndex: 0, url }]
+    vi.mocked(callImageApi).mockResolvedValueOnce({ images: [], remoteOutputs, rawImageUrls: [url] })
+    await submitTask()
+    await vi.waitFor(() => expect(useStore.getState().tasks[0]).toMatchObject({ status: 'done', error: null, remoteOutputs }))
+    expect(useStore.getState().showToast).toHaveBeenCalledWith(expect.stringContaining('1 张未下载'), 'warning')
+    expect(useStore.getState().detailTaskId).toBeNull()
+    await clearFailedTasks()
+    expect(getTaskOutputSlots(useStore.getState().tasks[0])).toMatchObject([{ remoteOutput: { url } }])
+  })
+
   it('notifies a gallery failure once without the error detail', async () => {
     vi.mocked(callImageApi).mockRejectedValueOnce(new Error('接口报错'))
 
@@ -7009,6 +7320,36 @@ describe('task failure notification', () => {
 
     expect(showBrowserNotification).toHaveBeenCalledOnce()
     expect(showBrowserNotification).toHaveBeenCalledWith('批量生成完成', { body: '批量生成完成：成功 1 条，失败 1 条。', tag: 'task-completion' })
+  })
+
+  it('releases a batch slot while a disconnected task waits for its result', async () => {
+    const profile = createDefaultFalProfile({ id: 'example-fal', apiKey: 'example-key' })
+    useStore.setState({
+      settings: normalizeSettings({ ...useStore.getState().settings, profiles: [profile], activeProfileId: profile.id, showBatchPrompt: true, batchPromptEnabled: true, batchPromptMode: 'queue' }),
+      prompt: 'example first\n\n\nexample second',
+    })
+    vi.mocked(callImageApi).mockImplementationOnce(async (opts) => {
+      opts.onFalRequestEnqueued?.({ requestId: 'example-request', endpoint: 'example/queue' })
+      throw new Error('network error')
+    }).mockResolvedValueOnce({ images: [], actualParams: {}, actualParamsList: [], revisedPrompts: [] })
+
+    await submitTask()
+    expect(useStore.getState().batchProgress).toBeNull()
+    expect(showBrowserNotification).toHaveBeenCalledWith('批量提交结束', { body: '批量提交结束：成功 1 条，待恢复 1 条。', tag: 'task-completion' })
+    const pending = useStore.getState().tasks.find((t) => t.falRecoverable)!
+    expect(pending).toMatchObject({ finishedAt: null, elapsed: null })
+    expect(taskMatchesFilterStatus(pending, 'running')).toBe(true)
+    expect(taskMatchesFilterStatus(pending, 'error')).toBe(false)
+    await clearFailedTasks()
+    await retryTask(pending)
+    expect(vi.mocked(callImageApi)).toHaveBeenCalledTimes(2)
+    const settled = vi.fn()
+    const waiting = waitForTaskSettled(pending.id).then(settled)
+    await Promise.resolve()
+    expect(settled).not.toHaveBeenCalled()
+    await removeTask(pending)
+    await waiting
+    expect(settled).toHaveBeenCalledOnce()
   })
 
   it('notifies an Agent reply failure', async () => {
@@ -7377,11 +7718,122 @@ describe('参考图数量限制入口', () => {
     expect(useStore.getState().inputImages).toEqual(images)
   })
 
+  it('命令行创建记录和发送请求使用同一份配置、模型和参数', async () => {
+    const profile = { id: 'example', name: 'Example A', provider: 'custom-example', model: 'example-a, example-b', selectedModel: 'example-b', baseUrl: 'https://a.example.com', apiKey: 'example-a' }
+    const provider = { id: 'custom-example', name: 'Example', submit: { path: 'example-a', body: { n: '$params.n' } } }
+    const settings = normalizeSettings({ profiles: [profile], customProviders: [provider] })
+    const params = { ...DEFAULT_PARAMS, n: 2 }
+    const edited = normalizeSettings({
+      profiles: [{ ...profile, name: 'Example B', model: 'example-c', baseUrl: 'https://b.example.com', apiKey: 'example-b' }],
+      customProviders: [{ ...provider, submit: { ...provider.submit, path: 'example-b' } }],
+    })
+    useStore.setState({ settings: edited, params: { ...DEFAULT_PARAMS, n: 3 } })
+    vi.mocked(callImageApi).mockResolvedValueOnce({ images: [] })
+
+    const prepared = prepareImageRequest(settings, getActiveApiProfile(settings), params, 0)
+    const ids = await submitTask({ input: { settings, prepared, prompts: ['测试'], inputImages: [], inputImageUrls: [] } })
+    await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('done'))
+    expect(ids).toEqual([useStore.getState().tasks[0].id])
+    expect(useStore.getState().tasks[0]).toMatchObject({ apiProfileName: 'Example A', apiModel: 'example-b', params: { n: 2 } })
+    expect(callImageApi).toHaveBeenCalledWith(expect.objectContaining({
+      settings: expect.objectContaining({
+        baseUrl: profile.baseUrl, apiKey: profile.apiKey, model: 'example-b',
+        customProviders: [expect.objectContaining({ submit: expect.objectContaining({ path: 'example-a' }) })],
+      }),
+      params: expect.objectContaining({ n: 2 }),
+    }))
+    expect(vi.mocked(callImageApi).mock.calls[0][0].prepared).toBe(prepared)
+    expect(useStore.getState().params.n).toBe(3)
+  })
+
+  it('链接参考图在队列等待期间被移除时，两条请求仍使用提交时的链接', async () => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', apiKey: 'example' })
+    const url = 'https://example.com/reference.png'
+    await putImage(imageA)
+    useStore.setState({
+      settings: normalizeSettings({
+        profiles: [profile], activeProfileId: profile.id, showBatchPrompt: true, batchPromptEnabled: true, batchPromptMode: 'queue',
+        customProviders: [{ id: profile.provider, name: 'Example', submit: { path: 'example', body: { references: '$inputImages.urls' } } }],
+      }),
+      prompt: 'first\n\n\nsecond', inputImages: [imageA], imageSourceUrls: { [imageA.id]: url },
+    })
+    const pending = deferred<Awaited<ReturnType<typeof callImageApi>>>()
+    vi.mocked(callImageApi).mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ images: [] })
+    const batch = submitTask()
+    await vi.waitFor(() => expect(callImageApi).toHaveBeenCalledOnce())
+    useStore.setState({ imageSourceUrls: {} })
+    pending.resolve({ images: [] })
+    expect(await batch).toHaveLength(2)
+    expect(vi.mocked(callImageApi).mock.calls.map(([request]) => request.inputImageUrls)).toEqual([[url], [url]])
+  })
+
   it('命令行直接提交同样校验，不修改输入草稿', async () => {
     useStore.getState().addInputImage(images[0])
-    expect(await submitTask({ input: { prompts: ['测试'], inputImages: images } })).toEqual([])
+    const { settings, params } = useStore.getState()
+    expect(await submitTask({ input: { settings, prepared: prepareImageRequest(settings, getActiveApiProfile(settings), params, images.length), prompts: ['测试'], inputImages: images, inputImageUrls: images.map(() => null) } })).toEqual([])
     expect(callImageApi).not.toHaveBeenCalled()
     expect(useStore.getState().inputImages).toEqual([images[0]])
+  })
+
+  it.each([['gif', 'png'], ['svg', 'png'], ['jpeg', 'gif']] as const)('涉及动画或矢量图时，提交和重试都拒绝把 %s 改为 %s', async (original, target) => {
+    const submit = { path: 'example', body: { format: '$params.output_format' } }
+    const params = { ...DEFAULT_PARAMS, output_format: original }
+    const source = task({ params, inputImageIds: ['one', 'two'], outputImages: ['existing'] })
+    const settings = normalizeSettings({
+      activeProfileId: 'example', retryMode: 'overwriteAll', alwaysShowRetryButton: true,
+      profiles: [{ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example', apiKey: 'example', baseUrl: 'https://example.com' }],
+      customProviders: [{ id: 'custom-example', name: 'Example', submit, editSubmit: { ...submit, disabledParameterValues: { output_format: OUTPUT_FORMATS.filter((value) => value !== target) } }, capabilityRules: [
+        { params: { input_image_count: { max: 4 } } },
+        { when: { output_format: 'gif' }, params: { input_image_count: { max: 0 } } },
+      ] }],
+    })
+    useStore.setState({ settings, tasks: [source], inputImages: images.slice(0, 2), params })
+    expect(await submitTask()).toEqual([])
+    await retryTask(source)
+    const state = useStore.getState()
+    expect(vi.mocked(state.showToast).mock.calls).toEqual(Array(2).fill([`当前接口不支持 ${original.toUpperCase()} 输出`, 'error']))
+    expect(state.tasks).toEqual([source])
+    expect(callImageApi).not.toHaveBeenCalled()
+  })
+
+  it('重试 GIF 时保留动画格式，质量使用当前模型的可用值', async () => {
+    const source = task({ params: { ...DEFAULT_PARAMS, output_format: 'gif', quality: 'medium' } })
+    const settings = normalizeSettings({
+      activeProfileId: 'example', retryMode: 'overwriteAll', alwaysShowRetryButton: true,
+      profiles: [{ id: 'example', provider: 'custom-example', model: 'gpt-image-2.6-example', apiKey: 'example', baseUrl: 'https://example.com' }],
+      customProviders: [{ id: 'custom-example', name: 'Example', disabledParameterValues: { quality: ['medium'] },
+        submit: { path: 'example', body: { format: '$params.output_format', quality: '$params.quality' } },
+      }],
+    })
+    useStore.setState({ settings, tasks: [source] })
+    vi.mocked(callImageApi).mockResolvedValueOnce({ images: [images[0].dataUrl] })
+    await retryTask(source)
+    await vi.waitFor(() => expect(useStore.getState().tasks[0].status).toBe('done'))
+    expect(callImageApi).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ output_format: 'gif', quality: 'auto' }) }))
+  })
+
+  it('重试 JPEG 时可按当前编辑接口改用 PNG，按实际格式检查参考图和压缩率', async () => {
+    const params = { ...DEFAULT_PARAMS, output_format: 'jpeg' as const, output_compression: 80, quality: 'max' as const }
+    const image = images[0]
+    await putImage({ ...image, source: 'upload', createdAt: 1 })
+    const source = task({ params, inputImageIds: [image.id] })
+    const submit = { path: 'example', body: { format: '$params.output_format', quality: '$params.quality' } }
+    const settings = normalizeSettings({
+      activeProfileId: 'example', retryMode: 'overwriteAll', alwaysShowRetryButton: true,
+      profiles: [{ id: 'example', provider: 'custom-example', model: 'gpt-image-2', apiKey: 'example', baseUrl: 'https://example.com' }],
+      customProviders: [{ id: 'custom-example', name: 'Example', submit, editSubmit: { ...submit, disabledParameterValues: { output_format: ['jpeg', 'webp', 'gif', 'svg'] } }, capabilityRules: [
+        { when: { output_format: ['jpeg', 'webp', 'gif', 'svg'] }, params: { input_image_count: { max: 0 } } },
+        { when: { output_format: 'png' }, params: { input_image_count: { max: 1 } } },
+      ] }],
+    })
+    useStore.setState({ settings, tasks: [source] })
+    vi.mocked(callImageApi).mockResolvedValueOnce({ images: [image.dataUrl] })
+    await retryTask(source)
+    await vi.waitFor(() => expect(useStore.getState().tasks[0].status).toBe('done'))
+    expect(useStore.getState().tasks.map((item) => item.id)).toEqual([source.id])
+    expect(callImageApi).toHaveBeenCalledWith(expect.objectContaining({
+      inputImageDataUrls: [image.dataUrl], params: expect.objectContaining({ output_format: 'png', output_compression: null, quality: 'high' }),
+    }))
   })
 
   it('重试超限任务不会覆盖已有结果', async () => {
@@ -7391,6 +7843,30 @@ describe('参考图数量限制入口', () => {
     expect(useStore.getState().tasks).toEqual([source])
     expect(callImageApi).not.toHaveBeenCalled()
     expect(useStore.getState().showToast).toHaveBeenCalledWith(expect.stringContaining('最多支持 5 张'), 'error')
+  })
+
+  it('混合 Agent 发送和重新生成均按 PNG 的参考图上限校验', async () => {
+    const text = createDefaultOpenAIProfile({ id: 'example-text', apiKey: 'example', apiMode: 'responses' })
+    const image = createDefaultOpenAIProfile({ id: 'example-image', provider: 'custom-example', model: 'gpt-image-2.6-example', apiKey: 'example', baseUrl: 'https://example.com' })
+    const inputImages = images.slice(0, 2)
+    const inputImageIds = inputImages.map((item) => item.id)
+    const conversation = agentConversation({
+      rounds: [{ id: 'round', index: 1, parentRoundId: null, userMessageId: 'message', prompt: '测试', inputImageIds, outputTaskIds: [], status: 'done', error: null, createdAt: 1, finishedAt: 2 }],
+      messages: [{ id: 'message', role: 'user', content: '测试', roundId: 'round', createdAt: 1, inputImageIds }],
+    })
+    useStore.setState({
+      appMode: 'agent', inputImages, agentConversations: [conversation], activeAgentConversationId: conversation.id,
+      settings: normalizeSettings({ profiles: [text, image], activeProfileId: text.id, agentApiConfigMode: 'hybrid', agentTextProfileId: text.id, agentImageProfileId: image.id,
+        customProviders: [{ id: image.provider, name: 'Example', submit: { path: 'example', body: { images: '$inputImages.dataUrls' } }, capabilityRules: [
+          { params: { input_image_count: { max: 4 } } },
+          { when: { output_format: 'png' }, params: { input_image_count: { max: 1 } } },
+        ] }],
+      }),
+    })
+    await submitAgentMessage()
+    await retryAgentMessage(conversation.id, 'round', 'assistant')
+    expect(vi.mocked(useStore.getState().showToast).mock.calls).toEqual(Array(2).fill([expect.stringContaining('最多支持 1 张'), 'error']))
+    expect(useStore.getState().agentConversations).toEqual([conversation])
   })
 
   it('Agent 混合模式按图像配置校验，保留超限草稿', async () => {

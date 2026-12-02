@@ -3,6 +3,10 @@ import { composeMarkupDataUrl, toApiInputImageDataUrl } from './canvasImage'
 import { storeImage } from './db'
 import { cacheImage, ensureImageCached } from './imageCache'
 
+export function getInputImageUrls(images: InputImage[], sources: Record<string, string>) {
+  return images.map((image) => image.markupImageId ? null : sources[image.id] ?? null)
+}
+
 /**
  * 保存提交用的参考图：标注合成进图片后再保存。
  * 接口只接受第一张图的 markup，keepFirstMarkup 时第一张保留标注层随请求发送。

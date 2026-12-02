@@ -1,18 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PARAMS } from '../types'
+import { DEFAULT_PARAMS, IMAGE_PARAMETER_VALUES, IMAGE_THINKING_LEVELS } from '../types'
 import type { TaskParams, TaskRecord } from '../types'
 import {
   normalizeActualParams,
+  normalizeStoredTaskParams,
   normalizeTaskImageMetadata,
   createTaskDonePatch,
   createTaskErrorPatch,
   deriveAgentImageActualParams,
   deriveGalleryActualParams,
   firstActualParams,
+  getTaskLifecycle,
   mapActualParamsByImage,
   mapRevisedPromptsByImage,
-  markInterruptedOpenAIRunningTasks,
+  markInterruptedRunningTasks,
 } from './taskState'
+import { pickActualParams } from './imageApiShared'
+
+it('草稿与响应接受定义表中的质量选项，各自处理未知值', () => {
+  for (const quality of IMAGE_PARAMETER_VALUES.quality) {
+    expect(normalizeStoredTaskParams({ quality }, DEFAULT_PARAMS).quality).toBe(quality)
+    expect(pickActualParams({ quality })).toEqual({ quality })
+  }
+  for (const thinking_level of IMAGE_THINKING_LEVELS) {
+    expect(normalizeStoredTaskParams({ thinking_level }, DEFAULT_PARAMS).thinking_level).toBe(thinking_level)
+  }
+  expect(normalizeStoredTaskParams({ quality: 'unknown' }, DEFAULT_PARAMS).quality).toBe(DEFAULT_PARAMS.quality)
+  expect(pickActualParams({ quality: 'unknown' })).toEqual({})
+})
 
 function task(overrides: Partial<TaskRecord> = {}): TaskRecord {
   return {
@@ -35,6 +50,8 @@ describe('task lifecycle patches', () => {
     const source = task({ createdAt: 1_000 })
 
     expect(createTaskDonePatch(source, 4_000)).toEqual({
+      falRecoverable: false,
+      customRecoverable: false,
       status: 'done',
       error: null,
       finishedAt: 4_000,
@@ -52,21 +69,23 @@ describe('task lifecycle patches', () => {
     const source = task({ createdAt: 1_000, startedAt: 7_000 })
     expect(createTaskDonePatch(source, 10_000).elapsed).toBe(3_000)
     expect(createTaskErrorPatch(source, '失败', 10_000).elapsed).toBe(3_000)
-    expect(markInterruptedOpenAIRunningTasks([{ ...source, status: 'running' }], 10_000).tasks[0].elapsed).toBe(3_000)
+    expect(markInterruptedRunningTasks([{ ...source, status: 'running' }], 10_000).tasks[0].elapsed).toBe(3_000)
   })
 
-  it('marks legacy and OpenAI running tasks as interrupted', () => {
+  it('interrupts running tasks without a complete polling receipt', () => {
     const now = 10_000
     const legacyRunning = task({ id: 'legacy-running', status: 'running', createdAt: 1_000, finishedAt: null, elapsed: null })
     const openAIRunning = task({ id: 'openai-running', apiProvider: 'openai', status: 'running', createdAt: 2_000, finishedAt: null, elapsed: null })
     const falRunning = task({ id: 'fal-running', apiProvider: 'fal', status: 'running', createdAt: 3_000, finishedAt: null, elapsed: null })
+    const falWithIdOnly = { ...falRunning, id: 'example-fal-id-only', falRequestId: 'example-request' }
+    const falWithReceipt = { ...falWithIdOnly, id: 'example-fal-complete', falEndpoint: 'example/queue' }
     const customAsyncRunning = task({ id: 'custom-running', apiProvider: 'custom-provider', customTaskId: 'task-1', status: 'running', createdAt: 4_000, finishedAt: null, elapsed: null })
     const customSyncRunning = task({ id: 'custom-sync-running', apiProvider: 'custom-provider', status: 'running', createdAt: 5_000, finishedAt: null, elapsed: null })
     const doneTask = task({ id: 'done-task', apiProvider: 'openai', status: 'done' })
 
-    const result = markInterruptedOpenAIRunningTasks([legacyRunning, openAIRunning, falRunning, customAsyncRunning, customSyncRunning, doneTask], now)
+    const result = markInterruptedRunningTasks([legacyRunning, openAIRunning, falRunning, falWithIdOnly, falWithReceipt, customAsyncRunning, customSyncRunning, doneTask], now)
 
-    expect(result.interruptedTasks.map((item) => item.id)).toEqual(['legacy-running', 'openai-running', 'custom-sync-running'])
+    expect(result.interruptedTasks.map((item) => item.id)).toEqual(['legacy-running', 'openai-running', 'fal-running', 'example-fal-id-only', 'custom-sync-running'])
     expect(result.tasks.find((item) => item.id === 'legacy-running')).toMatchObject({
       status: 'error',
       error: '请求中断',
@@ -79,10 +98,32 @@ describe('task lifecycle patches', () => {
       finishedAt: now,
       elapsed: 8_000,
     })
-    expect(result.tasks.find((item) => item.id === 'fal-running')).toEqual(falRunning)
+    expect(result.tasks.find((item) => item.id === falWithReceipt.id)).toBe(falWithReceipt)
     expect(result.tasks.find((item) => item.id === 'custom-running')).toEqual(customAsyncRunning)
     expect(result.tasks.find((item) => item.id === 'custom-sync-running')).toMatchObject({ status: 'error', error: '请求中断' })
     expect(result.tasks.find((item) => item.id === 'done-task')).toEqual(doneTask)
+  })
+
+  it('corrects saved cross-origin download failures only when the generated link is known', () => {
+    const url = 'https://images.example.com/generated.png'
+    const old = task({ status: 'error', rawImageUrls: [url], error: '图片已生成，但因服务商未允许跨域，图片链接下载失败。 可点链接按钮复制结果链接。' })
+    expect(normalizeTaskImageMetadata(old)).toMatchObject({ status: 'done', error: null, remoteOutputs: [{ requestIndex: 0, url }] })
+    const unknown = { ...old, error: '图片链接下载失败（可能因跨域限制、链接过期或网络异常）。' }
+    expect(normalizeTaskImageMetadata(unknown)).toMatchObject({ status: 'done', remoteOutputs: [{ url, downloadError: unknown.error }] })
+    const noLinks = { ...unknown, rawImageUrls: [] }
+    expect(normalizeTaskImageMetadata(noLinks)).toBe(noLinks)
+  })
+
+  it('only treats a disconnected error with matching recovery data as pending', () => {
+    const fal = task({ status: 'error', apiProvider: 'fal', falRequestId: 'example-id', falEndpoint: 'example/queue', falRecoverable: true })
+    expect(getTaskLifecycle(fal)).toBe('recovering')
+    expect(getTaskLifecycle({ ...fal, falEndpoint: ' ', customTaskId: 'example-id', customRecoverable: true })).toBe('error')
+    expect(getTaskLifecycle({ ...fal, status: 'done' })).toBe('done')
+    const custom = task({ status: 'error', apiProvider: 'custom-example', customTaskId: 'example-id', customRecoverable: true })
+    expect(getTaskLifecycle(custom)).toBe('recovering')
+    expect(getTaskLifecycle({ ...custom, customRecoverable: false })).toBe('error')
+    expect(getTaskLifecycle({ ...custom, customTaskId: undefined })).toBe('error')
+    expect(getTaskLifecycle({ ...custom, status: 'running' })).toBe('running')
   })
 })
 

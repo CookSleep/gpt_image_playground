@@ -1,9 +1,41 @@
-import type { AgentConversation, AgentMessage, AgentRound, ResponsesOutputItem, TaskRecord } from '../types'
+import { DEFAULT_PARAMS, type AgentConversation, type AgentMessage, type AgentRound, type ApiProfile, type AppSettings, type TaskParams, type ResponsesOutputItem, type TaskRecord } from '../types'
+import { normalizeStoredTaskParams } from './taskState'
+import { getImageSearchPreferences } from './imageSearch'
 import { getAgentRoundResponseOutput } from './agentResponseState'
 import { stripImageMentionMarkers } from './promptImageMentions'
 import { normalizeResponsesOutputItems } from './responsesOutputState'
 
 const AGENT_ROUND_IMAGE_MENTION_RE = /@(?:第)?(\d+)轮图(\d+)/g
+
+export function createAgentRound(
+  input: Pick<AgentRound, 'id' | 'index' | 'parentRoundId' | 'userMessageId' | 'userBranchId' | 'prompt' | 'inputImageIds' | 'maskTargetImageId' | 'maskImageId'>,
+  mode: AppSettings['agentApiConfigMode'],
+  profile: ApiProfile,
+  params: TaskParams,
+  content = input.prompt,
+) {
+  const round: AgentRound = {
+    ...input,
+    userBranchId: input.userBranchId ?? input.userMessageId,
+    ...(mode === 'hybrid' ? { requestedParams: params, textProfile: { id: profile.id, model: profile.model } } : {}),
+    outputTaskIds: [],
+    status: 'running',
+    error: null,
+    createdAt: Date.now(),
+    finishedAt: null,
+  }
+  const userMessage: AgentMessage = {
+    id: round.userMessageId,
+    role: 'user',
+    content,
+    roundId: round.id,
+    inputImageIds: round.inputImageIds,
+    maskTargetImageId: round.maskTargetImageId,
+    maskImageId: round.maskImageId,
+    createdAt: round.createdAt,
+  }
+  return { round, userMessage }
+}
 
 function normalizeStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
@@ -49,6 +81,11 @@ function normalizeAgentRound(value: unknown, fallbackIndex: number): AgentRound 
     maskTargetImageId: typeof round.maskTargetImageId === 'string' ? round.maskTargetImageId : null,
     maskImageId: typeof round.maskImageId === 'string' ? round.maskImageId : null,
     outputTaskIds,
+    ...(isRecord(round.textProfile) && typeof round.textProfile.id === 'string' && typeof round.textProfile.model === 'string'
+      ? { textProfile: { id: round.textProfile.id, model: round.textProfile.model } } : {}),
+    ...(isRecord(round.requestedParams) ? { requestedParams: normalizeStoredTaskParams(round.requestedParams, DEFAULT_PARAMS) } : {}),
+    ...(isRecord(round.searchPreferences) && typeof round.searchPreferences.google_search === 'boolean' && typeof round.searchPreferences.image_search === 'boolean'
+      ? { searchPreferences: getImageSearchPreferences(round.searchPreferences) } : {}),
     ...(taskWidths.length ? { deletedOutputTaskWidths: Object.fromEntries(taskWidths) } : {}),
     ...(taskPrompts.length ? { outputTaskPrompts: Object.fromEntries(taskPrompts) } : {}),
     ...(typeof round.responseId === 'string' ? { responseId: round.responseId } : {}),
