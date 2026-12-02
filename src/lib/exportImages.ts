@@ -1,4 +1,5 @@
 import type { StoredImage, StoredImageThumbnail } from '../types'
+import { getImageExtension } from './dataUrl'
 import { CURRENT_THUMBNAIL_VERSION, getImage, getImageThumbnail } from './db'
 import { getImageFile, getImageStats, getThumbnailFile } from './dbTauri'
 import { getExportFileEstimatedBytes, type ExportImageFile, type ExportImageSize, type ExportThumbnailFile } from './exportZip'
@@ -6,10 +7,6 @@ import { getDataUrlDecodedByteSize } from './imageApiShared'
 import { fromImageRecord, getStoredImageRecord, getStoredThumbnailRecord } from './imageBlob'
 import { cacheThumbnail } from './imageCache'
 import { isTauri } from './platform'
-
-// 经 dataUrl 导出时 dataUrlToBytes 只从 data:image/<单词>;base64 推出扩展名，其他情况一律为 png 且解码方式不同。
-// 客户端文件与网页版 Blob 只对这种 mime 直接使用二进制，其余回退到 dataUrl，保证 ZIP 内容与经 dataUrl 导出时完全一致
-const SIMPLE_IMAGE_MIME = /^image\/(\w+)$/
 
 /** 估算每张图片在备份中的大小，只取文件大小、不读出图片；缺少当前版本缩略图时不计缩略图 */
 export async function getExportImageSizes(imageIds: string[], onProgress?: (done: number) => void): Promise<ExportImageSize[]> {
@@ -76,7 +73,7 @@ async function readExportImage(id: string): Promise<{ image: StoredImage | Expor
 
   const file = await getImageFile(id)
   if (!file) return undefined
-  const ext = SIMPLE_IMAGE_MIME.exec(file.meta.mime)?.[1]
+  const ext = getImageExtension(file.meta.mime)
   const image = ext
     ? {
       id,
@@ -91,7 +88,7 @@ async function readExportImage(id: string): Promise<{ image: StoredImage | Expor
   if (!image) return undefined
 
   const thumbnailFile = await getThumbnailFile(id)
-  const thumbnailExt = thumbnailFile && SIMPLE_IMAGE_MIME.exec(thumbnailFile.meta.mime)?.[1]
+  const thumbnailExt = thumbnailFile && getImageExtension(thumbnailFile.meta.mime)
   if (!thumbnailFile || !thumbnailExt || thumbnailFile.meta.thumbnailVersion !== CURRENT_THUMBNAIL_VERSION) return { image }
   return {
     image,
@@ -110,7 +107,7 @@ async function readExportImage(id: string): Promise<{ image: StoredImage | Expor
 async function readWebExportImage(id: string): Promise<{ image: StoredImage | ExportImageFile; thumbnail?: ExportThumbnailFile } | undefined> {
   const rec = await getStoredImageRecord(id)
   if (!rec) return undefined
-  const ext = rec.blob && SIMPLE_IMAGE_MIME.exec(rec.blob.type)?.[1]
+  const ext = rec.blob && getImageExtension(rec.blob.type)
   const { blob, dataUrl, ...meta } = rec
   const image = ext && blob
     ? { ...meta, ext, bytes: new Uint8Array(await blob.arrayBuffer()) }
@@ -118,7 +115,7 @@ async function readWebExportImage(id: string): Promise<{ image: StoredImage | Ex
   if (!image) return undefined
 
   const thumbnail = await getStoredThumbnailRecord(id)
-  const thumbnailExt = thumbnail?.blob && SIMPLE_IMAGE_MIME.exec(thumbnail.blob.type)?.[1]
+  const thumbnailExt = thumbnail?.blob && getImageExtension(thumbnail.blob.type)
   if (!thumbnail?.blob || !thumbnailExt || thumbnail.thumbnailVersion !== CURRENT_THUMBNAIL_VERSION) return { image }
   return {
     image,

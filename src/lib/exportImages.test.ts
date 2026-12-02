@@ -26,7 +26,7 @@ vi.mock('./dbTauri', async (importOriginal) => ({
 import { DEFAULT_SETTINGS } from './apiProfiles'
 import { dataUrlToPayload } from './dbTauri'
 import { getExportImageSizes, readExportImages } from './exportImages'
-import { buildExportZip, getExportFileEstimatedBytes, readExportZip } from './exportZip'
+import { buildExportZip, getExportFileEstimatedBytes, readExportZip, readExportZipFileAsDataUrl } from './exportZip'
 import { getDataUrlDecodedByteSize } from './imageApiShared'
 
 // 按 dataUrl 解码后的字节数估算，作为只取文件大小估算的对照
@@ -79,7 +79,6 @@ describe('exportImages（客户端）', () => {
     const images: StoredImage[] = [
       { id: 'png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=', source: 'generated', createdAt: 1700000000100, width: 10, height: 20 },
       { id: 'jpeg', dataUrl: 'data:image/jpeg;base64,/9j/4AAQ', source: 'upload' },
-      // 非 image/<单词> 的 mime 与按原文保存的 dataUrl 回退到 dataUrl，扩展名规则与网页版一致
       { id: 'svg', dataUrl: 'data:image/svg+xml;base64,PHN2Zy8+', source: 'upload' },
       { id: 'raw', dataUrl: 'data:image/png;base64,AAE', source: 'upload' },
       { id: 'stale', dataUrl: 'data:image/webp;base64,UklGRg==', source: 'generated' },
@@ -111,12 +110,15 @@ describe('exportImages（客户端）', () => {
 
     const { images: clientImages, thumbnailsByImageId: clientThumbnails } = await readExportImages(images.map((image) => image.id))
     expect(clientImages.map((image) => image.id)).toEqual(images.map((image) => image.id))
-    expect(clientImages.filter((image) => 'bytes' in image).map((image) => image.id)).toEqual(['png', 'jpeg', 'stale'])
+    expect(clientImages.filter((image) => 'bytes' in image).map((image) => image.id)).toEqual(['png', 'jpeg', 'svg', 'stale'])
     expect('bytes' in clientThumbnails.get('stale')!).toBe(false)
     const client = await buildExportZip({ ...base, images: clientImages, thumbnailsByImageId: clientThumbnails })
 
     expect(client.manifest).toEqual(web.manifest)
     const [webFiles, clientFiles] = [(await readExportZip(web.bytes)).files, (await readExportZip(client.bytes)).files]
+    const svgPath = client.manifest.imageFiles!.svg.path
+    expect(svgPath).toMatch(/\.svg$/)
+    expect(readExportZipFileAsDataUrl(clientFiles, svgPath)).toBe(images[2].dataUrl)
     expect(Object.keys(clientFiles).sort()).toEqual(Object.keys(webFiles).sort())
     for (const [path, bytes] of Object.entries(webFiles)) expect(clientFiles[path]).toEqual(bytes)
     expect(client.bytes).toEqual(web.bytes)

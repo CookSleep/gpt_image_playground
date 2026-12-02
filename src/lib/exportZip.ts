@@ -80,7 +80,7 @@ export async function buildExportZip(params: BuildExportZipParams) {
 
   if (params.options.exportTasks) {
     for (const img of params.images) {
-      const { ext, bytes } = 'bytes' in img ? img : dataUrlToBytes(img.dataUrl)
+      const { ext, bytes } = 'bytes' in img ? img : await dataUrlToBytes(img.dataUrl)
       const path = getUniqueImagePath(imageFileNameBases.get(img.id) || `image-${img.id}`, ext, usedImagePaths)
       const pathBase = path.slice('images/'.length, -(ext.length + 1))
       const createdAt = img.createdAt ?? imageCreatedAtFallback.get(img.id) ?? params.exportedAt
@@ -98,7 +98,7 @@ export async function buildExportZip(params: BuildExportZipParams) {
       const thumbnailDataUrl = thumbnail && !('bytes' in thumbnail) ? thumbnail.thumbnailDataUrl : ''
       const thumbnailFile = thumbnail && 'bytes' in thumbnail
         ? thumbnail
-        : thumbnailDataUrl ? dataUrlToBytes(thumbnailDataUrl) : null
+        : thumbnailDataUrl ? await dataUrlToBytes(thumbnailDataUrl) : null
       if (thumbnail && thumbnailFile) {
         const { ext: thumbnailExt, bytes: thumbnailBytes } = thumbnailFile
         const thumbnailPath = `thumbnails/${pathBase}.${thumbnailExt}`

@@ -3,13 +3,7 @@ import { blobToDataUrl } from './dataUrl'
 import { DEFAULT_SVG_MODEL } from './imageModels'
 import { apiFetch, isTauri } from './platform'
 
-export const MIME_MAP: Record<string, string> = {
-  png: 'image/png',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-  svg: 'image/svg+xml',
-  gif: 'image/gif',
-}
+export { IMAGE_MIME_BY_EXTENSION as MIME_MAP } from './dataUrl'
 
 export function getRequestBackground(params: TaskParams, nativeTransparentBackground?: boolean) {
   if (nativeTransparentBackground) return 'transparent'
@@ -122,7 +116,7 @@ export function getDataUrlDecodedByteSize(dataUrl: string): number {
 
   const meta = dataUrl.slice(0, commaIndex)
   const payload = dataUrl.slice(commaIndex + 1)
-  if (!/;base64/i.test(meta)) return decodeURIComponent(payload).length
+  if (!/;base64/i.test(meta)) return new TextEncoder().encode(payload.replace(/%[0-9a-f]{2}/gi, '_')).byteLength
 
   const normalized = payload.replace(/\s/g, '')
   const padding = normalized.endsWith('==') ? 2 : normalized.endsWith('=') ? 1 : 0

@@ -24,6 +24,7 @@ vi.mock('./imageBlob', async (importOriginal) => ({
 import { DEFAULT_SETTINGS } from './apiProfiles'
 import { getExportImageSizes, readExportImages } from './exportImages'
 import { buildExportZip, getExportFileEstimatedBytes, readExportZip } from './exportZip'
+import { dataUrlToBytes } from './dataUrl'
 import { getDataUrlDecodedByteSize } from './imageApiShared'
 import { toImageRecord, toThumbnailRecord } from './imageBlob'
 
@@ -49,7 +50,6 @@ const task = (id: string, outputImages: string[], inputImageIds: string[] = []):
 const images: StoredImage[] = [
   { id: 'png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=', source: 'generated', createdAt: 1700000000100, width: 10, height: 20 },
   { id: 'jpeg', dataUrl: 'data:image/jpeg;base64,/9j/4AAQ', source: 'upload' },
-  // 非 image/<单词> 的 mime、无法转成 Blob 的 dataUrl、尚未迁移的旧记录都回退到 dataUrl
   { id: 'svg', dataUrl: 'data:image/svg+xml;base64,PHN2Zy8+', source: 'upload' },
   { id: 'raw', dataUrl: 'data:image/png;base64,AAE', source: 'upload' },
   { id: 'legacy', dataUrl: 'data:image/webp;base64,UklGRg==', source: 'generated' },
@@ -91,7 +91,7 @@ describe('exportImages（网页版）', () => {
 
     const read = await readExportImages(images.map((image) => image.id))
     expect(read.images.map((image) => image.id)).toEqual(images.map((image) => image.id))
-    expect(read.images.filter((image) => 'bytes' in image).map((image) => image.id)).toEqual(['png', 'jpeg'])
+    expect(read.images.filter((image) => 'bytes' in image).map((image) => image.id)).toEqual(['png', 'jpeg', 'svg'])
     expect(mocks.db.getImageThumbnail.mock.calls.map(([id]) => id)).toEqual(['raw', 'legacy'])
     const viaBlob = await buildExportZip({ ...base, images: read.images, thumbnailsByImageId: read.thumbnailsByImageId })
 
@@ -99,6 +99,14 @@ describe('exportImages（网页版）', () => {
     const [a, b] = [(await readExportZip(viaDataUrl.bytes)).files, (await readExportZip(viaBlob.bytes)).files]
     expect(Object.keys(b).sort()).toEqual(Object.keys(a).sort())
     expect(viaBlob.bytes).toEqual(viaDataUrl.bytes)
+  })
+
+  it('按原始字节导出带百分比宽度的 SVG', async () => {
+    const svg = '<svg width="100%"><text>图</text></svg>'
+    const dataUrl = 'data:image/svg+xml,%3Csvg%20width=%22100%%22%3E%3Ctext%3E图%3C/text%3E%3C/svg%3E'
+    const bytes = new TextEncoder().encode(svg)
+    expect(getDataUrlDecodedByteSize(dataUrl)).toBe(bytes.length)
+    expect((await dataUrlToBytes(dataUrl)).bytes).toEqual(bytes)
   })
 
   it('分卷估算只取大小，不读出图片，结果与读出 dataUrl 估算一致', async () => {

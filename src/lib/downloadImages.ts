@@ -1,18 +1,11 @@
 import { zipSync } from 'fflate'
 import type { TaskRecord } from '../types'
+import { getImageExtension } from './dataUrl'
 import { trackDataTransfer } from './dataOperations'
 import { getNumberedFileNameBase, sanitizeFileNamePart } from './exportFileName'
 import { ensureImageCached } from './imageCache'
 import { apiFetch, isTauri } from './platform'
 import { pickSaveDir, saveFile, saveFileToDir, type SaveDir } from './saveFile'
-
-const MIME_EXTENSIONS: Record<string, string> = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/webp': 'webp',
-  'image/gif': 'gif',
-  'image/svg+xml': 'svg',
-}
 
 export interface DownloadImagesResult {
   successCount: number
@@ -161,7 +154,8 @@ async function getImageBlob(imageIdOrUrl: string): Promise<Blob> {
 }
 
 function getBlobExtension(blob: Blob): string {
-  return MIME_EXTENSIONS[blob.type.toLowerCase()] ?? blob.type.split('/')[1] ?? 'png'
+  const ext = getImageExtension(blob.type) ?? blob.type.split('/')[1] ?? 'png'
+  return ext === 'jpeg' ? 'jpg' : ext
 }
 
 function delay(ms: number) {
