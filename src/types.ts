@@ -1,4 +1,9 @@
-import imageParameterRanges from './lib/imageParameterRanges.json'
+import type { IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES, IMAGE_THINKING_LEVELS, OUTPUT_FORMATS } from './domain/image/parameterSchema'
+
+export {
+  GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES,
+  IMAGE_THINKING_LEVELS, OUTPUT_COMPRESSION_RANGE, OUTPUT_FORMATS, OUTPUT_IMAGE_COUNT_RANGE,
+} from './domain/image/parameterSchema'
 
 // ===== 设置 =====
 
@@ -24,7 +29,6 @@ export const DEFAULT_STREAM_PARTIAL_IMAGES = 1
 export const DEFAULT_AGENT_MAX_TOOL_ROUNDS = 15
 /** 未配置更低模型限制时的应用参考图数量上限 */
 export const MAX_INPUT_IMAGES = 16
-export const OUTPUT_IMAGE_COUNT_RANGE = imageParameterRanges.n
 
 export type CustomProviderRequestMethod = 'GET' | 'POST'
 export type CustomProviderContentType = 'json' | 'multipart'
@@ -246,36 +250,8 @@ export interface AppSettings {
 
 // ===== 任务参数 =====
 
-export const OUTPUT_FORMATS = ['png', 'jpeg', 'webp', 'svg', 'gif'] as const
-export const IMAGE_COMPLEXITIES = ['auto', 'low', 'medium', 'high'] as const
-export const IMAGE_PARAMETER_VALUES = {
-  output_format: OUTPUT_FORMATS,
-  quality: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
-  complexity: IMAGE_COMPLEXITIES,
-  moderation: ['auto', 'low'],
-} as const
-export const IMAGE_THINKING_LEVELS = ['auto', 'minimal', 'low', 'medium', 'high'] as const
-export const IMAGE_BACKGROUNDS = ['auto', 'transparent', 'opaque'] as const
 export type ImageChoiceParameter = keyof typeof IMAGE_PARAMETER_VALUES
 export type DisabledParameterValues = { [K in ImageChoiceParameter]?: Array<typeof IMAGE_PARAMETER_VALUES[K][number]> }
-export const GIF_FRAME_COUNT_RANGE = imageParameterRanges.frame_count
-export const GIF_FRAME_DURATION_RANGE = imageParameterRanges.frame_duration_ms
-export const OUTPUT_COMPRESSION_RANGE = imageParameterRanges.output_compression
-
-/** 参数面板中不可选的项及原因，undefined 表示可选 */
-export interface ParamDisabledReasons {
-  outputFormat?: string
-  fixedOutputFormat?: TaskParams['output_format']
-  quality?: string
-  moderation?: string
-  complexity?: string
-  gif?: string
-  svg?: string
-  autoQuality?: string
-  extendedQuality?: string
-  autoSize?: string
-}
-
 export interface TaskParams {
   size: string
   aspect_ratio?: string

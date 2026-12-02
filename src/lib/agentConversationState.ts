@@ -1,6 +1,5 @@
 import { DEFAULT_PARAMS, type AgentConversation, type AgentMessage, type AgentRound, type ApiProfile, type AppSettings, type TaskParams, type ResponsesOutputItem, type TaskRecord } from '../types'
-import { normalizeStoredTaskParams } from './taskState'
-import { getImageSearchPreferences } from './imageSearch'
+import { normalizeStoredTaskParams, getImageSearchPreferences } from '../domain/image'
 import { getAgentRoundResponseOutput } from './agentResponseState'
 import { stripImageMentionMarkers } from './promptImageMentions'
 import { normalizeResponsesOutputItems } from './responsesOutputState'

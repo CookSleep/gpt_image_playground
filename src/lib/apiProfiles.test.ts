@@ -29,7 +29,7 @@ import {
   switchApiProfileProvider,
   validateApiProfile,
 } from './apiProfiles'
-import { resolveCustomProviderModel } from './imageProviderMappings'
+import { resolveCustomProviderModel } from '../domain/image'
 import { CUSTOM_PROVIDER_LLM_PROMPT, DEFAULT_CUSTOM_PROVIDER_JSON, serializeCustomProviderManifest } from './settingsCustomProvider'
 
 const platform = vi.hoisted(() => ({ isTauri: false }))

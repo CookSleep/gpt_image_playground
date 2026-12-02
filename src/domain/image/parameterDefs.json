@@ -1,0 +1,8 @@
+{
+  "ranges": {
+    "output_compression": { "min": 0, "max": 100 },
+    "frame_count": { "min": 2, "max": 16 },
+    "frame_duration_ms": { "min": 20, "max": 2000 },
+    "n": { "min": 1, "max": 10 }
+  }
+}

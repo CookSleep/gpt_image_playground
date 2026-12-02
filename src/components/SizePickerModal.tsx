@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TaskParams } from '../types'
-import { getSeedreamSizeParams } from '../lib/imageModelParams'
-import { SIZE_TIERS as TIERS, SIZE_RATIOS as RATIOS, SIZE_LIMIT_TEXT, CODEX_CLI_SIZE_LIMIT_TEXT, SEEDREAM_SIZE_LIMIT_TEXT, calculateImageSize, getSeedreamRatioSize, normalizeCodexCliImageSize, normalizeImageSize, normalizeSeedreamImageSize, parseRatio, SEEDREAM_RESOLUTIONS, type SizeTier } from '../lib/size'
+import { getSeedreamSizeParams, type SizePolicy } from '../domain/image'
+import { SIZE_TIERS as TIERS, SIZE_RATIOS as RATIOS, calculateImageSize, normalizeImageSize, parseRatio } from '../lib/size'
 import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
 import ViewportTooltip from './ViewportTooltip'
 
@@ -14,8 +14,8 @@ interface Props {
   /** 不能使用自动尺寸的原因；设置后“自动”置灰 */
   autoDisabledReason?: string
   resolveSizeSelection: (params: Partial<TaskParams>, selecting?: 'ratio' | 'tier') => { params: Partial<TaskParams>; error?: string }
-  codexCli?: boolean
-  seedream?: { ratios: string[]; currentRatio?: string; currentResolution?: string }
+  sizePolicy: SizePolicy
+  seedream?: { currentRatio?: string; currentResolution?: string }
 }
 
 type Mode = 'auto' | 'ratio' | 'resolution'
@@ -38,7 +38,7 @@ function findPresetForSize(size: string) {
   return null
 }
 
-export default function SizePickerModal({ currentSize, onSelect, onClose, autoDisabledReason, resolveSizeSelection, codexCli = false, seedream }: Props) {
+export default function SizePickerModal({ currentSize, onSelect, onClose, autoDisabledReason, resolveSizeSelection, sizePolicy, seedream }: Props) {
   usePreventBackgroundScroll(true)
 
   const modalRef = useRef<HTMLDivElement>(null)
@@ -67,16 +67,16 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
   const currentPreset = seedream ? null : findPresetForSize(currentSize)
   const currentParsedSize = parseSize(currentSize)
   const [mode, setMode] = useState<Mode>(() => {
-    if (seedream && (SEEDREAM_RESOLUTIONS as readonly string[]).includes(currentSize)) return 'auto'
+    if (seedream && sizePolicy.resolutionChoices.includes(currentSize)) return 'auto'
     if (!currentSize || currentSize === 'auto') return autoDisabledReason ? 'ratio' : 'auto'
     if (currentPreset || seedream?.currentRatio && !['auto', 'custom'].includes(seedream.currentRatio)) return 'ratio'
     return 'resolution'
   })
 
   // Ratio mode state
-  const [tier, setTier] = useState<SizeTier | '1.5K'>(
-    SEEDREAM_RESOLUTIONS.find((item) => item === seedream?.currentResolution) ?? currentPreset?.tier
-    ?? (seedream && (SEEDREAM_RESOLUTIONS as readonly string[]).includes(currentSize) ? currentSize as SizeTier | '1.5K' : seedream ? '2K' : '1K'),
+  const [tier, setTier] = useState(
+    sizePolicy.resolutionChoices.find((item) => item === seedream?.currentResolution) ?? currentPreset?.tier
+    ?? (seedream && sizePolicy.resolutionChoices.includes(currentSize) ? currentSize : sizePolicy.defaultResolution ?? '1K'),
   )
   const savedRatio = seedream?.currentRatio && !['auto', 'custom'].includes(seedream.currentRatio) ? seedream.currentRatio : undefined
   const [ratio, setRatio] = useState(savedRatio ? RATIOS.some((item) => item.value === savedRatio) ? savedRatio : 'custom' : currentPreset?.ratio ?? (autoDisabledReason ? '4:3' : '1:1'))
@@ -95,35 +95,28 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
     if (hintTimerRef.current != null) window.clearTimeout(hintTimerRef.current)
   }, [])
 
-  const normalizeSize = seedream ? normalizeSeedreamImageSize : codexCli ? normalizeCodexCliImageSize : normalizeImageSize
-  const sizeLimitText = seedream ? SEEDREAM_SIZE_LIMIT_TEXT : codexCli ? CODEX_CLI_SIZE_LIMIT_TEXT : SIZE_LIMIT_TEXT
-
   const activeRatio = ratio === 'custom' ? customRatio : ratio
   const parsedCustomRatio = parseRatio(customRatio)
   const customRatioValid = ratio !== 'custom' || Boolean(parsedCustomRatio)
   const customRatioClamped = Boolean(
     ratio === 'custom' &&
     parsedCustomRatio &&
-    Math.max(parsedCustomRatio.width, parsedCustomRatio.height) / Math.min(parsedCustomRatio.width, parsedCustomRatio.height) > (seedream ? 16 : 3),
+    Math.max(parsedCustomRatio.width, parsedCustomRatio.height) / Math.min(parsedCustomRatio.width, parsedCustomRatio.height) > sizePolicy.maxAspectRatio,
   )
-
-  function ratioSize(resolution: typeof tier, aspect: string) {
-    return seedream ? getSeedreamRatioSize(resolution, aspect) : normalizeSize(calculateImageSize(resolution as SizeTier, aspect) ?? '')
-  }
 
   const width = parseInt(customW, 10)
   const height = parseInt(customH, 10)
   const customSize = Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0 ? `${width}x${height}` : ''
   const previewSize = mode === 'auto' ? seedream ? tier : 'auto'
-    : mode === 'ratio' ? ratioSize(tier, activeRatio) : normalizeSize(customSize)
+    : mode === 'ratio' ? sizePolicy.ratioToPixels(tier, activeRatio) : sizePolicy.normalizePixels(customSize)
 
   function sizeSelection(size: string, aspect?: string, resolution?: string): Partial<TaskParams> {
     if (!seedream) return { size }
-    return aspect && seedream.ratios.includes(aspect) ? { size, aspect_ratio: aspect, resolution } : getSeedreamSizeParams(size)
+    return aspect && sizePolicy.ratios.includes(aspect) ? { size, aspect_ratio: aspect, resolution } : getSeedreamSizeParams(size)
   }
 
   function ratioReason(resolution: typeof tier, aspect: string, selecting: 'ratio' | 'tier') {
-    const size = ratioSize(resolution, aspect)
+    const size = sizePolicy.ratioToPixels(resolution, aspect)
     return size ? resolveSizeSelection(sizeSelection(size, aspect, resolution), seedream ? selecting : undefined).error : '尺寸无效'
   }
 
@@ -133,7 +126,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
 
   const isClamped = previewSize && (mode === 'ratio' && ratio === 'custom' && customRatioClamped
     || mode === 'resolution' && customSize !== previewSize)
-  const candidateRatios = [...new Set([...RATIOS.map((item) => item.value), customRatio, ...(seedream?.ratios ?? [])])]
+  const candidateRatios = [...new Set([...RATIOS.map((item) => item.value), customRatio, ...(seedream ? sizePolicy.ratios : [])])]
 
   const showHint = () => setHintVisible(true)
   const hideHint = () => {
@@ -245,7 +238,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                   <h4 className="text-sm font-medium text-gray-800 dark:text-gray-200">{seedream ? '自动比例' : '自动尺寸'}</h4>
                   {seedream && (
                     <div className="mt-4 grid grid-cols-3 gap-2">
-                      {SEEDREAM_RESOLUTIONS.map((item) => {
+                      {sizePolicy.resolutionChoices.map((item) => {
                         const reason = resolveSizeSelection(sizeSelection(item), 'tier').error
                         return (
                           <div key={item} className="relative" {...disabledHintHandlers(item, Boolean(reason))}>
@@ -274,10 +267,10 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                 <section>
                   <div className="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">基准分辨率</div>
                   <div className="grid grid-cols-3 gap-2">
-                    {(seedream ? SEEDREAM_RESOLUTIONS : TIERS).map((item) => {
+                    {sizePolicy.resolutionChoices.map((item) => {
                       const currentReason = ratioReason(item, activeRatio, 'tier')
                       const alternative = currentReason ? candidateRatios.find((aspect) => aspect !== 'auto' && aspect !== activeRatio && !ratioReason(item, aspect, 'tier')) : undefined
-                      const reason = codexCli && item !== '1K' ? 'Codex CLI 不支持 1K 以上的分辨率' : alternative ? undefined : currentReason
+                      const reason = sizePolicy.codexCliSize && !sizePolicy.resolutions.includes(item) ? 'Codex CLI 不支持 1K 以上的分辨率' : alternative ? undefined : currentReason
                       const disabled = Boolean(reason)
                       return (
                         <div key={item} className="relative" {...disabledHintHandlers(item, disabled)}>
@@ -399,7 +392,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                     <svg className="mt-[2px] h-4 w-4 flex-shrink-0 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
-                    <div className="whitespace-pre-line leading-relaxed">{sizeLimitText}</div>
+                    <div className="whitespace-pre-line leading-relaxed">{sizePolicy.limitText}</div>
                   </div>
                 </div>
               </div>

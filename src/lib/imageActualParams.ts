@@ -1,5 +1,5 @@
 import type { TaskParams, TaskRecord } from '../types'
-import { getImageModelFamily } from './imageModels'
+import { getImageModelFamily } from '../domain/image'
 import { getActualRatioAndResolution } from './size'
 
 /** 图片属性只由保存的图片计算，接口中的尺寸字段可能是档位或请求值。 */

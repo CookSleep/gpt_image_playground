@@ -1,10 +1,8 @@
-import { GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_BACKGROUNDS, IMAGE_PARAMETER_VALUES, IMAGE_THINKING_LEVELS, type ApiProfile, type ApiProvider, type TaskParams, type TaskRecord } from '../types'
+import type { ApiProfile, ApiProvider, TaskParams, TaskRecord } from '../types'
 import { usesCompatibleImageTaskProtocol } from './imageProviderMappings'
-import { isImageParameterValue } from './imageParameterValues'
 import type { CallApiResult } from './imageApiShared'
 import { stripInjectedCodexCliSizePrompt } from './size'
-import type { prepareImageRequest } from './paramCompatibility'
-import { isVectorOrAnimatedFormat } from './imageModels'
+import { type prepareImageRequest, isVectorOrAnimatedFormat } from '../domain/image'
 import { createTransparentOutputMeta } from './transparentImage'
 
 type TaskInput = Pick<TaskRecord, 'id' | 'prompt' | 'createdAt' | 'startedAt' | 'inputImageIds' | 'maskTargetImageId' | 'maskImageId' | 'markupImageId' | 'sourceMode'
@@ -35,34 +33,6 @@ export function createRunningTask(profile: ApiProfile, prepared: ReturnType<type
 
 type TaskLifecyclePatch = Pick<TaskRecord, 'status' | 'error' | 'finishedAt' | 'elapsed'>
 type ActualParams = Partial<TaskParams>
-
-function normalizeGifParam(value: unknown, range: { min: number; max: number }, fallback: number) {
-  return typeof value === 'number' && Number.isInteger(value) && value >= range.min && value <= range.max ? value : fallback
-}
-
-export function normalizeStoredTaskParams(value: Record<string, unknown>, fallback: TaskParams): TaskParams {
-  return {
-    size: typeof value.size === 'string' ? value.size : fallback.size,
-    aspect_ratio: typeof value.aspect_ratio === 'string' ? value.aspect_ratio : fallback.aspect_ratio,
-    resolution: typeof value.resolution === 'string' ? value.resolution : fallback.resolution,
-    google_search: typeof value.google_search === 'boolean' ? value.google_search : fallback.google_search,
-    image_search: typeof value.image_search === 'boolean' ? value.image_search : fallback.image_search,
-    thinking_level: isImageParameterValue(IMAGE_THINKING_LEVELS, value.thinking_level) ? value.thinking_level : fallback.thinking_level,
-    quality: isImageParameterValue(IMAGE_PARAMETER_VALUES.quality, value.quality) ? value.quality : fallback.quality,
-    complexity: isImageParameterValue(IMAGE_PARAMETER_VALUES.complexity, value.complexity) ? value.complexity : fallback.complexity,
-    output_format: isImageParameterValue(IMAGE_PARAMETER_VALUES.output_format, value.output_format) ? value.output_format : fallback.output_format,
-    output_compression: value.output_compression === null || (typeof value.output_compression === 'number' && Number.isFinite(value.output_compression))
-      ? value.output_compression
-      : fallback.output_compression,
-    moderation: isImageParameterValue(IMAGE_PARAMETER_VALUES.moderation, value.moderation) ? value.moderation : fallback.moderation,
-    n: typeof value.n === 'number' && Number.isFinite(value.n) ? value.n : fallback.n,
-    transparent_output: typeof value.transparent_output === 'boolean' ? value.transparent_output : fallback.transparent_output,
-    watermark: typeof value.watermark === 'boolean' ? value.watermark : undefined,
-    background: isImageParameterValue(IMAGE_BACKGROUNDS, value.background) ? value.background : fallback.background,
-    frame_count: normalizeGifParam(value.frame_count, GIF_FRAME_COUNT_RANGE, fallback.frame_count),
-    frame_duration_ms: normalizeGifParam(value.frame_duration_ms, GIF_FRAME_DURATION_RANGE, fallback.frame_duration_ms),
-  }
-}
 
 export function getGeneratedImageCount(task: Pick<TaskRecord, 'outputImages' | 'remoteOutputs'>) {
   return task.outputImages.length + (task.remoteOutputs?.length ?? 0)

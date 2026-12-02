@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react'
-import { type ApiProfile, type AppSettings, type BatchProgress, type BatchPromptMode, type ImageParameterControl, type ParamDisabledReasons, type TaskParams } from '../../types'
+import { type ApiProfile, type AppSettings, type BatchProgress, type BatchPromptMode, type ImageParameterControl, type TaskParams } from '../../types'
 import { DEFAULT_BATCH_PROMPT_CONCURRENCY, normalizeBatchPromptConcurrency } from '../../lib/batchPrompts'
 import { isTauri } from '../../lib/platform'
-import { getImageParameterPatch } from '../../lib/paramCompatibility'
-import type { getImageParameterControls } from '../../lib/imageParameterControls'
+import { getImageParameterPatch, type resolveImageSpec } from '../../domain/image'
 import type { ApiProfileModelGroup } from '../../lib/apiProfiles'
 import { useHintTooltip } from '../../hooks/useHintTooltip'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
@@ -218,7 +217,6 @@ export default function InputParamsPanel({
   moderationHint,
   moderationDisabled,
   complexityHint,
-  disabledReasons,
   agentAutoImageCount,
   nInput,
   setNInputFocused,
@@ -234,6 +232,7 @@ export default function InputParamsPanel({
   streamConcurrentByN,
   streamConcurrentHint,
   sizeHint,
+  autoSizeReason,
   qualityHint,
   onOpenSizePicker,
   showBatch,
@@ -249,8 +248,8 @@ export default function InputParamsPanel({
   params: TaskParams
   setParams: (patch: Partial<TaskParams>) => void
   activeProfile: ApiProfile
-  family: ReturnType<typeof getImageParameterControls>['output']['family']
-  sizeMode: ReturnType<typeof getImageParameterControls>['sizeMode']
+  family: ReturnType<typeof resolveImageSpec>['output']['family']
+  sizeMode: ReturnType<typeof resolveImageSpec>['sizePolicy']['mode']
   modelGroups: ApiProfileModelGroup[]
   activeProfileId: string
   canSwitchProfile: boolean
@@ -258,7 +257,7 @@ export default function InputParamsPanel({
   onOpenSettings: () => void
   displaySize: string
   parameterControls: Record<keyof TaskParams, ImageParameterControl>
-  valueReason: ReturnType<typeof getImageParameterControls>['output']['valueReason']
+  valueReason: ReturnType<typeof resolveImageSpec>['output']['valueReason']
   compressionReason?: string
   selectClass: string
   transparentOutputHint: HintTooltipState
@@ -270,7 +269,6 @@ export default function InputParamsPanel({
   moderationHint: HintTooltipState
   moderationDisabled: boolean
   complexityHint: HintTooltipState
-  disabledReasons: ParamDisabledReasons
   agentAutoImageCount: boolean
   nInput: string
   setNInputFocused: (focused: boolean) => void
@@ -285,6 +283,7 @@ export default function InputParamsPanel({
   nLimitHintText: string
   streamConcurrentByN: boolean
   streamConcurrentHint: HintTooltipState
+  autoSizeReason?: string
   sizeHint: HintTooltipState
   qualityHint: HintTooltipState
   onOpenSizePicker: () => void
@@ -301,6 +300,7 @@ export default function InputParamsPanel({
   // 折叠时也展示弹层内每一项的当前值，不支持的参数不显示
   const thinkingReason = parameterControls.thinking_level.disabledReason
   const thinkingHint = useHintTooltip({ enabled: () => Boolean(thinkingReason) })
+  const complexityReason = parameterControls.complexity.disabledReason
   const qualityDisabled = Boolean(parameterControls.quality.disabledReason)
   const formatDisabled = Boolean(parameterControls.output_format.disabledReason)
   const formatHint = useHintTooltip({ enabled: () => formatDisabled })
@@ -350,7 +350,7 @@ export default function InputParamsPanel({
     more.googleSearch && params.google_search && !parameterControls.google_search.disabledReason && 'Google Search',
     more.imageSearch && params.image_search && !parameterControls.image_search.disabledReason && 'Image Search',
     more.transparent && `透明 ${Boolean(params.transparent_output)}`,
-    more.complexity && !disabledReasons.complexity && `复杂度 ${params.complexity}`,
+    more.complexity && !complexityReason && `复杂度 ${params.complexity}`,
     more.format && params.output_format.toUpperCase(),
     more.frameCount && `${params.frame_count} 帧`,
     more.background && `背景 ${backgroundProps.options.find((option) => option.value === background)?.label ?? '自动'}`,
@@ -416,7 +416,7 @@ export default function InputParamsPanel({
           </button>
           <ButtonTooltip
             visible={sizeHint.visible}
-            text={parameterControls.size.disabledReason ?? disabledReasons.autoSize ?? 'Codex CLI 不支持尺寸参数，此处设置仅基于提示词工程'}
+            text={parameterControls.size.disabledReason ?? autoSizeReason ?? 'Codex CLI 不支持尺寸参数，此处设置仅基于提示词工程'}
           />
         </div>
       )}
@@ -603,18 +603,18 @@ export default function InputParamsPanel({
               <span className={ROW_LABEL_CLASS}>复杂度</span>
               <div className="w-28">
                 <Select
-                  value={disabledReasons.complexity ? 'auto' : params.complexity}
+                  value={complexityReason ? 'auto' : params.complexity}
                   onChange={(val) => {
-                    if (!disabledReasons.complexity) setParams({ complexity: val as TaskParams['complexity'] })
+                    if (!complexityReason) setParams({ complexity: val as TaskParams['complexity'] })
                   }}
                   options={parameterControls.complexity.options ?? []}
-                  disabled={Boolean(disabledReasons.complexity)}
-                  className={disabledReasons.complexity ? CONTROL_DISABLED_CLASS : selectClass}
+                  disabled={Boolean(complexityReason)}
+                  className={complexityReason ? CONTROL_DISABLED_CLASS : selectClass}
                 />
               </div>
               <ButtonTooltip
-                visible={Boolean(disabledReasons.complexity) && complexityHint.visible}
-                text={disabledReasons.complexity}
+                visible={Boolean(complexityReason) && complexityHint.visible}
+                text={complexityReason}
               />
             </div>
           )}

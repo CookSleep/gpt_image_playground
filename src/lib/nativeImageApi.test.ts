@@ -4,11 +4,10 @@ import { callImageApi } from './api'
 import { createDefaultOpenAIProfile, createSettingsForApiProfile, DEFAULT_SETTINGS, getActiveApiProfile, importCustomProviderSettingsFromJson, normalizeSettings, resolveApiProfileModel, switchApiProfileProvider } from './apiProfiles'
 import { getCustomQueuedImageResult } from './openaiCompatibleImageApi'
 import { OPENAI_IMAGE_TASK_PROVIDER } from './imageProviderMappings'
-import { getImageModelFamily } from './imageModels'
-import { getImageParameterControls } from './imageParameterControls'
-import { getImageModelOptions } from './imageModelParams'
-import { customProviderSupportsNativeTransparentBackground } from './customProviderCapabilities'
-import { normalizeParamsForSettings } from './paramCompatibility'
+import {
+  getImageModelFamily, resolveImageSpec, getImageModelOptions, customProviderSupportsNativeTransparentBackground,
+  normalizeParamsForSettings,
+} from '../domain/image'
 import { prepareSettingsForCommit } from './settingsActions'
 
 const EXAMPLE_PROVIDER: CustomProviderDefinition = {
@@ -243,10 +242,10 @@ describe('OpenAI Images 模型适配', () => {
     const config = settings({ provider, model: 'grok-imagine-image-2.0', responseFormatB64Json: true })
     const profile = getActiveApiProfile(config)
     const params = { ...DEFAULT_PARAMS, n: 2, aspect_ratio: '16:9', resolution: '2K', quality: 'medium' as const }
-    const prepared = getImageParameterControls(config, profile, params, { inputImageCount: 2 })
+    const prepared = resolveImageSpec(config, profile, params, { inputImageCount: 2 })
     expect(prepared.params.output_format).toBe('jpeg')
-    expect(prepared.parameters.output_format.disabledReason).toBe('输出格式由接口决定')
-    const transparent = getImageParameterControls(config, profile, { ...params, transparent_output: true })
+    expect(prepared.controls.output_format.disabledReason).toBe('输出格式由接口决定')
+    const transparent = resolveImageSpec(config, profile, { ...params, transparent_output: true })
     expect(transparent.params).toMatchObject({ output_format: 'png', transparent_output: true })
     const result = await callImageApi({ settings: config, prepared, prompt: '合并', params, inputImageDataUrls: [PNG, PNG] })
     expect(fetchMock).toHaveBeenCalledOnce()

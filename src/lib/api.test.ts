@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
 import { createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './apiProfiles'
-import { getImageParameterControls } from './imageParameterControls'
-import { getImageEditSupport, normalizeParamsForSettings } from './paramCompatibility'
+import { resolveImageSpec, getImageEditSupport, normalizeParamsForSettings } from '../domain/image'
 import { normalizePersistedState } from './persistedState'
 import { callImageApi } from './api'
 import { maybeAppendImageToolDroppedHint, maybeAppendStreamingHint } from './imageApiShared'
@@ -1248,7 +1247,7 @@ describe('callImageApi', () => {
     })
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ image: 'aW1hZ2U=' })))
     const params = { ...DEFAULT_PARAMS, n: 5 }
-    expect(getImageParameterControls(settings, getActiveApiProfile(settings), params).parameters.n.max).toBe(max)
+    expect(resolveImageSpec(settings, getActiveApiProfile(settings), params).controls.n.max).toBe(max)
     expect(normalizeParamsForSettings(params, settings).n).toBe(max)
     await callImageApi({ settings, prompt: '猫', params, inputImageDataUrls: [] })
     expect(fetch).toHaveBeenCalledTimes(1)
@@ -2171,10 +2170,10 @@ describe('自定义请求按模型、模式和格式读取能力', () => {
     expect(getImageEditSupport(active, { ...DEFAULT_PARAMS, output_format: 'svg' }, settings).inputImageLimit).toBe(0)
     expect(getImageEditSupport(active, { ...DEFAULT_PARAMS, output_format: 'png' }, settings).maskDisabledReason).toBeUndefined()
     expect(getImageEditSupport(active, { ...DEFAULT_PARAMS, output_format: 'gif' }, settings).maskDisabledReason).toContain('不支持遮罩')
-    const controls = getImageParameterControls(settings, active, opts.params, { hasInputImages: true }).parameters
+    const controls = resolveImageSpec(settings, active, opts.params, { hasInputImages: true }).controls
     expect(controls.frame_count).toMatchObject({ min: 2, max: 16 })
     expect(controls.output_format.options).toContainEqual(expect.objectContaining({ value: 'svg', disabledReason: undefined }))
-    expect(getImageParameterControls(settings, active, opts.params).parameters.frame_count).toMatchObject({ min: 2, max: 16 })
+    expect(resolveImageSpec(settings, active, opts.params).controls.frame_count).toMatchObject({ min: 2, max: 16 })
     expect(normalizeParamsForSettings({ ...opts.params, size: '512x512', quality: 'high', frame_count: 8, frame_duration_ms: 140 }, settings, { hasInputImages: true })).toMatchObject({ size: '816x816', quality: 'high', frame_count: 8, frame_duration_ms: 140 })
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ image: 'YQ==' })))
     await expect(callImageApi({ ...opts, inputImageDataUrls: [image, image] })).rejects.toThrow('最多支持 1 张')
@@ -2193,8 +2192,8 @@ describe('自定义请求按模型、模式和格式读取能力', () => {
     })
     const params = { ...DEFAULT_PARAMS, google_search: web, image_search: images }
     const active = getActiveApiProfile(config)
-    expect(getImageParameterControls(config, active, params).parameters.google_search.disabledReason).toBeUndefined()
-    expect(getImageParameterControls(config, active, params, { hasInputImages: true }).parameters.google_search.disabledReason).toBeTruthy()
+    expect(resolveImageSpec(config, active, params).controls.google_search.disabledReason).toBeUndefined()
+    expect(resolveImageSpec(config, active, params, { hasInputImages: true }).controls.google_search.disabledReason).toBeTruthy()
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ image: 'YQ==' })))
     await callImageApi({ settings: config, prompt: '猫', params, inputImageDataUrls: [] })
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ web, images })

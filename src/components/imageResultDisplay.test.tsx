@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type TaskRecord } from '../types'
 import { useStore } from '../store'
 import { createDefaultOpenAIProfile, normalizeSettings } from '../lib/apiProfiles'
-import { normalizeParamsForSettings } from '../lib/paramCompatibility'
+import { normalizeParamsForSettings } from '../domain/image'
 import TaskCard from './TaskCard'
 import DetailModal from './DetailModal'
 

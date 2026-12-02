@@ -3,6 +3,10 @@ import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type CustomProviderDefi
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from './canvasImage'
 import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import {
+  pickActualParams, getProviderOutputFormat, isVectorOrAnimatedFormat, getByPath, resolveCustomProviderModel,
+  type resolveImageSpec,
+} from '../domain/image'
+import {
   createResponsesImageTool,
   getGptImageFields,
   getSvgOptions,
@@ -26,17 +30,14 @@ import {
   maybeAppendImageToolDroppedHint,
   MIME_MAP,
   normalizeBase64Image,
-  pickActualParams,
   PROMPT_REWRITE_GUARD_PREFIX,
 } from './imageApiShared'
-import { getProviderOutputFormat, isVectorOrAnimatedFormat } from './imageModels'
-import { getByPath, OPENAI_IMAGE_TASK_PROVIDER, resolveCustomProviderModel } from './imageProviderMappings'
-import type { resolveImageParameters } from './paramCompatibility'
+import { OPENAI_IMAGE_TASK_PROVIDER } from './imageProviderMappings'
 import { apiFetch, FetchConnectError } from './platform'
 import { isEventStreamResponse, readJsonServerSentEvents } from './serverSentEvents'
 import { prependCodexCliSizePrompt } from './size'
 
-type ImageOutputOptions = ReturnType<typeof resolveImageParameters>['output']
+type ImageOutputOptions = ReturnType<typeof resolveImageSpec>['output']
 
 function getStreamPartialImages(profile: ApiProfile): number {
   return profile.streamPartialImages ?? DEFAULT_STREAM_PARTIAL_IMAGES

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
 import { createDefaultOpenAIProfile, getActiveApiProfile, normalizeSettings, DEFAULT_SETTINGS } from './apiProfiles'
 import { callImageApi } from './api'
-import { prepareAgentImageRequest } from './paramCompatibility'
+import { prepareAgentImageRequest } from '../domain/image'
 import { callAgentConversationTitleApi, callAgentResponsesApi, callBatchImageSingle, parseBatchImageCallArguments } from './agentApi'
 
 describe('parseBatchImageCallArguments', () => {

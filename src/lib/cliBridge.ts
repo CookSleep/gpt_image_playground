@@ -1,7 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { OUTPUT_IMAGE_COUNT_RANGE, OUTPUT_COMPRESSION_RANGE, GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_PARAMETER_VALUES, IMAGE_BACKGROUNDS, IMAGE_THINKING_LEVELS, type ApiProfile, type AppSettings, type InputImage, type TaskParams, type TaskRecord } from '../types'
-import { isImageParameterValue } from './imageParameterValues'
+import type { ApiProfile, AppSettings, InputImage, TaskParams, TaskRecord } from '../types'
+import {
+  parseCliParameterPatch, getInputImageProfile, getImageParameterPatch, type ImageParameterContext,
+  getImageModelFields, getImageModelFamily, getCustomRequestCapabilities, getImageSizeMode, resolveImageSpec,
+} from '../domain/image'
 import {
   createDefaultOpenAIProfile,
   getActiveApiProfile,
@@ -15,13 +18,6 @@ import {
 import { requestBrowserNotificationPermission } from './browserNotification'
 import { ensureImageCached, ensureImageDimensionsCached } from './imageCache'
 import { toReferenceImage } from './inputImages'
-import { getInputImageProfile } from './inputImageLimits'
-import { getImageParameterPatch, type ImageParameterContext } from './paramCompatibility'
-import { getImageModelFields } from './imageModelParams'
-import { getImageModelFamily } from './imageModels'
-import { getCustomRequestCapabilities } from './customProviderCapabilities'
-import { getImageSizeMode } from './imageModelRules'
-import { getImageParameterControls } from './imageParameterControls'
 import { getGeneratedImageCount, getTaskLifecycle, getTaskOutputSlots } from './taskState'
 import { getActualRatioAndResolution, normalizeSeedreamImageSize, SEEDREAM_RESOLUTIONS } from './size'
 import { shouldUseApiProxy } from './devProxy'
@@ -101,8 +97,8 @@ function describeProfile(settings: AppSettings, profile: ApiProfile) {
   }
 }
 
-function getParameterError(controls: ReturnType<typeof getImageParameterControls>, key: keyof TaskParams, value: unknown) {
-  const control = controls.parameters[key]
+function getParameterError(spec: ReturnType<typeof resolveImageSpec>, key: keyof TaskParams, value: unknown) {
+  const control = spec.controls[key]
   if (control.disabledReason) return `${key}：${control.disabledReason}`
   if (control.type === 'integer' && typeof value === 'number' && control.max !== undefined && value > control.max) {
     return `${key} 最大值为 ${control.max}`
@@ -113,91 +109,21 @@ function getParameterError(controls: ReturnType<typeof getImageParameterControls
   const option = control.options?.find((item) => item.value === value)
   if (option?.disabledReason) return `${key}=${value}：${option.disabledReason}`
   if (control.type !== 'enum' || option) {
-    const reason = controls.output.valueReason(key, value)
+    const reason = spec.output.valueReason(key, value)
     return reason ? `${key}：${reason}` : undefined
   }
-  if (key === 'background' && value === 'transparent' && controls.output.transparentReason) return controls.output.transparentReason
+  if (key === 'background' && value === 'transparent' && spec.output.transparentReason) return spec.output.transparentReason
   const allowed = control.options?.filter((item) => !item.disabledReason).map((item) => item.value)
   return allowed?.length ? `${key} 只能是 ${allowed.join('、')}` : `当前配置不支持 ${key}=${value}`
 }
 
-function getParamsPatch(args: Record<string, unknown>) {
-  const patch: Partial<TaskParams> = {}
-  if (args.size !== undefined && (args.aspect_ratio !== undefined || args.resolution !== undefined)) {
-    throw new Error('size 与 aspect_ratio、resolution 请分开设置')
-  }
-  if (args.size !== undefined) {
-    if (typeof args.size !== 'string' || !args.size.trim()) throw new Error('size 必须是非空字符串')
-    patch.size = args.size.trim()
-  }
-  if (args.aspect_ratio !== undefined) {
-    if (typeof args.aspect_ratio !== 'string') throw new Error('aspect_ratio 必须是字符串')
-    patch.aspect_ratio = args.aspect_ratio.trim()
-  }
-  if (args.resolution !== undefined) {
-    if (typeof args.resolution !== 'string') throw new Error('resolution 必须是字符串')
-    patch.resolution = args.resolution.trim().toUpperCase()
-  }
-  for (const [key, choices] of Object.entries(IMAGE_PARAMETER_VALUES)) {
-    const value = args[key]
-    if (value === undefined) continue
-    if (!isImageParameterValue(choices, value)) throw new Error(`${key} 只能是 ${choices.join('、')}`)
-    Object.assign(patch, { [key]: value })
-  }
-  for (const [key, range] of [['frame_count', GIF_FRAME_COUNT_RANGE], ['frame_duration_ms', GIF_FRAME_DURATION_RANGE]] as const) {
-    const value = args[key]
-    if (value === undefined) continue
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < range.min || value > range.max) {
-      throw new Error(`${key} 必须是 ${range.min}–${range.max} 的整数`)
-    }
-    patch[key] = value
-  }
-  if (args.output_compression !== undefined) {
-    const value = args.output_compression
-    if (value !== null && (typeof value !== 'number' || !Number.isInteger(value) || value < OUTPUT_COMPRESSION_RANGE.min || value > OUTPUT_COMPRESSION_RANGE.max)) {
-      throw new Error(`output_compression 必须是 ${OUTPUT_COMPRESSION_RANGE.min}–${OUTPUT_COMPRESSION_RANGE.max} 的整数或 null`)
-    }
-    patch.output_compression = value
-  }
-  if (args.n !== undefined) {
-    if (typeof args.n !== 'number' || !Number.isInteger(args.n) || args.n < OUTPUT_IMAGE_COUNT_RANGE.min) throw new Error('n 必须是正整数')
-    patch.n = args.n
-  }
-  if (args.transparent_output !== undefined) {
-    if (typeof args.transparent_output !== 'boolean') throw new Error('transparent_output 必须是 true 或 false')
-    patch.transparent_output = args.transparent_output
-  }
-  if (args.watermark !== undefined) {
-    if (typeof args.watermark !== 'boolean') throw new Error('watermark 必须是 true 或 false')
-    patch.watermark = args.watermark
-  }
-  if (args.background !== undefined) {
-    if (!isImageParameterValue(IMAGE_BACKGROUNDS, args.background)) throw new Error(`background 只能是 ${IMAGE_BACKGROUNDS.join('、')}`)
-    if (patch.transparent_output !== undefined && patch.transparent_output !== (args.background === 'transparent')) {
-      throw new Error('background 与 transparent_output 的设置冲突')
-    }
-    patch.background = args.background
-  }
-  for (const key of ['google_search', 'image_search'] as const) {
-    if (args[key] === undefined) continue
-    if (typeof args[key] !== 'boolean') throw new Error(`${key} 必须是 true 或 false`)
-    patch[key] = args[key]
-  }
-  if (args.thinking_level !== undefined) {
-    if (!isImageParameterValue(IMAGE_THINKING_LEVELS, args.thinking_level)) throw new Error(`thinking_level 只能是 ${IMAGE_THINKING_LEVELS.join('、')}`)
-    patch.thinking_level = args.thinking_level
-  }
-
-  return patch
-}
-
 /** 查询、设置和生成共用显式参数及其别名的校验结果。 */
-function resolveCliParams(args: Record<string, unknown>, settings: AppSettings, profile: ApiProfile, draft: TaskParams, context: ImageParameterContext, input = getParamsPatch(args)) {
+function resolveCliParams(args: Record<string, unknown>, settings: AppSettings, profile: ApiProfile, draft: TaskParams, context: ImageParameterContext, input = parseCliParameterPatch(args)) {
   const patch = getImageParameterPatch(draft, input)
   const family = getImageModelFamily(profile)
   const provider = getCustomProviderDefinition(settings, profile.provider)
   const edit = context.inputImageCount !== undefined ? context.inputImageCount > 0 : Boolean(context.hasInputImages)
-  const sizeMode = getImageSizeMode(family, getCustomRequestCapabilities(provider, profile, edit))
+  const sizeMode = getImageSizeMode(family, getCustomRequestCapabilities(provider, profile, edit, family))
   let explicitError: string | undefined
   if (sizeMode === 'seedream' && patch.size !== undefined) {
     const size = patch.size.toUpperCase()
@@ -217,25 +143,25 @@ function resolveCliParams(args: Record<string, unknown>, settings: AppSettings, 
     patch.background = patch.transparent_output ? 'transparent' : 'opaque'
   }
 
-  const controls = getImageParameterControls(settings, profile, { ...draft, ...patch }, { ...context, explicitParams: input, formatPolicy: 'requested' })
+  const spec = resolveImageSpec(settings, profile, { ...draft, ...patch }, { ...context, explicitParams: input, formatPolicy: 'requested' })
   for (const key of ['quality', 'complexity', 'moderation'] as const) {
-    const value = controls.output.choices[key].value
-    if (args[key] === undefined && value !== undefined && key in controls.draftChanges) Object.assign(patch, { [key]: value })
+    const value = spec.output.choices[key].value
+    if (args[key] === undefined && value !== undefined && key in spec.draftChanges) Object.assign(patch, { [key]: value })
   }
-  if (args.output_format !== undefined) explicitError ??= controls.output.formatError
-  if (args.transparent_output !== undefined && patch.background) explicitError ??= controls.output.valueReason('background', patch.background)
-  for (const key of Object.keys(controls.parameters) as Array<keyof TaskParams>) {
+  if (args.output_format !== undefined) explicitError ??= spec.output.formatError
+  if (args.transparent_output !== undefined && patch.background) explicitError ??= spec.output.valueReason('background', patch.background)
+  for (const key of Object.keys(spec.controls) as Array<keyof TaskParams>) {
     if (args[key] === undefined) continue
     if (key === 'size') {
       const selecting = sizeMode === 'seedream' && patch.aspect_ratio === 'auto' ? patch.resolution ? 'tier' : 'ratio' : undefined
-      explicitError ??= controls.parameters.size.disabledReason ?? controls.output.resolveSizeSelection(patch, selecting).error
-      if (!explicitError) patch.size = controls.params.size
+      explicitError ??= spec.controls.size.disabledReason ?? spec.resolveSizeSelection(patch, selecting).error
+      if (!explicitError) patch.size = spec.params.size
     } else {
-      explicitError ??= getParameterError(controls, key, patch[key])
+      explicitError ??= getParameterError(spec, key, patch[key])
     }
   }
-  if (patch.transparent_output && controls.output.transparent) explicitError ??= controls.output.transparentReason
-  return { patch, controls, explicitError, error: explicitError ?? controls.error }
+  if (patch.transparent_output && spec.output.transparent) explicitError ??= spec.output.transparentReason
+  return { patch, spec, explicitError, error: explicitError ?? spec.error }
 }
 
 /** 图片文件在应用数据目录中的路径；name 是 --output 复制时用的文件名，同一任务多张时加序号 */
@@ -281,7 +207,7 @@ async function generateImage(requestId: number, args: Record<string, unknown>): 
   if (state.batchProgress) throw new Error('应用正在批量提交任务，请等它完成后再试')
 
   const references = Array.isArray(args.reference_images) ? args.reference_images : []
-  const { patch, controls, error } = resolveCliParams(args, settings, profile, state.params, {
+  const { patch, spec, error } = resolveCliParams(args, settings, profile, state.params, {
     inputImageCount: references.length,
   })
   if (error) throw new Error(error)
@@ -305,10 +231,10 @@ async function generateImage(requestId: number, args: Record<string, unknown>): 
     inputImageUrls.push(state.imageSourceUrls[image.id] ?? null)
   }
 
-  const urlError = controls.output.request?.inputUrlError(inputImageUrls)
+  const urlError = spec.output.request?.inputUrlError(inputImageUrls)
   if (urlError) throw new Error(urlError)
   if (Object.keys(patch).length) useStore.getState().setParams(patch)
-  const taskIds = await submitTask({ input: { prompts, inputImages, inputImageUrls, settings, prepared: controls } })
+  const taskIds = await submitTask({ input: { prompts, inputImages, inputImageUrls, settings, prepared: spec } })
   if (!taskIds.length) throw new Error('应用没有创建任务，原因见应用中的提示')
   // 命令行中途被中断时，凭这些 ID 用 history 查结果
   await invoke('cli_progress', { id: requestId, text: `已提交任务：${taskIds.join('、')}` })
@@ -403,7 +329,7 @@ function describeParameters(args: Record<string, unknown>) {
   if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new Error('参考图数量必须是非负整数')
   if (args.has_input_images && args.input_image_count !== undefined) throw new Error('--with-images 不与 --input-count 同时使用')
   const context = { inputImageCount: count }
-  const patch = getParamsPatch(args)
+  const patch = parseCliParameterPatch(args)
   const profiles = args.all ? settings.profiles : [selected!]
   return {
     active_profile_id: settings.activeProfileId,
@@ -417,16 +343,16 @@ function describeParameters(args: Record<string, unknown>) {
         models: (models as string[]).map((model) => {
           const resolved = resolveApiProfileModel(profile, model, provider)
           const result = resolveCliParams(args, settings, resolved, draft, context, patch)
-          const controls = result.controls
-          const keys = Object.keys(controls.parameters) as Array<keyof TaskParams>
-          const maskReason = controls.output.maskDisabledReason
-          const urlPositions = [...controls.output.urlSlots ?? []].filter((idx) => idx < controls.output.inputImageLimit).map((idx) => idx + 1)
+          const spec = result.spec
+          const keys = Object.keys(spec.controls) as Array<keyof TaskParams>
+          const maskReason = spec.output.maskDisabledReason
+          const urlPositions = [...spec.output.urlSlots ?? []].filter((idx) => idx < spec.output.inputImageLimit).map((idx) => idx + 1)
           return {
-            model, size_mode: controls.sizeMode,
+            model, size_mode: spec.sizePolicy.mode,
             ...(result.error ? { unavailable_reason: result.error } : {}),
             parameters: Object.fromEntries(keys.map((key) => {
-              const control = controls.parameters[key]
-              const value = result.explicitError && args[key] !== undefined ? result.patch[key] : controls.params[key]
+              const control = spec.controls[key]
+              const value = result.explicitError && args[key] !== undefined ? result.patch[key] : spec.params[key]
               return [key, {
                 type: control.type, value: value ?? (control.type === 'boolean' ? false : key === 'thinking_level' ? 'auto' : null), visible: control.visible, enabled: !control.disabledReason,
                 ...(control.disabledReason ? { disabled_reason: control.disabledReason } : {}),
@@ -437,7 +363,7 @@ function describeParameters(args: Record<string, unknown>) {
                 ...(control.hint ? { hint: control.hint } : {}),
               }]
             })),
-            reference_images: { max: controls.output.inputImageLimit, ...(urlPositions.length ? { url_required_positions: urlPositions } : {}) },
+            reference_images: { max: spec.output.inputImageLimit, ...(urlPositions.length ? { url_required_positions: urlPositions } : {}) },
             mask: { enabled: !maskReason, ...(maskReason ? { disabled_reason: maskReason } : {}) },
           }
         }),

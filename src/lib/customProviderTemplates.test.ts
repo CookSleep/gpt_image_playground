@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, OUTPUT_FORMATS, type CustomProviderSubmitMapping, type TaskParams } from '../types'
 import { callImageApi } from './api'
-import { getImageParameterControls } from './imageParameterControls'
-import { getImageEditSupport, getImageOutputOptions, normalizeParamsForSettings } from './paramCompatibility'
+import { resolveImageSpec, getImageEditSupport, getImageOutputOptions, normalizeParamsForSettings } from '../domain/image'
 import { getActiveApiProfile, importCustomProviderSettingsFromJson, normalizeSettings } from './apiProfiles'
 
 function settings(submit: CustomProviderSubmitMapping, model = 'example-image') {
@@ -25,7 +24,7 @@ describe('自定义模板的参考图、尺寸和数量', () => {
     const opts = { settings: config, params: DEFAULT_PARAMS, prompt: 'example', inputImageDataUrls: images }
     await expect(callImageApi({ ...opts, inputImageDataUrls: [...images, images[0]] })).rejects.toThrow('最多支持 2 张')
     const inputImageUrls = ['https://example.com/first.png', null]
-    const controls = getImageParameterControls(config, profile, DEFAULT_PARAMS, { inputImageCount: 2, inputImageUrls })
+    const controls = resolveImageSpec(config, profile, DEFAULT_PARAMS, { inputImageCount: 2, inputImageUrls })
     expect(controls.error).toContain('1 张参考图')
     await expect(callImageApi({ ...opts, inputImageUrls })).rejects.toThrow(controls.error!)
     expect(fetch).not.toHaveBeenCalled()
@@ -38,10 +37,10 @@ describe('自定义模板的参考图、尺寸和数量', () => {
     const config = settings({ path: 'example', method: 'GET', query: { count: '$params.n', pixels: '$size.pixels', image: '$inputImages.base64.0' },
       contentType: 'multipart', body: { images: '$inputImages.dataUrls' }, files: [{ field: 'images', source: 'inputImages' }] })
     const params = { ...DEFAULT_PARAMS, n: 2, size: '1024x1024' }
-    const controls = getImageParameterControls(config, getActiveApiProfile(config), params, { inputImageCount: 1 })
+    const controls = resolveImageSpec(config, getActiveApiProfile(config), params, { inputImageCount: 1 })
     expect(controls.output.inputImageLimit).toBe(1)
-    expect(controls.parameters.size.disabledReason).toBeUndefined()
-    expect(controls.parameters.n.max).toBeGreaterThan(1)
+    expect(controls.controls.size.disabledReason).toBeUndefined()
+    expect(controls.controls.n.max).toBeGreaterThan(1)
     await callImageApi({ settings: config, params, prompt: 'example', inputImageDataUrls: images.slice(0, 1) })
     expect(Object.fromEntries(new URL(String(fetch.mock.calls[0][0])).searchParams)).toEqual({ count: '2', pixels: '1024x1024', image: 'YQ==' })
   })
@@ -50,10 +49,10 @@ describe('自定义模板的参考图、尺寸和数量', () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ image: 'YQ==' }))
     const config = settings({ path: 'example', body: { resolution: '$resolution.lower' } }, 'seedream-5-5-example')
     const params = { ...DEFAULT_PARAMS, resolution: '1.5K' }
-    const controls = getImageParameterControls(config, getActiveApiProfile(config), params)
-    expect(controls.sizeMode).toBe('aspect-ratio')
-    expect(controls.parameters.size.disabledReason).toBeTruthy()
-    expect(controls.parameters.resolution.disabledReason).toBeUndefined()
+    const controls = resolveImageSpec(config, getActiveApiProfile(config), params)
+    expect(controls.sizePolicy.mode).toBe('aspect-ratio')
+    expect(controls.controls.size.disabledReason).toBeTruthy()
+    expect(controls.controls.resolution.disabledReason).toBeUndefined()
     await callImageApi({ settings: config, params, prompt: 'example', inputImageDataUrls: [] })
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ resolution: '1.5k' })
   })
@@ -66,9 +65,9 @@ describe('自定义模板的参考图、尺寸和数量', () => {
       files: [{ field: 'ref', source: 'inputImages' }] })
     config.customProviders[0].capabilityRules = [{ params: { n: { max: 4 } } }]
     const params = { ...DEFAULT_PARAMS, n: 3, size: '1024x1024' }
-    const controls = getImageParameterControls(config, getActiveApiProfile(config), params, { inputImageCount: 2 })
-    expect(controls.parameters.n.max).toBe(1)
-    expect(controls.parameters.size.disabledReason).toContain('未映射尺寸')
+    const controls = resolveImageSpec(config, getActiveApiProfile(config), params, { inputImageCount: 2 })
+    expect(controls.controls.n.max).toBe(1)
+    expect(controls.controls.size.disabledReason).toContain('未映射尺寸')
     expect(controls.params).toMatchObject({ n: 1, size: 'auto' })
     await callImageApi({ settings: config, params, prompt: 'example', inputImageDataUrls: images })
     const form = fetch.mock.calls.find(([, init]) => init?.body instanceof FormData)![1]!.body as FormData
@@ -82,10 +81,10 @@ describe('自定义模板的参考图、尺寸和数量', () => {
     const config = settings({ path: 'example', body: { format: '$params.output_format', quality: '$params.quality' } }, 'gpt-image-2.6-example')
     config.customProviders[0].capabilityRules = [{ when: { n: 1 }, params: { quality: false } }]
     const params = { ...DEFAULT_PARAMS, n: 2, output_format: 'svg' as const, quality: 'high' as const }
-    const prepared = getImageParameterControls(config, getActiveApiProfile(config), params)
+    const prepared = resolveImageSpec(config, getActiveApiProfile(config), params)
     expect(prepared.error).toBeNull()
     expect(prepared.params.n).toBe(2)
-    expect(prepared.parameters.quality.disabledReason).toBeTruthy()
+    expect(prepared.controls.quality.disabledReason).toBeTruthy()
     await callImageApi({ settings: config, prepared, params, prompt: 'example', inputImageDataUrls: [] })
     expect(fetch).toHaveBeenCalledTimes(2)
     for (const [, init] of fetch.mock.calls) expect(JSON.parse(String(init?.body))).toEqual({ format: 'svg' })
@@ -98,9 +97,9 @@ describe('自定义模板的参考图、尺寸和数量', () => {
     config.profiles[0].codexCli = true
     if (restricted) config.customProviders[0].capabilityRules = [{ when: { n: 1 }, params: { output_format: { excluded: ['png'] } } }]
     const params = { ...DEFAULT_PARAMS, n: 2, size: '1024x1024' }
-    const controls = getImageParameterControls(config, getActiveApiProfile(config), params)
-    expect(controls.parameters.size.disabledReason).toBeUndefined()
-    expect(controls.parameters.n.max).toBe(restricted ? 1 : 10)
+    const controls = resolveImageSpec(config, getActiveApiProfile(config), params)
+    expect(controls.controls.size.disabledReason).toBeUndefined()
+    expect(controls.controls.n.max).toBe(restricted ? 1 : 10)
     const request = callImageApi({ settings: config, params, prompt: 'example', inputImageDataUrls: [] })
     if (restricted) {
       await expect(request).rejects.toThrow('PNG')
@@ -132,8 +131,8 @@ describe('自定义提交模板的具体宽高变量', () => {
     const config = settings({ path: 'image', body: { size: '$params.size', n: '$params.n' }, result: { b64JsonPaths: ['image'] } }, 'gemini-example-image')
     config.customProviders[0].capabilityRules = [{ when: { size: '16:9' }, params: { n: { max: 1 } } }]
     const params = { ...DEFAULT_PARAMS, aspect_ratio: '16:9', n: 3 }
-    const prepared = getImageParameterControls(config, getActiveApiProfile(config), params)
-    expect(prepared.parameters.n.max).toBe(1)
+    const prepared = resolveImageSpec(config, getActiveApiProfile(config), params)
+    expect(prepared.controls.n.max).toBe(1)
     await callImageApi({ settings: config, params, prepared, prompt: 'example', inputImageDataUrls: [] })
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ size: '16:9', n: 1 })
   })
@@ -216,7 +215,7 @@ describe('自定义提交模板的可选省略规则', () => {
     const output = getImageOutputOptions(config, getActiveApiProfile(config), params)
     expect(output.format).toBe(format)
     expect(output.formatError).toBeUndefined()
-    expect(output.disabled.outputFormat).toBeTruthy()
+    expect(output.formatLockReason).toBeTruthy()
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ image: 'aW1hZ2U=' })))
     await callImageApi({ settings: config, params, prompt: '猫', inputImageDataUrls: [] })
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ prompt: '猫', format })
@@ -369,7 +368,7 @@ describe('自定义提交模板的可选省略规则', () => {
       { when: { image_search: value, google_search: false }, params: { n: { max: 1 } } },
     ]
     const draft = { ...DEFAULT_PARAMS, n: 2, google_search: undefined, image_search: !value }
-    const controls = getImageParameterControls(config, profile, draft)
+    const controls = resolveImageSpec(config, profile, draft)
     expect(controls.error).toBeNull()
     expect(controls.params).toMatchObject({ google_search: false, image_search: value, n: 1 })
     expect(controls.searchPreferences).toEqual({ image_search: !value })
@@ -380,7 +379,7 @@ describe('自定义提交模板的可选省略规则', () => {
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ web: false, images: value, count: 1 })
 
     config.customProviders[0].capabilityRules = []
-    expect(getImageParameterControls(config, profile, saved).params.image_search).toBe(!value)
+    expect(resolveImageSpec(config, profile, saved).params.image_search).toBe(!value)
   })
 
   it('导入和恢复保留省略规则，过滤无效规则值', () => {

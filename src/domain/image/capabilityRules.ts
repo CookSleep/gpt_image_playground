@@ -1,8 +1,11 @@
-import { MAX_INPUT_IMAGES, OUTPUT_IMAGE_COUNT_RANGE, type ImageCapabilityParameter, type ImageCapabilityRange, type ImageCapabilityRule, type ImageCapabilityValue, type ImageParameterLimit } from '../types'
-import { isRecord } from './isRecord'
+import { MAX_INPUT_IMAGES, OUTPUT_IMAGE_COUNT_RANGE, type ImageCapabilityParameter, type ImageCapabilityRange, type ImageCapabilityRule, type ImageCapabilityValue, type ImageParameterLimit } from '../../types'
+import { isRecord } from '../../lib/isRecord'
 
-/** 内置模型可将旧任务中的质量值整理为当前模型的默认质量。 */
-export type ImageModelRule = ImageCapabilityRule & { normalizeQuality?: boolean; unless?: ImageCapabilityRule[] }
+/** 允许在构建请求时按模型规则回落到受支持的参数值。 */
+export type ImageModelRule = ImageCapabilityRule & {
+  allowSubmissionFallback?: boolean
+  unless?: ImageCapabilityRule[]
+}
 
 const FIELD_TYPES = {
   mode: 'string', mask: 'boolean', input_image_count: 'number', n: 'number',
@@ -81,7 +84,7 @@ export function evaluateImageCapabilities(rules: readonly ImageModelRule[], data
 
   function valueReason(key: string, value: unknown, forSubmission = false) {
     for (const { limit, rule } of limits.get(key) ?? []) {
-      if (forSubmission && key === 'quality' && rule.normalizeQuality) continue
+      if (forSubmission && rule.allowSubmissionFallback) continue
       if (value == null) {
         if (limit && limit.required) return rule.reason ?? `当前接口需要参数 ${key}`
         continue
@@ -149,3 +152,5 @@ export function evaluateImageCapabilities(rules: readonly ImageModelRule[], data
     },
   }
 }
+
+export type CapabilityEvaluation = ReturnType<typeof evaluateImageCapabilities>

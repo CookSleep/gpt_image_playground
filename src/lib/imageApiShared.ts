@@ -1,9 +1,7 @@
-import { DEFAULT_STREAM_PARTIAL_IMAGES, IMAGE_PARAMETER_VALUES, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesOutputItem, type TaskParams, type TaskRecord } from '../types'
-import { isImageParameterValue } from './imageParameterValues'
+import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesOutputItem, type TaskParams, type TaskRecord } from '../types'
 import { DEFAULT_API_TIMEOUT } from './apiProfiles'
 import { blobToDataUrl } from './dataUrl'
-import { DEFAULT_SVG_MODEL, getImageGenerationModel, isVectorOrAnimatedFormat } from './imageModels'
-import { prepareImageRequest } from './paramCompatibility'
+import { DEFAULT_SVG_MODEL, getImageGenerationModel, isVectorOrAnimatedFormat, prepareImageRequest } from '../domain/image'
 import { apiFetch, isTauri } from './platform'
 
 export { IMAGE_MIME_BY_EXTENSION as MIME_MAP } from './dataUrl'
@@ -307,21 +305,6 @@ export async function getApiErrorMessage(response: Response): Promise<string> {
     }
   }
   return errorMsg
-}
-
-export function pickActualParams(source: unknown): Partial<TaskParams> {
-  if (!source || typeof source !== 'object') return {}
-  const record = source as Record<string, unknown>
-  const actualParams: Partial<TaskParams> = {}
-
-  if (typeof record.size === 'string') actualParams.size = record.size
-  if (isImageParameterValue(IMAGE_PARAMETER_VALUES.quality, record.quality)) actualParams.quality = record.quality
-  if (isImageParameterValue(IMAGE_PARAMETER_VALUES.output_format, record.output_format)) actualParams.output_format = record.output_format
-  if (typeof record.output_compression === 'number') actualParams.output_compression = record.output_compression
-  if (isImageParameterValue(IMAGE_PARAMETER_VALUES.moderation, record.moderation)) actualParams.moderation = record.moderation
-  if (typeof record.n === 'number') actualParams.n = record.n
-
-  return actualParams
 }
 
 export function mergeActualParams(...sources: Array<Partial<TaskParams> | undefined>): Partial<TaskParams> | undefined {

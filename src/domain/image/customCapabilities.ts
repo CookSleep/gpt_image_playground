@@ -1,8 +1,49 @@
-import { MAX_INPUT_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderSubmitMapping } from '../types'
-import { getImageModelFamily } from './imageModels'
-import { resolveCustomProviderModel } from './imageProviderMappings'
+import { MAX_INPUT_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderSubmitMapping } from '../../types'
 
-function getSubmitParamMapping(submit: CustomProviderSubmitMapping) {
+export interface CustomRequestCapabilities {
+  model: CustomProviderDefinition
+  submit: CustomProviderSubmitMapping
+  poll: CustomProviderDefinition['poll']
+  imageSize: CustomProviderDefinition['imageSize']
+  maps: (param: string) => boolean
+  aspectRatio: boolean
+  resolution: boolean
+  quality: boolean
+  watermark: boolean
+  mask: boolean
+  pixelSize: boolean
+  inputLimit: number
+  urlSlots: Set<number>
+  inputUrlError(urls: ReadonlyArray<string | null | undefined>, count?: number): string | undefined
+}
+
+export function getByPath(source: unknown, path: string | undefined): unknown {
+  if (!path) return source
+  return path.split('.').filter(Boolean).reduce<unknown>((current, key) => {
+    if (current == null) return undefined
+    if (/^\d+$/.test(key) && Array.isArray(current)) return current[Number(key)]
+    if (typeof current === 'object') return (current as Record<string, unknown>)[key]
+    return undefined
+  }, source)
+}
+
+export function resolveCustomProviderModel(provider: CustomProviderDefinition, model: string): CustomProviderDefinition {
+  const override = provider.modelOverrides?.find((item) => item.models.some((pattern) => {
+    const escaped = pattern.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')
+    return new RegExp(`^${escaped}$`, 'i').test(model)
+  }))
+  return override ? {
+    ...provider,
+    capabilityRules: override.capabilityRules ?? provider.capabilityRules,
+    imageSize: override.imageSize ?? provider.imageSize,
+    disabledParameterValues: override.disabledParameterValues ?? provider.disabledParameterValues,
+    submit: override.submit,
+    editSubmit: override.editSubmit,
+    poll: override.poll ?? provider.poll,
+  } : provider
+}
+
+export function getSubmitParamMapping(submit: CustomProviderSubmitMapping): (param: string) => boolean {
   const variables = new Set<string>()
   const objects = new Set<string>()
   function collect(value: unknown, nested: boolean) {
@@ -22,7 +63,12 @@ function getSubmitParamMapping(submit: CustomProviderSubmitMapping) {
 }
 
 /** 按本次请求的模型和编辑模式读取同一份能力配置。 */
-export function getCustomRequestCapabilities(provider: CustomProviderDefinition | null | undefined, profile: ApiProfile, edit = false) {
+export function getCustomRequestCapabilities(
+  provider: CustomProviderDefinition | null | undefined,
+  profile: ApiProfile,
+  edit: boolean,
+  family: 'gemini' | 'grok' | 'seedream' | null,
+): CustomRequestCapabilities | undefined {
   if (!provider) return undefined
   const model = resolveCustomProviderModel(provider, profile.model)
   const submit = edit ? model.editSubmit ?? model.submit : model.submit
@@ -36,7 +82,6 @@ export function getCustomRequestCapabilities(provider: CustomProviderDefinition 
     if (!maps('$inputImages.urls') && !maps(`$inputImages.urls.${inputLimit}`)) break
     urlSlots.add(inputLimit)
   }
-  const family = getImageModelFamily(profile)
   const sizeUsesRatio = model.imageSize?.mode === 'aspect-ratio' || (!model.imageSize && family !== null)
   const pixelSize = maps('$params.size') || maps('$size.pixels')
   const seedreamSize = !model.imageSize && family === 'seedream' && pixelSize

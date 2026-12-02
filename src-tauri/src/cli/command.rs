@@ -60,9 +60,17 @@ struct ParameterRanges {
     n: Range,
 }
 
+#[derive(serde::Deserialize)]
+struct ParameterDefs {
+    ranges: ParameterRanges,
+}
+
 fn parameter_ranges() -> ParameterRanges {
-    serde_json::from_str(include_str!("../../../src/lib/imageParameterRanges.json"))
-        .expect("图像参数范围配置无效")
+    serde_json::from_str::<ParameterDefs>(include_str!(
+        "../../../src/domain/image/parameterDefs.json"
+    ))
+    .expect("图像参数范围配置无效")
+    .ranges
 }
 
 #[derive(Debug, PartialEq)]

@@ -2,9 +2,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PARAMS, type AppSettings, type TaskParams, type TaskRecord } from '../types'
 import { createDefaultFalProfile, createDefaultOpenAIProfile, getActiveApiProfile, normalizeSettings } from './apiProfiles'
 import { callImageApi } from './api'
-import { getImageModelFields } from './imageModelParams'
-import { getImageParameterControls } from './imageParameterControls'
-import { normalizeParamsForSettings } from './paramCompatibility'
+import { getImageModelFields, resolveImageSpec, normalizeParamsForSettings } from '../domain/image'
 import { fetchProviderModels } from './providerModels'
 import { ensureImageCached } from './imageCache'
 import { installCliBridge } from './cliBridge'
@@ -154,7 +152,7 @@ describe('CLI 有效尺寸', () => {
       }],
     })
     for (const [size, effective, allowed] of [['1281×721', '1280x720', true], ['1535x1025', '1536x1024', false]] as const) {
-      const ui = getImageParameterControls(state.settings, profile, state.params)
+      const ui = resolveImageSpec(state.settings, profile, state.params)
       const error = ui.output.sizeError({ size })
       const query = (await send('get_parameters', { size })).result.data.profiles[0].models[0]
       const saved = await send('update_settings', { params: { size } })
@@ -187,7 +185,7 @@ describe('CLI 有效尺寸', () => {
       customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'image', body: { pixels: '$size.pixels' } } }],
     })
     const size = '4K'
-    const ui = getImageParameterControls(state.settings, getActiveApiProfile(state.settings), { ...state.params, size })
+    const ui = resolveImageSpec(state.settings, getActiveApiProfile(state.settings), { ...state.params, size })
     expect(ui.error).toContain('具体宽高')
     expect((await send('get_parameters', { size })).result.data.profiles[0].models[0].unavailable_reason).toBe(ui.error)
     expect((await send('update_settings', { params: { size } })).error).toBe(ui.error)
@@ -388,8 +386,8 @@ describe('可省略的模型参数', () => {
     }] })
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ image: 'YQ==' }))
     onTestFinished(() => fetch.mockRestore())
-    const controls = getImageParameterControls(state.settings, profile, state.params)
-    const option = controls.parameters[key].options!.find((item) => item.value === 'auto')
+    const controls = resolveImageSpec(state.settings, profile, state.params)
+    const option = controls.controls[key].options!.find((item) => item.value === 'auto')
     expect(controls.error).toBeNull()
     expect(option?.disabledReason).toContain(key)
     const query = (await send('get_parameters', {})).result.data.profiles[0].models[0]
@@ -414,10 +412,10 @@ describe('可省略的模型参数', () => {
       capabilityRules: [...(disabled ? [{ params: { output_format: false } }] : []), { when: { output_format: 'jpeg' }, params: { quality: false } }],
     }] })
     state.params = { ...DEFAULT_PARAMS, n: 2, quality: 'high' }
-    const controls = getImageParameterControls(state.settings, profile, state.params, { formatPolicy: 'draft' })
+    const controls = resolveImageSpec(state.settings, profile, state.params, { formatPolicy: 'draft' })
     expect(controls.error).toBeNull()
     expect(controls.params).toMatchObject({ output_format: 'jpeg', n: 2 })
-    expect(controls.parameters.quality.disabledReason).toBeTruthy()
+    expect(controls.controls.quality.disabledReason).toBeTruthy()
     const model = (await send('get_parameters', {})).result.data.profiles[0].models[0]
     expect(model.unavailable_reason).toBeUndefined()
     expect(model.parameters.output_format).toMatchObject({ enabled: false, value: 'jpeg' })
@@ -439,11 +437,11 @@ describe('可省略的模型参数', () => {
       capabilityRules: [{ params: { output_format: false, n: false }, reason: '使用接口默认值' }],
     }] })
     state.params = { ...DEFAULT_PARAMS, n: 4, output_format: 'webp' }
-    const controls = getImageParameterControls(state.settings, profile, state.params, { formatPolicy: 'draft' })
+    const controls = resolveImageSpec(state.settings, profile, state.params, { formatPolicy: 'draft' })
     expect(controls.error).toBeNull()
     expect(controls.params).toMatchObject({ n: 1, output_format: 'png' })
     expect(controls.output.canSplit).toBe(false)
-    expect(controls.parameters.frame_count.disabledReason).toBeTruthy()
+    expect(controls.controls.frame_count.disabledReason).toBeTruthy()
     const result = (await send('get_parameters', {})).result.data.profiles[0].models[0]
     expect(result.unavailable_reason).toBeUndefined()
     expect(result.parameters.n).toMatchObject({ value: 1, max: 1, enabled: false })
@@ -453,7 +451,7 @@ describe('可省略的模型参数', () => {
       expect((await send('generate_image', { prompt: 'example', ...patch })).error).toContain('使用接口默认值')
     }
     for (const format of ['gif', 'svg'] as const) {
-      expect(getImageParameterControls(state.settings, profile, { ...state.params, output_format: format }, { formatPolicy: 'retry' }).error).toBeTruthy()
+      expect(resolveImageSpec(state.settings, profile, { ...state.params, output_format: format }, { formatPolicy: 'retry' }).error).toBeTruthy()
     }
     expect(mocks.submitTask).not.toHaveBeenCalled()
     await send('generate_image', { prompt: 'example' })

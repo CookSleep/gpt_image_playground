@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PARAMS, type CustomProviderDefinition } from '../types'
 import { createDefaultOpenAIProfile, DEFAULT_SETTINGS, normalizeSettings } from './apiProfiles'
 import { callImageApi } from './api'
-import { getImageModelFields, getImageSearchSupport, getImageThinkingSupport } from './imageModelParams'
+import {
+  getImageModelFields, getImageSearchSupport, getImageThinkingSupport, getImageOutputOptions,
+  normalizeParamsForSettings,
+} from '../domain/image'
 import { parseImageSearchGrounding } from './imageSearch'
-import { getImageOutputOptions, normalizeParamsForSettings } from './paramCompatibility'
 
 afterEach(() => vi.restoreAllMocks())
 

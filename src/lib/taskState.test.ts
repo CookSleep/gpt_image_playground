@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PARAMS, IMAGE_PARAMETER_VALUES, IMAGE_THINKING_LEVELS } from '../types'
 import type { TaskParams, TaskRecord } from '../types'
+import { normalizeStoredTaskParams, pickActualParams } from '../domain/image'
 import {
   normalizeActualParams,
-  normalizeStoredTaskParams,
   normalizeTaskImageMetadata,
   createTaskDonePatch,
   createTaskErrorPatch,
@@ -15,7 +15,6 @@ import {
   mapRevisedPromptsByImage,
   markInterruptedRunningTasks,
 } from './taskState'
-import { pickActualParams } from './imageApiShared'
 
 it('草稿与响应接受定义表中的质量选项，各自处理未知值', () => {
   for (const quality of IMAGE_PARAMETER_VALUES.quality) {

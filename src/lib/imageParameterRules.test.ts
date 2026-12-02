@@ -2,9 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type ImageCapabilityRule } from '../types'
 import { callImageApi } from './api'
 import { getActiveApiProfile, normalizeSettings } from './apiProfiles'
-import { createImageCandidateEvaluator } from './imageParameterCandidate'
-import { getImageParameterControls } from './imageParameterControls'
-import { prepareImageRequest } from './paramCompatibility'
+import { resolveImageSpec, prepareImageRequest } from '../domain/image'
 
 function settings(rules: ImageCapabilityRule[], model = 'gpt-image-2.6-example', local = false) {
   return normalizeSettings({
@@ -24,17 +22,21 @@ describe('模型能力规则的请求参数', () => {
     const config = settings([{ when: { aspect_ratio: '16:9' }, params: { resolution: { excluded: ['4K'] } }, reason: '比例限制' }], 'gemini-3.1-flash-image-example')
     const provider = config.customProviders![0]
     const submit = { ...provider.submit, body: { ratio: '$params.aspect_ratio', resolution: '$params.resolution' } }
-    const { evaluate } = createImageCandidateEvaluator(getActiveApiProfile(config), { ...provider, submit }, DEFAULT_PARAMS, false)
-    expect(evaluate('16:9', '4K')).toMatchObject({ resolutionError: '比例限制', requestData: { aspect_ratio: '16:9', resolution: '4K' } })
-    expect(evaluate('16:9', '2K').dimensionError).toBeUndefined()
+    const mapped = { ...config, customProviders: [{ ...provider, submit }] }
+    const profile = getActiveApiProfile(mapped)
+    const params = { ...DEFAULT_PARAMS, aspect_ratio: '16:9', resolution: '4K' }
+    const requested = resolveImageSpec(mapped, profile, params, { formatPolicy: 'requested' })
+    expect(requested.error).toBe('比例限制')
+    expect(requested.output.requestData).toMatchObject({ aspect_ratio: '16:9', resolution: '4K' })
+    expect(requested.resolveSizeSelection({ resolution: '2K' }).error).toBeUndefined()
   })
 
   it('查询和提交都读取实际参考图数量和遮罩', () => {
     const config = settings([{ when: { mask: true, input_image_count: { min: 2 } }, params: { quality: { allowed: ['low'] } } }])
     const profile = getActiveApiProfile(config)
     const params = { ...DEFAULT_PARAMS, quality: 'high' as const }
-    expect(getImageParameterControls(config, profile, params, { inputImageCount: 1 }).output.maskDisabledReason).toBeUndefined()
-    const controls = getImageParameterControls(config, profile, params, { inputImageCount: 2, hasMask: true })
+    expect(resolveImageSpec(config, profile, params, { inputImageCount: 1 }).output.maskDisabledReason).toBeUndefined()
+    const controls = resolveImageSpec(config, profile, params, { inputImageCount: 2, hasMask: true })
     expect(controls.output.maskDisabledReason).toBeUndefined()
     expect(controls.output.valueReason('quality', 'high')).toContain('quality')
     expect(prepareImageRequest(config, profile, params, 2, false, undefined, true).error).toContain('quality')
@@ -45,8 +47,8 @@ describe('模型能力规则的请求参数', () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ image: 'aW1hZ2U=' })))
     const config = settings([{ params: { google_search: { required: true, allowed: [value] } } }], 'gemini-3.1-flash-image-example')
     const params = { ...DEFAULT_PARAMS, google_search: value }
-    const controls = getImageParameterControls(config, getActiveApiProfile(config), params)
-    expect(controls.parameters.google_search.disabledReason).toBeUndefined()
+    const controls = resolveImageSpec(config, getActiveApiProfile(config), params)
+    expect(controls.controls.google_search.disabledReason).toBeUndefined()
     expect(controls.output.valueReason('google_search', !value)).toBeTruthy()
     expect(controls.output.capabilityError).toBeUndefined()
     await callImageApi({ settings: config, params, prompt: 'example', inputImageDataUrls: [] })
@@ -64,7 +66,7 @@ describe('模型能力规则的请求参数', () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ image: 'aW1hZ2U=' })))
     const config = settings([{ when: { background: 'opaque' }, params: { n: { max: 1 } } }], 'gpt-image-2.6-example', true)
     const params = { ...DEFAULT_PARAMS, n: 3, background: 'transparent' as const, transparent_output: true }
-    const controls = getImageParameterControls(config, getActiveApiProfile(config), params)
+    const controls = resolveImageSpec(config, getActiveApiProfile(config), params)
     expect(controls.output.limit).toBe(1)
     expect(controls.output.requestData).toMatchObject({ n: 1, background: 'opaque', transparent_output: true })
     await callImageApi({ settings: config, params, prompt: 'example', inputImageDataUrls: [] })
@@ -82,7 +84,7 @@ describe('模型能力规则的请求参数', () => {
     const config = settings([{ params: { size: { required: true } } }])
     const profile = { ...getActiveApiProfile(config), codexCli: true }
     const params = { ...DEFAULT_PARAMS, size: '1024x1024' }
-    expect(getImageParameterControls(config, profile, params).parameters.size.disabledReason).toBeUndefined()
+    expect(resolveImageSpec(config, profile, params).controls.size.disabledReason).toBeUndefined()
     expect(prepareImageRequest(config, profile, params, 0).error).toContain('size')
   })
 
@@ -90,8 +92,8 @@ describe('模型能力规则的请求参数', () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ image: 'aW1hZ2U=' }))
     const config = settings([{ params: { n: { max: 1 } } }, { when: { n: 1 }, params: { quality: false } }])
     const params = { ...DEFAULT_PARAMS, n: 4 }
-    const controls = getImageParameterControls(config, getActiveApiProfile(config), params)
-    expect(controls.parameters.quality.disabledReason).toBeTruthy()
+    const controls = resolveImageSpec(config, getActiveApiProfile(config), params)
+    expect(controls.controls.quality.disabledReason).toBeTruthy()
     expect(controls.output.requestData).toHaveProperty('n', 1)
     await callImageApi({ settings: config, params, prompt: 'example', inputImageDataUrls: [] })
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).not.toHaveProperty('quality')
@@ -103,9 +105,9 @@ describe('模型能力规则的请求参数', () => {
     const provider = config.customProviders[0]
     provider.submit.body = { ...provider.submit.body, count: '$params.n' }
     const params = { ...DEFAULT_PARAMS, n: 4 }
-    const controls = getImageParameterControls(config, getActiveApiProfile(config), params)
+    const controls = resolveImageSpec(config, getActiveApiProfile(config), params)
     expect(controls.params).toMatchObject({ n: 1, background: 'opaque' })
-    expect(controls.parameters.n.max).toBe(1)
+    expect(controls.controls.n.max).toBe(1)
     await callImageApi({ settings: config, params, prompt: 'example', inputImageDataUrls: [] })
     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({ background: 'opaque', count: 1 })
   })
@@ -117,10 +119,10 @@ describe('模型能力规则的请求参数', () => {
       { when: key === 'n' ? { n: 1 } : { output_format: 'png' }, params: { quality: false } },
     ])
     const params = { ...DEFAULT_PARAMS, n: 2, quality: 'high' as const }
-    const controls = getImageParameterControls(config, getActiveApiProfile(config), params)
+    const controls = resolveImageSpec(config, getActiveApiProfile(config), params)
     expect(controls.error).toBeNull()
-    expect(controls.parameters[key].disabledReason).toBeTruthy()
-    expect(controls.parameters.quality.disabledReason).toBeTruthy()
+    expect(controls.controls[key].disabledReason).toBeTruthy()
+    expect(controls.controls.quality.disabledReason).toBeTruthy()
     await callImageApi({ settings: config, params, prompt: 'example', inputImageDataUrls: [] })
     expect(fetch).toHaveBeenCalledOnce()
     const body = JSON.parse(String(fetch.mock.calls[0][1]?.body))
@@ -173,7 +175,7 @@ describe('模型能力规则的请求参数', () => {
   it('已禁用的质量不会触发按质量限制出图数量的规则', () => {
     const config = settings([{ params: { quality: false } }, { when: { quality: 'high' }, params: { n: { max: 1 } } }])
     const params = { ...DEFAULT_PARAMS, quality: 'high' as const, n: 3 }
-    const controls = getImageParameterControls(config, getActiveApiProfile(config), params)
+    const controls = resolveImageSpec(config, getActiveApiProfile(config), params)
     expect(controls.output.limit).toBeGreaterThan(1)
     expect(controls.output.requestData).toHaveProperty('n', 3)
     expect(controls.output.requestData).not.toHaveProperty('quality')
@@ -183,7 +185,7 @@ describe('模型能力规则的请求参数', () => {
     const fetch = vi.spyOn(globalThis, 'fetch')
     const config = settings([{ when: { quality: 'high' }, params: { n: { max: 1 } } }, { when: { n: 1 }, params: { quality: false } }])
     const params = { ...DEFAULT_PARAMS, n: 3, quality: 'high' as const }
-    expect(getImageParameterControls(config, getActiveApiProfile(config), params).output.parameterError).toContain('冲突')
+    expect(resolveImageSpec(config, getActiveApiProfile(config), params).output.parameterError).toContain('冲突')
     await expect(callImageApi({ settings: config, params, prompt: 'example', inputImageDataUrls: [] })).rejects.toThrow('冲突')
     expect(fetch).not.toHaveBeenCalled()
   })

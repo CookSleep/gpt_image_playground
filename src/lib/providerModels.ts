@@ -2,7 +2,7 @@ import type { ApiProfile, CustomProviderDefinition } from '../types'
 import { BUILT_IN_PROVIDER_IDS, DEFAULT_FAL_BASE_URL } from './apiProfiles'
 import { buildApiUrl, readClientDevProxyConfig } from './devProxy'
 import { getApiErrorMessage } from './imageApiShared'
-import { getByPath } from './imageProviderMappings'
+import { getByPath } from '../domain/image'
 import { apiFetch } from './platform'
 
 export async function fetchProviderModels(profile: ApiProfile, useProxy: boolean, signal: AbortSignal, mapping?: CustomProviderDefinition['modelList']) {

@@ -57,13 +57,14 @@ import { showBrowserNotification } from './lib/browserNotification'
 import { IMAGE_FETCH_CORS_HINT, isHttpUrl } from './lib/imageApiShared'
 import { getFalErrorMessage, getFalQueuedImageResult } from './lib/falAiImageApi'
 import { getCustomQueuedImageResult } from './lib/openaiCompatibleImageApi'
-import { OPENAI_IMAGE_TASK_PROVIDER, resolveCustomProviderModel, usesCompatibleImageTaskProtocol } from './lib/imageProviderMappings'
+import {
+  resolveCustomProviderModel, getInputImageProfile, getImageSearchPreferences, resolveImageSpec,
+  prepareImageRequest, getImageEditSupport, prepareAgentImageRequest,
+} from './domain/image'
+import { OPENAI_IMAGE_TASK_PROVIDER, usesCompatibleImageTaskProtocol } from './lib/imageProviderMappings'
 import { toApiInputImageDataUrl, validateMaskMatchesImage } from './lib/canvasImage'
 import { getInputImageUrls, persistTaskInputImages, toReferenceImage } from './lib/inputImages'
-import { getInputImageProfile } from './lib/inputImageLimits'
 import { orderInputImagesForMask } from './lib/mask'
-import { getImageSearchPreferences } from './lib/imageSearch'
-import { resolveImageParameters, prepareImageRequest, getImageEditSupport, prepareAgentImageRequest } from './lib/paramCompatibility'
 import { runWithConcurrency, splitBatchPrompts } from './lib/batchPrompts'
 import { removeKeyedBackgroundFromDataUrl } from './lib/transparentImage'
 import { blobToDataUrl, fileToDataUrl } from './lib/dataUrl'
@@ -1794,7 +1795,7 @@ export async function initStore() {
 /** 命令行提交使用校验时的配置和参数，多条提示词按批量提交。 */
 export interface SubmitInput {
   settings: AppSettings
-  prepared: ReturnType<typeof resolveImageParameters>
+  prepared: ReturnType<typeof resolveImageSpec>
   prompts: string[]
   inputImages: InputImage[]
   inputImageUrls: (string | null)[]
@@ -1860,7 +1861,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
   }
   const inputImageUrls = input?.inputImageUrls ?? getInputImageUrls(orderedInputImages, state.imageSourceUrls)
   const requestSettings = createSettingsForApiProfile(normalizedSettings, activeProfile)
-  const prepared = input?.prepared ?? resolveImageParameters(requestSettings, activeProfile, state.params, {
+  const prepared = input?.prepared ?? resolveImageSpec(requestSettings, activeProfile, state.params, {
     inputImageCount: orderedInputImages.length, inputImageUrls, hasMask: Boolean(maskDraft), formatPolicy: 'draft',
   })
   if (prepared.error) {
@@ -4027,7 +4028,7 @@ export async function retryTask(task: TaskRecord) {
   if (!source || isTaskActive(source)) return
   const activeProfile = getActiveApiProfile(settings)
   const inputImageUrls = source.inputImageIds.map((id, idx) => idx === 0 && source.markupImageId ? null : state.imageSourceUrls[id] ?? null)
-  const prepared = resolveImageParameters(settings, activeProfile, { ...source.params, ...source.searchPreferences }, {
+  const prepared = resolveImageSpec(settings, activeProfile, { ...source.params, ...source.searchPreferences }, {
     inputImageCount: source.inputImageIds.length, hasMask: Boolean(source.maskImageId), formatPolicy: 'retry', explicitParams: {},
     inputImageUrls,
   })
@@ -4116,7 +4117,7 @@ export async function reuseConfig(task: TaskRecord) {
 
   // 同时恢复参数和输入，让编辑任务始终按已恢复的参考图及遮罩计算。
   const requested = { ...task.params, ...task.searchPreferences }
-  const restored = resolveImageParameters(paramsSettings, getActiveApiProfile(paramsSettings), requested, {
+  const restored = resolveImageSpec(paramsSettings, getActiveApiProfile(paramsSettings), requested, {
     inputImageCount: inputImages.length, hasMask: Boolean(maskDraft), formatPolicy: 'draft',
   })
   useStore.setState((state) => {

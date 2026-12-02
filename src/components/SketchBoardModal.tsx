@@ -7,8 +7,7 @@ import { canvasToBlob, loadImage } from '../lib/canvasImage'
 import { blobToDataUrl } from '../lib/dataUrl'
 import { storeImage } from '../lib/db'
 import { cacheImage, ensureImageCached } from '../lib/imageCache'
-import { getInputImageProfile } from '../lib/inputImageLimits'
-import { supportsImageMarkup } from '../lib/imageModels'
+import { getInputImageProfile, supportsImageMarkup } from '../domain/image'
 import {
   SKETCH_FONT_FAMILY,
   SKETCH_HANDLES,

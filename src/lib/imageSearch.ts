@@ -1,8 +1,4 @@
-import type { ImageSearchGrounding, TaskParams } from '../types'
-
-export function getImageSearchPreferences(params: Pick<TaskParams, 'google_search' | 'image_search'>) {
-  return { google_search: params.google_search === true, image_search: params.image_search === true }
-}
+import type { ImageSearchGrounding } from '../types'
 
 export function parseImageSearchGrounding(value: unknown): ImageSearchGrounding | undefined {
   if (!value || typeof value !== 'object') return undefined

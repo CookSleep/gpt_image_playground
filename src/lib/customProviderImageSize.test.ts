@@ -3,9 +3,7 @@ import { DEFAULT_PARAMS, type CustomProviderDefinition, type TaskRecord } from '
 import { callImageApi } from './api'
 import { getActiveApiProfile, importCustomProviderSettingsFromJson, normalizeCustomProviderDefinition, normalizeSettings } from './apiProfiles'
 import { getImageActualParams } from './imageActualParams'
-import { getImageModelOptions } from './imageModelParams'
-import { resolveCustomProviderModel } from './imageProviderMappings'
-import { normalizeParamsForSettings } from './paramCompatibility'
+import { getImageModelOptions, resolveCustomProviderModel, normalizeParamsForSettings } from '../domain/image'
 
 const provider: CustomProviderDefinition = {
   id: 'custom-size', name: '尺寸配置',

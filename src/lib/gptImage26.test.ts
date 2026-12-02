@@ -3,9 +3,10 @@ import { DEFAULT_PARAMS, type ApiProfile } from '../types'
 import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './apiProfiles'
 import { callImageApi } from './api'
 import { appendModerationDetails } from './imageApiShared'
-import { DEFAULT_SVG_MODEL, isGptImage25PlusModel, isGptImage26PlusModel } from './imageModels'
-import { normalizeParamsForSettings, getImageOutputOptions } from './paramCompatibility'
-import { getParamDisabledReasons } from './imageModelRules'
+import {
+  DEFAULT_SVG_MODEL, isGptImage25PlusModel, isGptImage26PlusModel, normalizeParamsForSettings,
+  getImageOutputOptions, resolveImageSpec,
+} from '../domain/image'
 
 function createSettings(patch: Partial<ApiProfile>) {
   const profile = createDefaultOpenAIProfile({ apiKey: 'test-key', streamImages: false, ...patch })
@@ -96,11 +97,11 @@ describe('GPT Image 2.6 parameter compatibility', () => {
 
   it('uses default image capabilities when the Responses image model is omitted', () => {
     const profile = getActiveApiProfile(createSettings({ apiMode: 'responses', model: 'gpt-image-2.6-sunburst', imageGenerationModel: '' }))
-    expect(getParamDisabledReasons(profile)).toMatchObject({
-      complexity: undefined,
-      gif: undefined,
-      svg: undefined,
-    })
+    const { controls } = resolveImageSpec(createSettings({ apiMode: 'responses' }), profile, DEFAULT_PARAMS)
+    expect(controls.complexity.disabledReason).toBeUndefined()
+    for (const value of ['gif', 'svg']) {
+      expect(controls.output_format.options).toContainEqual(expect.objectContaining({ value, disabledReason: undefined }))
+    }
   })
 })
 

@@ -2,7 +2,7 @@ import { getActiveApiProfile, normalizeSettings } from './apiProfiles'
 import { composeMarkupDataUrl, toApiInputImageDataUrl } from './canvasImage'
 import { callFalAiImageApi } from './falAiImageApi'
 import { callGoogleImageApi } from './googleImageApi'
-import { supportsImageMarkup } from './imageModels'
+import { supportsImageMarkup } from '../domain/image'
 import { callOpenAICompatibleImageApi } from './openaiCompatibleImageApi'
 import { prepareImageApiRequest, type CallApiOptions, type CallApiResult } from './imageApiShared'
 
