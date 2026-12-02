@@ -4,12 +4,12 @@ on:
   push:
     branches:
       - main
-    tags: ['v*']
     paths:
       - package.json
-  workflow_run:
-    workflows: ['Build Desktop Client']
-    types: [completed]
+  workflow_call:
+    secrets:
+      VITE_DEFAULT_API_URL:
+        required: false
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,6 @@ concurrency:
 
 jobs:
   release:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.release.outputs.deploy }}
@@ -37,7 +36,6 @@ jobs:
         env:
           BEFORE_SHA: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
-          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
           if ! gh api --silent "repos/$GITHUB_REPOSITORY/pages"; then
             echo "GitHub Pages is not enabled. Skipping GitHub Pages deployment."
@@ -45,21 +43,8 @@ jobs:
             exit 0
           fi
 
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_REF" == refs/tags/v* ]]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # 配置了签名私钥时，推送 tag 先构建客户端，构建成功后由 workflow_run 部署；未配置时推送 tag 直接部署
-          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
-            [[ -n "$SIGNING_KEY" ]] && deploy=true || deploy=false
-            echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            [[ -z "$SIGNING_KEY" ]] && deploy=true || deploy=false
-            [[ "$deploy" == false ]] && echo "Signing key is set. GitHub Pages deployment will run after the desktop client build."
-            echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -84,8 +69,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
 
       - uses: actions/setup-node@v7
         with:
