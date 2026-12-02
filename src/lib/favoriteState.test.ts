@@ -63,6 +63,14 @@ describe('favorite collection normalization', () => {
     expect(resolveDefaultFavoriteCollectionId([createDefaultFavoriteCollection(10), collectionA], 'missing')).toBe(DEFAULT_FAVORITE_COLLECTION_ID)
   })
 
+  it('从备份恢复默认收藏夹名称并保留本机已改名的收藏夹', () => {
+    const initial = createDefaultFavoriteCollection(100)
+    const saved = { ...createDefaultFavoriteCollection(10), name: '旧作品', updatedAt: 20 }
+    expect(mergeFavoriteCollections([initial], [saved]).collections).toEqual([saved])
+    const edited = { ...initial, name: '本机作品', updatedAt: 110 }
+    expect(mergeFavoriteCollections([edited], [saved]).collections).toEqual([edited])
+  })
+
   it('merges imports by ID while retaining collections with equal names', () => {
     const result = mergeFavoriteCollections([collectionA], [
       { ...collectionA, name: '导入覆盖' },

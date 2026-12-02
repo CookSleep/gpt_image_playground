@@ -142,7 +142,10 @@ export function normalizeLoadedFavoriteState(tasks: TaskRecord[], collections: u
 export function mergeFavoriteCollections(current: FavoriteCollection[], imported: unknown, now = Date.now()) {
   const importedCollections = normalizeFavoriteCollections(imported, now)
   if (!importedCollections.length) return { collections: current, importedCollections }
-  const collections = ensureDefaultFavoriteCollection(normalizeFavoriteCollections([...current, ...importedCollections], now), now)
+  const importedDefault = importedCollections.find((item) => item.id === DEFAULT_FAVORITE_COLLECTION_ID)
+  const local = current.map((item) => importedDefault && item.id === importedDefault.id
+    && item.name === DEFAULT_FAVORITE_COLLECTION_NAME && item.createdAt === item.updatedAt ? importedDefault : item)
+  const collections = ensureDefaultFavoriteCollection(normalizeFavoriteCollections([...local, ...importedCollections], now), now)
   return { collections, importedCollections }
 }
 
