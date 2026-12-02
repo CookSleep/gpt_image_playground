@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type TaskRecord } from './types'
 import * as db from './lib/db'
 import * as cache from './lib/imageCache'
-import * as fal from './lib/falAiImageApi'
+import * as fal from './providers/fal'
 
 it('会话首次迁移写入失败时保留本地副本，继续恢复任务，后续保存成功后移除副本', async () => {
   const key = 'gpt-image-playground'

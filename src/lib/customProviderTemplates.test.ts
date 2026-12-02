@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, OUTPUT_FORMATS, type CustomProviderSubmitMapping, type TaskParams } from '../types'
-import { callImageApi } from './api'
+import { callImageApi } from '../providers/registry'
 import { resolveImageSpec, getImageEditSupport, getImageOutputOptions, normalizeParamsForSettings } from '../domain/image'
-import { getActiveApiProfile, importCustomProviderSettingsFromJson, normalizeSettings } from './apiProfiles'
+import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
+import { importCustomProviderSettingsFromJson } from '../providers/presetMerge'
 
 function settings(submit: CustomProviderSubmitMapping, model = 'example-image') {
   return normalizeSettings({

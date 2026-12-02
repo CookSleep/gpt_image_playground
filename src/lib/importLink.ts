@@ -1,6 +1,7 @@
-import { shouldReturnBase64 } from './apiProfiles'
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings } from '../types'
-import { createDefaultOpenAIProfile, getApiProviderLabel, getCustomProviderDefinition, normalizeSettings } from './apiProfiles'
+import { isRecord } from './isRecord'
+import { createDefaultOpenAIProfile, getApiProviderLabel, getCustomProviderDefinition, shouldReturnBase64 } from '../providers/profileConfig'
+import { normalizeSettings } from '../store/settingsSchema'
 import { normalizeBaseUrl } from './devProxy'
 import { getPresetConfig } from './presetConfig'
 import { readRuntimeEnv } from './runtimeEnv'
@@ -43,10 +44,6 @@ export const DEEP_LINK_PROTOCOL = 'gpt-image-playground:'
 export function getProfileImportBaseUrl(client: boolean, href: string, webAppUrl = WEB_APP_URL) {
   if (!client) return href
   return webAppUrl ? `${webAppUrl}/` : `${DEEP_LINK_PROTOCOL}//`
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
 function isHttpUrl(value: string | null) {

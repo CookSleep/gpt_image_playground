@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PARAMS, type AppSettings, type TaskParams, type TaskRecord } from '../types'
-import { createDefaultFalProfile, createDefaultOpenAIProfile, getActiveApiProfile, normalizeSettings } from './apiProfiles'
-import { callImageApi } from './api'
+import { createDefaultFalProfile, createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
+import { callImageApi, fetchProviderModels } from '../providers/registry'
 import { getImageModelFields, resolveImageSpec, normalizeParamsForSettings } from '../domain/image'
-import { fetchProviderModels } from './providerModels'
 import { ensureImageCached } from './imageCache'
 import { installCliBridge } from './cliBridge'
 
@@ -22,7 +22,10 @@ let state: {
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke, isTauri: () => false }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }))
-vi.mock('./providerModels', () => ({ fetchProviderModels: vi.fn() }))
+vi.mock('../providers/registry', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../providers/registry')>(),
+  fetchProviderModels: vi.fn(),
+}))
 vi.mock('./networkProxy', () => ({ getProxySetting: async () => ({ mode: 'system', url: '' }), setProxySetting: vi.fn() }))
 vi.mock('./imageCache', () => ({ ensureImageCached: vi.fn(), ensureImageDimensionsCached: mocks.dimensions }))
 vi.mock('../store', () => ({

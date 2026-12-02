@@ -3,9 +3,8 @@ import {
   createDefaultFalProfile,
   createDefaultOpenAIProfile,
   DEFAULT_IMAGES_MODEL,
-  DEFAULT_SETTINGS,
-  normalizeSettings,
-} from './apiProfiles'
+} from '../providers/profileConfig'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { buildSettingsFromUrlParams, clearUrlSettingParams, getExplicitUrlSettingsIds, hasUrlSettingParams } from './urlSettings'
 import { buildApiUrl } from './devProxy'
 
@@ -18,7 +17,7 @@ async function importPresetConfigOnlyUrlSettings(options: { locked?: boolean, mu
   vi.stubEnv('VITE_SHOW_PRESET_CONFIG_ONLY', 'true')
   if (options.locked) vi.stubEnv('VITE_LOCK_PRESET_CONFIG_PARAMS', 'true')
   vi.stubEnv('VITE_DEFAULT_API_URL', 'https://default.example.com/v1')
-  const apiProfiles = await import('./apiProfiles')
+  const apiProfiles = await import('../providers')
   const presetConfig = await import('./presetConfig')
   presetConfig.setPresetConfig({
     customProviders: [],
@@ -917,7 +916,7 @@ describe('URL settings params', () => {
   it('preserves a trailing slash when overriding a custom preset API URL', async () => {
     vi.resetModules()
     vi.stubEnv('VITE_SHOW_PRESET_CONFIG_ONLY', 'true')
-    const apiProfiles = await import('./apiProfiles')
+    const apiProfiles = await import('../providers')
     const presetConfig = await import('./presetConfig')
     const provider = {
       id: 'custom-preset',
@@ -1076,7 +1075,7 @@ describe('additional profile URL parameters', () => {
 
   it.each([false, true])('respects preset parameter locking: %s', async (locked) => {
     const mod = await importPresetConfigOnlyUrlSettings({ locked })
-    const profiles = await import('./apiProfiles')
+    const profiles = await import('../providers')
     const current = profiles.normalizeSettings({ profiles: [profiles.createDefaultOpenAIProfile()] })
     const result = profiles.normalizeSettings({ ...current, ...mod.buildSettingsFromUrlParams(current, new URLSearchParams(query)) })
     if (locked) expect(result.profiles[0]).toEqual(current.profiles[0])

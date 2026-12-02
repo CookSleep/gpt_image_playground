@@ -1,4 +1,5 @@
 import type { AgentConversation, AgentInputDraft, AgentRound, AppMode, InputImage, MaskDraft } from '../types'
+import { isRecord } from './isRecord'
 import { getAgentRoundPath, remapAgentRoundMentionsForPathChange } from './agentConversationState'
 import { remapImageMentionsForOrder } from './promptImageMentions'
 
@@ -28,10 +29,6 @@ export function isAgentEditComposerCurrent(initial: AgentInputDraftState, state:
 
 export function removeConversationInputDrafts(drafts: Record<string, AgentInputDraft>, id: string) {
   return Object.fromEntries(Object.entries(drafts).filter(([key]) => getAgentDraftOwner(key).conversationId !== id))
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
 function normalizeInputImages(value: unknown): InputImage[] {

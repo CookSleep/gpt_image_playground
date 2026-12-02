@@ -23,11 +23,11 @@ vi.mock('./dbTauri', async (importOriginal) => ({
   getImageStats: mocks.getImageStats,
 }))
 
-import { DEFAULT_SETTINGS } from './apiProfiles'
+import { DEFAULT_SETTINGS } from '../store/settingsSchema'
 import { dataUrlToPayload } from './dbTauri'
 import { getExportImageSizes, readExportImages } from './exportImages'
 import { buildExportZip, getExportFileEstimatedBytes, readExportZip, readExportZipFileAsDataUrl } from './exportZip'
-import { getDataUrlDecodedByteSize } from './imageApiShared'
+import { getDataUrlDecodedByteSize } from '../providers/imagePipeline'
 
 // 按 dataUrl 解码后的字节数估算，作为只取文件大小估算的对照
 const estimateFromDataUrl = (image: StoredImage, thumbnail?: StoredImageThumbnail) => getExportFileEstimatedBytes(

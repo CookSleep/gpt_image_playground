@@ -21,11 +21,11 @@ vi.mock('./imageBlob', async (importOriginal) => ({
   getStoredThumbnailRecord: mocks.getStoredThumbnailRecord,
 }))
 
-import { DEFAULT_SETTINGS } from './apiProfiles'
+import { DEFAULT_SETTINGS } from '../store/settingsSchema'
 import { getExportImageSizes, readExportImages } from './exportImages'
 import { buildExportZip, getExportFileEstimatedBytes, readExportZip } from './exportZip'
 import { dataUrlToBytes } from './dataUrl'
-import { getDataUrlDecodedByteSize } from './imageApiShared'
+import { getDataUrlDecodedByteSize } from '../providers/imagePipeline'
 import { toImageRecord, toThumbnailRecord } from './imageBlob'
 
 // 按 dataUrl 解码后的字节数估算，作为只取文件大小估算的对照

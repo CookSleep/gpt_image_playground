@@ -3,7 +3,7 @@ import { type ApiProfile, type AppSettings, type BatchProgress, type BatchPrompt
 import { DEFAULT_BATCH_PROMPT_CONCURRENCY, normalizeBatchPromptConcurrency } from '../../lib/batchPrompts'
 import { isTauri } from '../../lib/platform'
 import { getImageParameterPatch, type resolveImageSpec } from '../../domain/image'
-import type { ApiProfileModelGroup } from '../../lib/apiProfiles'
+import type { ApiProfileModelGroup } from '../../providers/profileConfig'
 import { useHintTooltip } from '../../hooks/useHintTooltip'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
 import Select from '../Select'

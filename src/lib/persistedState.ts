@@ -1,11 +1,13 @@
 import { type AgentConversation, type AgentInputDraft, type AppMode, type AppSettings, type FavoriteCollection, type InputImage, type MaskDraft, type PresetConfig, type TaskParams } from '../types'
-import { normalizePresetAgent, normalizeSettings } from './apiProfiles'
+import { isPlainRecord } from './isRecord'
+import { normalizePresetAgent } from '../providers/presetMerge'
+import { normalizeSettings } from '../store/settingsSchema'
 import { normalizeAgentConversations } from './agentConversationState'
 import { ensureDefaultFavoriteCollection, normalizeFavoriteCollections, resolveDefaultFavoriteCollectionId } from './favoriteState'
 import { cleanStaleAgentInputDrafts, getPersistableAgentInputDrafts, isEmptyAgentInputDraft, normalizeAgentInputDraft, normalizeAgentInputDrafts, normalizeAgentInputDraftsByKey, saveGalleryInputDraft } from './inputDraftState'
 import { getPersistableAgentConversations, stripPersistedAgentConversations } from './agentResponseState'
 import { normalizeStoredTaskParams } from '../domain/image'
-import { isHttpUrl } from './imageApiShared'
+import { isHttpUrl } from '../providers/imagePipeline'
 
 export interface PersistedAppState {
   settings: AppSettings
@@ -64,12 +66,6 @@ export interface PersistedStateMergePlan {
   shouldMigrateAgentConversations: boolean
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const proto = Object.getPrototypeOf(value)
-  return proto === Object.prototype || proto === null
-}
-
 function normalizeStringArray(value: unknown, fallback: string[]) {
   if (!Array.isArray(value)) return fallback
   return value.filter((item): item is string => typeof item === 'string')
@@ -113,7 +109,7 @@ export function createPersistedState(state: PersistedStateSource, includeLegacyA
 }
 
 export function migratePersistedState(persistedState: unknown, _version?: number): unknown {
-  if (!isRecord(persistedState)) return persistedState
+  if (!isPlainRecord(persistedState)) return persistedState
   return {
     ...persistedState,
     agentConversations: stripPersistedAgentConversations(persistedState.agentConversations),
@@ -125,10 +121,10 @@ export function normalizePersistedState(
   fallback: PersistedStateFallback,
   now = Date.now(),
 ): PersistedStateMergePlan | null {
-  if (!isRecord(persistedState)) return null
+  if (!isPlainRecord(persistedState)) return null
 
   const settings = normalizeSettings(persistedState.settings ?? fallback.settings)
-  const previousPresetConfig = isRecord(persistedState.previousPresetConfig) && Array.isArray(persistedState.previousPresetConfig.profiles)
+  const previousPresetConfig = isPlainRecord(persistedState.previousPresetConfig) && Array.isArray(persistedState.previousPresetConfig.profiles)
     ? (() => {
         const normalized = normalizeSettings(persistedState.previousPresetConfig)
         const agent = normalizePresetAgent(persistedState.previousPresetConfig.agent, normalized.profiles)
@@ -180,7 +176,7 @@ export function normalizePersistedState(
       previousPresetConfig,
       dismissedPresetProfileIds: normalizeStringArray(persistedState.dismissedPresetProfileIds, fallback.dismissedPresetProfileIds ?? []),
       dismissedPresetProviderIds: normalizeStringArray(persistedState.dismissedPresetProviderIds, fallback.dismissedPresetProviderIds ?? []),
-      params: isRecord(persistedState.params) ? normalizeStoredTaskParams(persistedState.params, fallback.params) : fallback.params,
+      params: isPlainRecord(persistedState.params) ? normalizeStoredTaskParams(persistedState.params, fallback.params) : fallback.params,
       dismissedCodexCliPrompts: normalizeStringArray(persistedState.dismissedCodexCliPrompts, fallback.dismissedCodexCliPrompts),
       appMode,
       galleryInputDraft: galleryInputDraft && !isEmptyAgentInputDraft(galleryInputDraft) ? galleryInputDraft : null,
@@ -195,7 +191,7 @@ export function normalizePersistedState(
       supportPromptDismissed: Boolean(persistedState.supportPromptDismissed),
       supportPromptOpen: Boolean(persistedState.supportPromptOpen),
       supportPromptSkippedForImportedData: Boolean(persistedState.supportPromptSkippedForImportedData),
-      imageSourceUrls: isRecord(persistedState.imageSourceUrls)
+      imageSourceUrls: isPlainRecord(persistedState.imageSourceUrls)
         ? Object.fromEntries(Object.entries(persistedState.imageSourceUrls).filter((entry): entry is [string, string] => isHttpUrl(entry[1])))
         : {},
       prompt: activeDraft?.prompt ?? '',

@@ -1,11 +1,8 @@
 import type { AgentConversation, AgentRound, ResponsesApiResponse, ResponsesOutputItem, TaskRecord } from '../types'
+import { isRecord } from './isRecord'
 import { parseBatchImageCallArguments } from './agentApi'
 import { normalizeResponsesOutputItems } from './responsesOutputState'
 import { getGeneratedImageCount, getTaskLifecycle, isTaskActive } from './taskState'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
 
 function getPersistableResponseOutputItem(item: ResponsesOutputItem): ResponsesOutputItem {
   if (item.type !== 'image_generation_call' || item.result == null) return item

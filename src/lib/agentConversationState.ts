@@ -1,4 +1,5 @@
 import { DEFAULT_PARAMS, type AgentConversation, type AgentMessage, type AgentRound, type ApiProfile, type AppSettings, type TaskParams, type ResponsesOutputItem, type TaskRecord } from '../types'
+import { isPlainRecord } from './isRecord'
 import { normalizeStoredTaskParams, getImageSearchPreferences } from '../domain/image'
 import { getAgentRoundResponseOutput } from './agentResponseState'
 import { stripImageMentionMarkers } from './promptImageMentions'
@@ -40,14 +41,8 @@ function normalizeStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const proto = Object.getPrototypeOf(value)
-  return proto === Object.prototype || proto === null
-}
-
 function normalizeAgentRound(value: unknown, fallbackIndex: number): AgentRound | null {
-  if (!isRecord(value)) return null
+  if (!isPlainRecord(value)) return null
   const round = value as Partial<AgentRound>
   if (typeof round.id !== 'string' || !round.id) return null
   if (typeof round.userMessageId !== 'string' || !round.userMessageId) return null
@@ -58,11 +53,11 @@ function normalizeAgentRound(value: unknown, fallbackIndex: number): AgentRound 
     ? round.status
     : 'done'
   const outputTaskIds = normalizeStringArray(round.outputTaskIds)
-  const taskPrompts = isRecord(round.outputTaskPrompts)
+  const taskPrompts = isPlainRecord(round.outputTaskPrompts)
     ? Object.entries(round.outputTaskPrompts).filter(([id, prompt]) => typeof prompt === 'string' && outputTaskIds.includes(id))
     : []
   // 宽度用于分配回放数组，限制备份中异常计数的内存开销
-  const taskWidths = isRecord(round.deletedOutputTaskWidths)
+  const taskWidths = isPlainRecord(round.deletedOutputTaskWidths)
     ? Object.entries(round.deletedOutputTaskWidths).filter(([id, width]) =>
         outputTaskIds.includes(id) && Number.isSafeInteger(width) && width >= 0 && width <= 10000)
     : []
@@ -80,10 +75,10 @@ function normalizeAgentRound(value: unknown, fallbackIndex: number): AgentRound 
     maskTargetImageId: typeof round.maskTargetImageId === 'string' ? round.maskTargetImageId : null,
     maskImageId: typeof round.maskImageId === 'string' ? round.maskImageId : null,
     outputTaskIds,
-    ...(isRecord(round.textProfile) && typeof round.textProfile.id === 'string' && typeof round.textProfile.model === 'string'
+    ...(isPlainRecord(round.textProfile) && typeof round.textProfile.id === 'string' && typeof round.textProfile.model === 'string'
       ? { textProfile: { id: round.textProfile.id, model: round.textProfile.model } } : {}),
-    ...(isRecord(round.requestedParams) ? { requestedParams: normalizeStoredTaskParams(round.requestedParams, DEFAULT_PARAMS) } : {}),
-    ...(isRecord(round.searchPreferences) && typeof round.searchPreferences.google_search === 'boolean' && typeof round.searchPreferences.image_search === 'boolean'
+    ...(isPlainRecord(round.requestedParams) ? { requestedParams: normalizeStoredTaskParams(round.requestedParams, DEFAULT_PARAMS) } : {}),
+    ...(isPlainRecord(round.searchPreferences) && typeof round.searchPreferences.google_search === 'boolean' && typeof round.searchPreferences.image_search === 'boolean'
       ? { searchPreferences: getImageSearchPreferences(round.searchPreferences) } : {}),
     ...(taskWidths.length ? { deletedOutputTaskWidths: Object.fromEntries(taskWidths) } : {}),
     ...(taskPrompts.length ? { outputTaskPrompts: Object.fromEntries(taskPrompts) } : {}),
@@ -99,7 +94,7 @@ function normalizeAgentRound(value: unknown, fallbackIndex: number): AgentRound 
 }
 
 function normalizeAgentMessage(value: unknown): AgentMessage | null {
-  if (!isRecord(value)) return null
+  if (!isPlainRecord(value)) return null
   const message = value as Partial<AgentMessage>
   if (typeof message.id !== 'string' || !message.id) return null
   if (message.role !== 'user' && message.role !== 'assistant') return null
@@ -128,7 +123,7 @@ export function normalizeAgentConversations(value: unknown): AgentConversation[]
   const conversationIds = new Set<string>()
   return value
     .filter((item): item is Record<string, unknown> & { id: string } => {
-      if (!isRecord(item)) return false
+      if (!isPlainRecord(item)) return false
       const id = item.id
       if (typeof id !== 'string' || !id || conversationIds.has(id)) return false
       conversationIds.add(id)

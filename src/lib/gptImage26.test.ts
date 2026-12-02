@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type ApiProfile } from '../types'
-import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './apiProfiles'
-import { callImageApi } from './api'
-import { appendModerationDetails } from './imageApiShared'
+import { createDefaultFalProfile, createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
+import { callImageApi } from '../providers/registry'
+import { appendModerationDetails } from '../providers/imagePipeline'
 import {
   DEFAULT_SVG_MODEL, isGptImage25PlusModel, isGptImage26PlusModel, normalizeParamsForSettings,
   getImageOutputOptions, resolveImageSpec,

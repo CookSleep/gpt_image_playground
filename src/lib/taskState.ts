@@ -1,6 +1,6 @@
 import type { ApiProfile, ApiProvider, TaskParams, TaskRecord } from '../types'
-import { usesCompatibleImageTaskProtocol } from './imageProviderMappings'
-import type { CallApiResult } from './imageApiShared'
+import { usesCompatibleImageTaskProtocol } from '../providers/customProviderSchema'
+import type { CallApiResult } from '../providers/imagePipeline'
 import { stripInjectedCodexCliSizePrompt } from './size'
 import { type prepareImageRequest, isVectorOrAnimatedFormat } from '../domain/image'
 import { createTransparentOutputMeta } from './transparentImage'

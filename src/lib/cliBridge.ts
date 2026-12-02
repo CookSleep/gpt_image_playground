@@ -1,27 +1,27 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { ApiProfile, AppSettings, InputImage, TaskParams, TaskRecord } from '../types'
+import { isRecord } from './isRecord'
 import {
   parseCliParameterPatch, getInputImageProfile, getImageParameterPatch, type ImageParameterContext,
   getImageModelFields, getImageModelFamily, getCustomRequestCapabilities, getImageSizeMode, resolveImageSpec,
 } from '../domain/image'
 import {
   createDefaultOpenAIProfile,
-  getActiveApiProfile,
   getCustomProviderDefinition,
-  normalizeSettings,
   resolveApiProfileModel,
   splitModelList,
   switchApiProfileProvider,
   validateApiProfile,
-} from './apiProfiles'
+} from '../providers/profileConfig'
+import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { requestBrowserNotificationPermission } from './browserNotification'
 import { ensureImageCached, ensureImageDimensionsCached } from './imageCache'
 import { toReferenceImage } from './inputImages'
 import { getGeneratedImageCount, getTaskLifecycle, getTaskOutputSlots } from './taskState'
 import { getActualRatioAndResolution, normalizeSeedreamImageSize, SEEDREAM_RESOLUTIONS } from './size'
 import { shouldUseApiProxy } from './devProxy'
-import { fetchProviderModels } from './providerModels'
+import { builtinAdapters, fetchProviderModels } from '../providers/registry'
 import { getProxySetting, setProxySetting } from './networkProxy'
 import { getPresetProfileIds, isPresetConfigOnlyEnabled, isPresetProfileLocked, isPresetProvider, isPresetProviderLocked } from './presetConfig'
 import {
@@ -69,10 +69,6 @@ const PROFILE_FIELDS = new Set([
 
 const text = (value: string): CliReply => ({ text: value, data: { message: value } })
 const json = (value: unknown): CliReply => ({ text: JSON.stringify(value, null, 2), data: value })
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function getSettings() {
   return normalizeSettings(useStore.getState().settings)
@@ -387,7 +383,7 @@ async function describeSettings() {
 
 async function updateSettings(args: Record<string, unknown>) {
   const settings = getSettings()
-  const patch = isObject(args.settings) ? args.settings : {}
+  const patch = isRecord(args.settings) ? args.settings : {}
   const unknown = Object.keys(patch).filter((key) => !(SETTING_KEYS as string[]).includes(key))
   if (unknown.length) throw new Error(`没有这些设置项，或不能在这里修改：${unknown.join('、')}`)
   const activeId = typeof args.active_profile_id === 'string' ? args.active_profile_id : undefined
@@ -401,7 +397,7 @@ async function updateSettings(args: Record<string, unknown>) {
     settings: nextSettings, appMode: state.appMode, reusedTaskApiModel: state.reusedTaskApiModel,
     reusedTaskApiProfileId: activeId === undefined ? state.reusedTaskApiProfileId : null,
   })
-  const params = isObject(args.params)
+  const params = isRecord(args.params)
     ? resolveCliParams(args.params, nextSettings, profile, state.params, { inputImageCount: state.inputImages.length, hasMask: Boolean(state.maskDraft), agent: state.appMode === 'agent' })
     : undefined
   if (params?.explicitError) throw new Error(params.explicitError)
@@ -410,7 +406,7 @@ async function updateSettings(args: Record<string, unknown>) {
     const result = await requestBrowserNotificationPermission()
     if (!result.ok) throw new Error('系统没有允许通知，无法开启任务完成通知')
   }
-  if (isObject(args.proxy)) {
+  if (isRecord(args.proxy)) {
     const proxy = { ...await getProxySetting(), ...args.proxy }
     if (proxy.mode !== 'system' && proxy.mode !== 'none' && proxy.mode !== 'custom') throw new Error('proxy.mode 只能是 system、none、custom')
     if (typeof proxy.url !== 'string') throw new Error('proxy.url 必须是字符串')
@@ -466,7 +462,7 @@ async function fetchProfileModels(args: Record<string, unknown>) {
 }
 
 function saveApiProfile(args: Record<string, unknown>) {
-  if (!isObject(args.profile)) throw new Error('profile 必须是对象')
+  if (!isRecord(args.profile)) throw new Error('profile 必须是对象')
   const fields = args.profile
   const unknown = Object.keys(fields).filter((key) => !PROFILE_FIELDS.has(key))
   if (unknown.length) throw new Error(`API 配置没有这些字段，或不能修改：${unknown.join('、')}`)
@@ -483,7 +479,7 @@ function saveApiProfile(args: Record<string, unknown>) {
   const base = existing ?? createDefaultOpenAIProfile({ id: newId('openai'), name: '新配置' })
   const provider = typeof fields.provider === 'string' ? fields.provider : base.provider
   const customProvider = getCustomProviderDefinition(settings, provider)
-  if (!['openai', 'google', 'xai', 'bytedance', 'sb2api-async', 'fal'].includes(provider) && !customProvider) throw new Error(`没有这个服务商：${provider}`)
+  if (!builtinAdapters.has(provider) && !customProvider) throw new Error(`没有这个服务商：${provider}`)
   const switched = provider === base.provider ? base : switchApiProfileProvider(base, provider, customProvider ?? undefined)
   const profile = { ...switched, ...fields, provider } as ApiProfile
   if (fields.selectedModel !== undefined && !splitModelList(profile.model).includes(String(fields.selectedModel))) {
@@ -515,7 +511,7 @@ function deleteApiProfile(args: Record<string, unknown>) {
 }
 
 function saveCustomProvider(args: Record<string, unknown>) {
-  if (!isObject(args.provider)) throw new Error('provider 必须是对象')
+  if (!isRecord(args.provider)) throw new Error('provider 必须是对象')
   const settings = getSettings()
   const id = typeof args.id === 'string' ? args.id : null
   if (id && !settings.customProviders.some((item) => item.id === id)) throw new Error(`找不到自定义服务商：${id}`)
@@ -542,7 +538,7 @@ function deleteCustomProvider(args: Record<string, unknown>) {
 }
 
 async function runTool(request: CliRequest): Promise<CliReply> {
-  const args = isObject(request.arguments) ? request.arguments : {}
+  const args = isRecord(request.arguments) ? request.arguments : {}
   switch (request.tool) {
     case 'generate_image':
       return generateImage(request.id, args)

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
-import { createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './apiProfiles'
+import { createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL } from '../providers/profileConfig'
+import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { resolveImageSpec, getImageEditSupport, normalizeParamsForSettings } from '../domain/image'
 import { normalizePersistedState } from './persistedState'
-import { callImageApi } from './api'
-import { maybeAppendImageToolDroppedHint, maybeAppendStreamingHint } from './imageApiShared'
+import { callImageApi } from '../providers/registry'
+import { maybeAppendImageToolDroppedHint, maybeAppendStreamingHint } from '../providers/imagePipeline'
 
 describe('API error hints', () => {
   it('does not suggest disabling streaming for forced hosted image errors', () => {

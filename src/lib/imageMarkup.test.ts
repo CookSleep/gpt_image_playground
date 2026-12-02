@@ -1,15 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
-import { createDefaultOpenAIProfile, DEFAULT_SETTINGS, normalizeSettings } from './apiProfiles'
-import { callImageApi } from './api'
+import { createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
+import { callImageApi } from '../providers/registry'
 import { composeMarkupDataUrl } from './canvasImage'
-import { callOpenAICompatibleImageApi } from './openaiCompatibleImageApi'
+import { callOpenAIImageApi } from '../providers/openai'
+import { callModelCompatImageApi } from '../providers/compatAdapters'
 
 vi.mock('./canvasImage', () => ({
   toApiInputImageDataUrl: async (url: string) => url,
   composeMarkupDataUrl: vi.fn(async () => 'composite'),
 }))
-vi.mock('./openaiCompatibleImageApi', () => ({ callOpenAICompatibleImageApi: vi.fn(async () => ({ images: [] })) }))
+vi.mock('../providers/openai', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../providers/openai')>(),
+  callOpenAIImageApi: vi.fn(async () => ({ images: [] })),
+}))
+vi.mock('../providers/compatAdapters', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../providers/compatAdapters')>(),
+  callModelCompatImageApi: vi.fn(async () => ({ images: [] })),
+}))
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -27,11 +36,14 @@ describe('独立标注请求兼容性', () => {
       params: { ...DEFAULT_PARAMS }, prompt: '修改标注区域',
       inputImageDataUrls: ['original'], inputImageUrls: ['https://example.com/original.png'], markupDataUrl: 'markup',
     })
-    expect(callOpenAICompatibleImageApi).toHaveBeenCalledWith(expect.objectContaining({
+    const call = model === 'grok-imagine-image' ? callModelCompatImageApi : callOpenAIImageApi
+    const [opts, , output] = vi.mocked(call).mock.calls[0]
+    expect(opts).toMatchObject({
       inputImageDataUrls: [separate ? 'original' : 'composite'],
       inputImageUrls: [separate ? 'https://example.com/original.png' : null],
       markupDataUrl: separate ? 'markup' : undefined,
-    }), expect.anything(), expect.objectContaining({ provider: null }))
+    })
+    expect(output.provider).toBeNull()
     expect(composeMarkupDataUrl).toHaveBeenCalledTimes(separate ? 0 : 1)
   })
 })

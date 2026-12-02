@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { getActiveApiProfile, normalizeCustomProviderDefinition } from './apiProfiles'
-import { fetchProviderModels } from './providerModels'
+import { getActiveApiProfile } from '../store/settingsSchema'
+import { normalizeCustomProviderDefinition } from '../providers/customProviderSchema'
+import { fetchProviderModels } from '../providers/registry'
 
 const profile = { ...getActiveApiProfile({}), baseUrl: 'https://example.com', apiKey: 'example' }
 const signal = new AbortController().signal

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type CustomProviderDefinition, type TaskRecord } from '../types'
-import { callImageApi } from './api'
-import { getActiveApiProfile, importCustomProviderSettingsFromJson, normalizeCustomProviderDefinition, normalizeSettings } from './apiProfiles'
+import { callImageApi } from '../providers/registry'
+import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
+import { importCustomProviderSettingsFromJson } from '../providers/presetMerge'
+import { normalizeCustomProviderDefinition } from '../providers/customProviderSchema'
 import { getImageActualParams } from './imageActualParams'
 import { getImageModelOptions, resolveCustomProviderModel, normalizeParamsForSettings } from '../domain/image'
 

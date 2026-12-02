@@ -4,7 +4,7 @@ import {
   type ApiProfile,
   type AppSettings,
 } from '../../types'
-import { normalizeAgentMaxToolRounds } from '../../lib/apiProfiles'
+import { normalizeAgentMaxToolRounds } from '../../store/settingsSchema'
 import { isPresetAgentFieldLocked } from '../../lib/presetConfig'
 import Select from '../Select'
 

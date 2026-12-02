@@ -1,8 +1,9 @@
 import { createFalClient } from '@fal-ai/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
-import { createDefaultFalProfile, DEFAULT_FAL_BASE_URL, DEFAULT_SETTINGS } from './apiProfiles'
-import { callFalAiImageApi, getFalQueuedImageResult } from './falAiImageApi'
+import { createDefaultFalProfile, DEFAULT_FAL_BASE_URL } from '../providers/profileConfig'
+import { DEFAULT_SETTINGS } from '../store/settingsSchema'
+import { callFalAiImageApi, getFalQueuedImageResult } from '../providers/fal'
 import { apiFetch } from './platform'
 
 const falMock = vi.hoisted(() => ({

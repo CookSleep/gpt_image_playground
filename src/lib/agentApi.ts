@@ -1,8 +1,9 @@
 import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
-import { DEFAULT_SETTINGS } from './apiProfiles'
+import { isRecord } from './isRecord'
+import { DEFAULT_SETTINGS } from '../store/settingsSchema'
 import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import { pickActualParams } from '../domain/image'
-import { type CallApiResult, createResponsesImageTool, prepareImageApiRequest, appendStreamingFormatHint, collectGeneratedImages, createRequestTimeoutError, getApiErrorMessage, getResponsesImageResult, isHttpUrl, maybeAppendImageToolDroppedHint, maybeAppendStreamingHint, MIME_MAP, normalizeBase64Image, PROMPT_REWRITE_GUARD_PREFIX } from './imageApiShared'
+import { type CallApiResult, createResponsesImageTool, prepareImageApiRequest, appendStreamingFormatHint, collectGeneratedImages, createRequestTimeoutError, getApiErrorMessage, getResponsesImageResult, isHttpUrl, maybeAppendImageToolDroppedHint, maybeAppendStreamingHint, MIME_MAP, normalizeBase64Image, PROMPT_REWRITE_GUARD_PREFIX } from '../providers/imagePipeline'
 import { apiFetch } from './platform'
 import { normalizeResponsesOutputItems } from './responsesOutputState'
 import { isEventStreamResponse, readJsonServerSentEvents, throwIfAborted } from './serverSentEvents'
@@ -224,10 +225,6 @@ function createAgentTools(settings: AppSettings, imageTool: Record<string, unkno
   return tools
 }
 
-function isRecordValue(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
-
 function getStringValue(source: Record<string, unknown>, key: string): string | undefined {
   const value = source[key]
   return typeof value === 'string' && value ? value : undefined
@@ -278,7 +275,7 @@ function applyUrlCitations(text: string, annotations: ResponseTextAnnotation[] |
 
 function getStreamEventErrorMessage(event: Record<string, unknown>): string | null {
   const error = event.error
-  if (isRecordValue(error)) {
+  if (isRecord(error)) {
     const message = getStringValue(error, 'message')
     if (message) return message
   }
@@ -291,7 +288,7 @@ function getStreamEventErrorMessage(event: Record<string, unknown>): string | nu
 
 function getErrorMessageFromValue(value: unknown): string | null {
   if (typeof value === 'string' && value.trim()) return value.trim()
-  if (!isRecordValue(value)) return null
+  if (!isRecord(value)) return null
 
   return getStringValue(value, 'message')
     ?? getStringValue(value, 'code')
@@ -389,7 +386,7 @@ function createAgentImageReader(mime: string, signal: AbortSignal | undefined, t
 }
 
 function normalizeResponsePayload(value: unknown): ResponsesApiResponse | null {
-  if (!isRecordValue(value)) return null
+  if (!isRecord(value)) return null
   return {
     ...value,
     ...(typeof value.id === 'string' ? { id: value.id } : { id: undefined }),
@@ -521,7 +518,7 @@ async function parseAgentStreamResponse(
     if (!payload) return
 
     if (Array.isArray(payload.output)) {
-      const indices = isRecordValue(event.response) ? payload.output.map((_, idx) => idx) : [getNumberValue(event, 'output_index')]
+      const indices = isRecord(event.response) ? payload.output.map((_, idx) => idx) : [getNumberValue(event, 'output_index')]
       publishOutputItems(payload.output, indices)
     }
 
@@ -559,7 +556,7 @@ async function parseAgentStreamResponse(
       return
     }
 
-    if (type === 'response.completed' || isRecordValue(event.response)) {
+    if (type === 'response.completed' || isRecord(event.response)) {
       completedPayload = payload
       if (type === 'response.completed') receivedFinal = true
     }
@@ -841,7 +838,7 @@ export async function callBatchImageSingle(opts: {
           return
         }
 
-        if (type === 'response.completed' || isRecordValue(event.response)) {
+        if (type === 'response.completed' || isRecord(event.response)) {
           const payload = getStreamResponsePayload(event)
           if (payload) rawPayload = JSON.stringify(payload, null, 2)
           if (!completedImage && payload) {

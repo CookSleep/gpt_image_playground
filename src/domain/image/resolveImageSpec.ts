@@ -3,7 +3,8 @@ import {
   type ImageCapabilityParameter, type ImageCapabilityRule, type ImageChoiceParameter, type ImageParameterControl,
   type ImageParameterLimit, type TaskParams,
 } from '../../types'
-import { getActiveApiProfile, getAgentImageApiProfile, getCustomProviderDefinition, resolveApiProfileModel } from '../../lib/apiProfiles'
+import { getActiveApiProfile, getAgentImageApiProfile } from '../../store/settingsSchema'
+import { getCustomProviderDefinition, resolveApiProfileModel } from '../../providers/profileConfig'
 import { isPresetProfileLocked } from '../../lib/presetConfig'
 import { calculateImageSize, normalizeImageSize, parseImageDimensions, SIZE_PATTERN, SIZE_RATIOS, SIZE_TIERS } from '../../lib/size'
 import { customProviderSupportsNativeTransparentBackground, getCustomRequestCapabilities, type CustomRequestCapabilities } from './customCapabilities'

@@ -1,9 +1,9 @@
 import { createFalClient } from '@fal-ai/client'
-import type { ApiProfile, FalApiResponse, TaskParams } from '../types'
-import { DEFAULT_FAL_BASE_URL } from './apiProfiles'
-import { parseImageSearchGrounding } from './imageSearch'
-import { apiFetch } from './platform'
-import { parseImageDimensions } from './size'
+import type { CustomProviderDefinition, ApiProfile, FalApiResponse, TaskParams } from '../types'
+import { DEFAULT_FAL_BASE_URL } from './profileConfig'
+import { parseImageSearchGrounding } from '../lib/imageSearch'
+import { apiFetch } from '../lib/platform'
+import { parseImageDimensions } from '../lib/size'
 import {
   prepareImageApiRequest,
   assertImageInputPayloadSize,
@@ -18,7 +18,8 @@ import {
   mergeActualParams,
   MIME_MAP,
   normalizeBase64Image,
-} from './imageApiShared'
+} from './imagePipeline'
+import { fetchPaginatedModels } from './openai'
 
 function mapFalEndpoint(model: string, isEdit: boolean): string {
   const normalized = model.trim().replace(/^\/+/, '').replace(/\/+$/, '') || 'openai/gpt-image-2'
@@ -144,7 +145,7 @@ async function parseFalResult(payload: FalApiResponse, params: TaskParams, custo
         : 'fal.ai 未返回可用图片数据',
     )
     if (customBaseUrlLabel) {
-      ;(err as any).rawResponsePayload = JSON.stringify(payload, null, 2)
+      Object.assign(err, { rawResponsePayload: JSON.stringify(payload, null, 2) })
     }
     throw err
   }
@@ -199,11 +200,12 @@ export async function getFalQueuedImageResult(
   endpoint: string,
   requestId: string,
   params: TaskParams,
+  signal?: AbortSignal,
 ): Promise<CallApiResult> {
   const client = createProfileFalClient(profile)
-  await client.queue.subscribeToStatus(endpoint, { requestId, logs: true })
-  const result = await client.queue.result(endpoint, { requestId })
-  return parseFalResult(result.data as FalApiResponse, params, getFalCustomBaseUrlLabel(profile), profile.timeout)
+  await client.queue.subscribeToStatus(endpoint, { requestId, logs: true, abortSignal: signal })
+  const result = await client.queue.result(endpoint, { requestId, abortSignal: signal })
+  return parseFalResult(result.data as FalApiResponse, params, getFalCustomBaseUrlLabel(profile), profile.timeout, signal)
 }
 
 export async function callFalAiImageApi(opts: CallApiOptions, profile: ApiProfile, prepared = prepareImageApiRequest(opts.settings, profile, opts.params, opts.inputImageDataUrls.length, opts)): Promise<CallApiResult> {
@@ -241,4 +243,21 @@ export async function callFalAiImageApi(opts: CallApiOptions, profile: ApiProfil
     if (falMessage) throw new Error(falMessage)
     throw err
   }
+}
+
+export async function fetchFalModels(profile: ApiProfile, signal: AbortSignal, mapping?: CustomProviderDefinition['modelList']): Promise<string[]> {
+  const base = profile.baseUrl.trim()
+  const useProxy = base && base.replace(/\/+$/, '') !== DEFAULT_FAL_BASE_URL
+  const apiKey = profile.apiKey.trim()
+  const headers: Record<string, string> = apiKey ? { Authorization: `Key ${apiKey}` } : {}
+  return fetchPaginatedModels({
+    endpoint: 'https://api.fal.ai/v1/models?limit=50',
+    headers,
+    listPath: mapping ? mapping.listPath : 'models',
+    requireMappedId: Boolean(mapping),
+    idPath: mapping ? mapping.idPath : 'endpoint_id',
+    nextCursorPath: 'next_cursor',
+    cursorParam: 'cursor',
+    signal,
+  }, useProxy ? (target, init) => apiFetch(base, { ...init, headers: { ...headers, 'x-fal-target-url': target } }) : apiFetch)
 }

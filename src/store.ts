@@ -25,7 +25,9 @@ import type {
   StoredImageThumbnail,
 } from './types'
 import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_PARAMS } from './types'
-import { DEFAULT_SETTINGS, createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile, getCustomProviderDefinition, getProfileById, mergeImportedSettings, mergePresetImportedSettings, normalizeSettings, splitModelList, validateApiProfile } from './lib/apiProfiles'
+import { DEFAULT_SETTINGS, createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile, normalizeSettings } from './store/settingsSchema'
+import { getCustomProviderDefinition, getProfileById, splitModelList, validateApiProfile } from './providers/profileConfig'
+import { mergeImportedSettings, mergePresetImportedSettings } from './providers/presetMerge'
 import { enforcePresetConfigPolicy, getPresetConfig, getPresetProfileIds, getPresetProviderIds, isPresetConfigDeletionPrevented, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile, isPresetProviderDeletionPrevented } from './lib/presetConfig'
 import { dismissAllTooltips } from './lib/tooltipDismiss'
 import { getTaskPromptText, remapImageMentionsForOrder, replaceImageMentionsForApi, stripImageMentionMarkers } from './lib/promptImageMentions'
@@ -49,19 +51,17 @@ import {
   storeImage,
   storeImageWithSize,
 } from './lib/db'
-import { callImageApi, type CallApiResult } from './lib/api'
+import { callImageApi, getProviderAdapter, pollProviderAsyncJob } from './providers/registry'
 import { callAgentConversationTitleApi, callAgentResponsesApi, callBatchImageSingle, getHybridAgentImage, parseBatchImageCallArguments, type AgentApiResultImage } from './lib/agentApi'
 import { buildAgentApiInput, buildAgentContinuationInput } from './lib/agentInputBuilder'
 import { collectAgentRoundOutputImageSlots, extractAgentReferenceIds, getAgentCurrentReferenceId, getAgentTaskImageSlots, setAgentRoundOutputTaskIds } from './lib/agentImageReferences'
 import { showBrowserNotification } from './lib/browserNotification'
-import { IMAGE_FETCH_CORS_HINT, isHttpUrl } from './lib/imageApiShared'
-import { getFalErrorMessage, getFalQueuedImageResult } from './lib/falAiImageApi'
-import { getCustomQueuedImageResult } from './lib/openaiCompatibleImageApi'
+import { IMAGE_FETCH_CORS_HINT, isHttpUrl, type CallApiResult } from './providers/imagePipeline'
+import { getFalErrorMessage } from './providers/fal'
 import {
   resolveCustomProviderModel, getInputImageProfile, getImageSearchPreferences, resolveImageSpec,
   prepareImageRequest, getImageEditSupport, prepareAgentImageRequest,
 } from './domain/image'
-import { OPENAI_IMAGE_TASK_PROVIDER, usesCompatibleImageTaskProtocol } from './lib/imageProviderMappings'
 import { toApiInputImageDataUrl, validateMaskMatchesImage } from './lib/canvasImage'
 import { getInputImageUrls, persistTaskInputImages, toReferenceImage } from './lib/inputImages'
 import { orderInputImagesForMask } from './lib/mask'
@@ -1634,7 +1634,7 @@ async function recoverFalTask(taskId: string) {
   }
 
   try {
-    const result = await getFalQueuedImageResult(profile, task.falEndpoint, task.falRequestId, task.params)
+    const result = await pollProviderAsyncJob(settings, profile, { jobId: task.falRequestId, endpoint: task.falEndpoint }, task.params)
     await completeRecoveredTask(task, 'fal', profile, result)
     return
   } catch (err) {
@@ -4565,9 +4565,8 @@ async function recoverCustomTask(taskId: string) {
   if (!task || getTaskRecoveryKind(task) !== 'custom' || taskRequestControllers.has(taskId)) return
 
   const profile = getCustomRecoveryProfile(settings, task)
-  const definition = profile ? getCustomProviderDefinition(settings, profile.provider) ?? (usesCompatibleImageTaskProtocol(profile.provider) ? OPENAI_IMAGE_TASK_PROVIDER : null) : null
-  const customProvider = profile && definition ? resolveCustomProviderModel(definition, profile.model) : null
-  if (!profile || !customProvider?.poll) {
+  const adapter = profile && getProviderAdapter(settings, profile.provider)
+  if (!profile || !adapter?.pollAsyncJob || (adapter.customProvider && !resolveCustomProviderModel(adapter.customProvider, profile.model).poll)) {
     scheduleCustomRecovery(taskId)
     return
   }
@@ -4575,7 +4574,7 @@ async function recoverCustomTask(taskId: string) {
   const controller = new AbortController()
   taskRequestControllers.set(taskId, controller)
   try {
-    const result = await getCustomQueuedImageResult(profile, customProvider, task.customTaskId!, task.params, controller.signal)
+    const result = await pollProviderAsyncJob(settings, profile, { jobId: task.customTaskId! }, task.params, controller.signal)
     await completeRecoveredTask(task, 'custom', profile, result, controller.signal)
   } catch (err) {
     if (!isCurrentRecovery(task, 'custom', controller.signal)) return

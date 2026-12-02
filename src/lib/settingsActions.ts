@@ -1,22 +1,14 @@
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings, type CustomProviderDefinition } from '../types'
-import { normalizeBaseUrl } from './api'
+import { builtinAdapters, findProviderAdapter } from '../providers/registry'
 import {
-  DEFAULT_FAL_BASE_URL,
-  NATIVE_IMAGE_PROVIDERS,
-  DEFAULT_FAL_MODEL_LIST,
-  DEFAULT_IMAGES_MODEL,
-  DEFAULT_RESPONSES_MODEL,
-  DEFAULT_SETTINGS,
   createDefaultOpenAIProfile,
-  getCustomProviderDefinition,
   getDefaultApiProfileId,
-  isOpenAICompatibleProvider,
-  normalizeCustomProviderDefinition,
-  normalizeSettings,
-  normalizeStreamPartialImages,
   switchApiProfileProvider,
-} from './apiProfiles'
-import { isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from './devProxy'
+} from '../providers/profileConfig'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
+import { normalizeCustomProviderDefinition } from '../providers/customProviderSchema'
+import { normalizeStreamPartialImages } from './defaultApiUrl'
+import { normalizeBaseUrl, isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from './devProxy'
 import { isTauri } from './platform'
 import {
   getDefaultPresetBaseUrl,
@@ -33,18 +25,8 @@ export function newId(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 }
 
-export function isAsyncCustomProvider(provider: CustomProviderDefinition | null | undefined) {
-  return Boolean(provider?.poll || provider?.submit.taskIdPath || provider?.editSubmit?.taskIdPath || provider?.modelOverrides?.some((item) => item.poll || item.submit.taskIdPath || item.editSubmit?.taskIdPath))
-}
-
 export function isProfileApiProxyEligible(settings: AppSettings, profile: ApiProfile) {
-  if (!isOpenAICompatibleProvider(settings, profile.provider)) return false
-  const customProvider = getCustomProviderDefinition(settings, profile.provider)
-  return !isAsyncCustomProvider(customProvider)
-}
-
-export function getDefaultModelForMode(apiMode: AppSettings['apiMode']) {
-  return apiMode === 'responses' ? DEFAULT_RESPONSES_MODEL : DEFAULT_IMAGES_MODEL
+  return findProviderAdapter(settings, profile.provider)?.features.apiProxy ?? false
 }
 
 /** 保存前整理各 API 配置：补齐空的名称、地址、模型和超时，按服务商清理不适用的选项 */
@@ -54,16 +36,16 @@ export function prepareSettingsForCommit(draft: AppSettings): AppSettings {
   const apiProxyLocked = isApiProxyLocked(proxyConfig)
   const defaultProfileId = getDefaultPresetProfileId() ?? getDefaultApiProfileId(draft)
   const profiles = draft.profiles.map((profile) => {
-    const nativeProvider = profile.provider === 'google' || profile.provider === 'xai' || profile.provider === 'bytedance' ? NATIVE_IMAGE_PROVIDERS[profile.provider] : null
-    const nextApiProxy = isProfileApiProxyEligible(draft, profile) && apiProxyAvailable ? (apiProxyLocked || profile.apiProxy) : false
-    const shouldKeepEmptyBaseUrl = profile.provider !== 'fal' && nextApiProxy && !profile.baseUrl.trim()
-    const emptyBaseUrlFallback = profile.id === defaultProfileId
-      ? getDefaultPresetBaseUrl()
-      : DEFAULT_SETTINGS.baseUrl
-    const baseUrl = profile.provider === 'fal'
-      ? profile.baseUrl.trim().replace(/\/+$/, '') || (profile.id === defaultProfileId ? '' : DEFAULT_FAL_BASE_URL)
-      : shouldKeepEmptyBaseUrl ? '' : normalizeBaseUrl(profile.baseUrl.trim() || nativeProvider?.baseUrl || emptyBaseUrlFallback, profile.provider === 'google' ? 'v1beta' : profile.provider === 'bytedance' ? 'v3' : 'v1')
-    const defaultModel = nativeProvider?.model ?? (profile.provider === 'fal' ? DEFAULT_FAL_MODEL_LIST : getDefaultModelForMode(profile.apiMode))
+    const adapter = findProviderAdapter(draft, profile.provider)
+    const { defaults, features } = adapter ?? builtinAdapters.get('openai')!
+    const nextApiProxy = Boolean(adapter?.features.apiProxy) && apiProxyAvailable && (apiProxyLocked || profile.apiProxy)
+    const isDefault = profile.id === defaultProfileId
+    const fallbackBaseUrl = isDefault && features.openAICompatible ? getDefaultPresetBaseUrl() : defaults.baseUrl
+    const base = profile.baseUrl.trim()
+    const baseUrl = features.optionalBaseUrl
+      ? base.replace(/\/+$/, '') || (isDefault ? '' : defaults.baseUrl)
+      : nextApiProxy && !base ? '' : normalizeBaseUrl(base || fallbackBaseUrl, defaults.apiVersion)
+    const defaultModel = typeof defaults.defaultModel === 'string' ? defaults.defaultModel : defaults.defaultModel(profile.apiMode)
     return {
       ...profile,
       name: profile.name.trim() || (profile.id === defaultProfileId ? '默认' : '新配置'),
@@ -71,9 +53,9 @@ export function prepareSettingsForCommit(draft: AppSettings): AppSettings {
       model: profile.model.trim() || defaultModel,
       timeout: Number(profile.timeout) || DEFAULT_SETTINGS.timeout,
       apiProxy: isTauri ? profile.apiProxy : nextApiProxy,
-      codexCli: isOpenAICompatibleProvider(draft, profile.provider) ? profile.codexCli : false,
-      streamImages: profile.provider === 'openai' ? profile.streamImages : false,
-      streamPartialImages: profile.provider === 'openai' ? normalizeStreamPartialImages(profile.streamPartialImages) : DEFAULT_STREAM_PARTIAL_IMAGES,
+      codexCli: features.codexCli ? profile.codexCli : false,
+      streamImages: features.streaming ? profile.streamImages : false,
+      streamPartialImages: features.streaming ? normalizeStreamPartialImages(profile.streamPartialImages) : DEFAULT_STREAM_PARTIAL_IMAGES,
     }
   })
   const fallbackProfile = createDefaultOpenAIProfile({ id: newId('openai') })

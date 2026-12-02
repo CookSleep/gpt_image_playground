@@ -14,7 +14,7 @@ import { downloadImageEntriesAsZip, downloadImageIds, getDownloadErrorMessage, g
 import { isAgentTaskPromptPending } from '../lib/taskPromptDisplay'
 import { getTaskLifecycle, getTaskOutputSlots } from '../lib/taskState'
 import { getImageComments, getTaskPromptText, replaceImageMentionsForApi } from '../lib/promptImageMentions'
-import { getApiProviderLabel } from '../lib/apiProfiles'
+import { getApiProviderLabel } from '../providers/profileConfig'
 import { getImageModelFields, getImageModelFamily, supportsOutputCompression } from '../domain/image'
 import { isTauri } from '../lib/platform'
 import { CloseIcon, CodeIcon, CopyIcon, DownloadIcon, EditIcon, ExclamationIcon, LinkIcon, TrashIcon } from './icons'

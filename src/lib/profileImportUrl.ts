@@ -1,7 +1,8 @@
 import type { ApiProfile, CustomProviderDefinition } from '../types'
-import { DEFAULT_SETTINGS, normalizeStreamPartialImages } from './apiProfiles'
+import { getDefaultModelForMode } from '../providers/profileConfig'
+import { DEFAULT_SETTINGS } from '../store/settingsSchema'
+import { normalizeStreamPartialImages } from './defaultApiUrl'
 import { normalizeBaseUrl } from './devProxy'
-import { getDefaultModelForMode } from './settingsActions'
 
 interface ProfileImportUrlOptions {
   includeApiKey: boolean

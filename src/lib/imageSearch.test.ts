@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PARAMS, type CustomProviderDefinition } from '../types'
-import { createDefaultOpenAIProfile, DEFAULT_SETTINGS, normalizeSettings } from './apiProfiles'
-import { callImageApi } from './api'
+import { createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
+import { callImageApi } from '../providers/registry'
 import {
   getImageModelFields, getImageSearchSupport, getImageThinkingSupport, getImageOutputOptions,
   normalizeParamsForSettings,

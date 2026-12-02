@@ -1,5 +1,5 @@
-import type { ImportedProviderSettings } from './apiProfiles'
-import { importCustomProviderSettingsFromJson } from './apiProfiles'
+import type { ImportedProviderSettings } from '../providers/presetMerge'
+import { importCustomProviderSettingsFromJson } from '../providers/presetMerge'
 import { EMBEDDED_CONFIG_PREFIX, isImportableConfigUrl } from './importableConfigUrl'
 import { readRuntimeEnv } from './runtimeEnv'
 

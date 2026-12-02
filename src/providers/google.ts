@@ -1,8 +1,9 @@
-import type { ApiProfile } from '../types'
-import { buildApiUrl, readClientDevProxyConfig } from './devProxy'
-import { parseImageSearchGrounding } from './imageSearch'
-import { prepareImageApiRequest, assertImageInputPayloadSize, createRequestTimeoutError, getApiErrorMessage, callConcurrentImageRequests, type CallApiOptions, type CallApiResult } from './imageApiShared'
-import { apiFetch } from './platform'
+import type { CustomProviderDefinition, ApiProfile } from '../types'
+import { buildApiUrl, readClientDevProxyConfig } from '../lib/devProxy'
+import { parseImageSearchGrounding } from '../lib/imageSearch'
+import { prepareImageApiRequest, assertImageInputPayloadSize, createRequestTimeoutError, getApiErrorMessage, callConcurrentImageRequests, type CallApiOptions, type CallApiResult } from './imagePipeline'
+import { apiFetch } from '../lib/platform'
+import { fetchPaginatedModels } from './openai'
 
 export async function callGoogleImageApi(opts: CallApiOptions, profile: ApiProfile, prepared = prepareImageApiRequest(opts.settings, profile, opts.params, opts.inputImageDataUrls.length, opts)): Promise<CallApiResult> {
   opts = { ...opts, params: prepared.params }
@@ -73,4 +74,23 @@ async function callGoogleImageApiSingle(opts: CallApiOptions, profile: ApiProfil
   } finally {
     clearTimeout(timeoutId)
   }
+}
+
+export async function fetchGoogleModels(profile: ApiProfile, useProxy: boolean, signal: AbortSignal, mapping?: CustomProviderDefinition['modelList']): Promise<string[]> {
+  const base = profile.baseUrl.trim()
+  if (!useProxy && !base) throw new Error('请先填写 API URL')
+  const apiKey = profile.apiKey.trim()
+  const endpoint = buildApiUrl(base, mapping?.path ?? 'models', readClientDevProxyConfig(), useProxy, 'v1beta')
+  return fetchPaginatedModels({
+    endpoint,
+    query: { pageSize: '1000' },
+    headers: apiKey ? { 'x-goog-api-key': apiKey } : {},
+    listPath: mapping ? mapping.listPath : 'models',
+    requireMappedId: Boolean(mapping),
+    idPath: mapping ? mapping.idPath : 'name',
+    nextCursorPath: 'nextPageToken',
+    cursorParam: 'pageToken',
+    stripModelPrefix: true,
+    signal,
+  })
 }

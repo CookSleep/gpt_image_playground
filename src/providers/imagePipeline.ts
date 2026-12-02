@@ -1,10 +1,13 @@
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesOutputItem, type TaskParams, type TaskRecord } from '../types'
-import { DEFAULT_API_TIMEOUT } from './apiProfiles'
-import { blobToDataUrl } from './dataUrl'
-import { DEFAULT_SVG_MODEL, getImageGenerationModel, isVectorOrAnimatedFormat, prepareImageRequest } from '../domain/image'
-import { apiFetch, isTauri } from './platform'
+import { DEFAULT_API_TIMEOUT } from './profileConfig'
+import { blobToDataUrl } from '../lib/dataUrl'
+import { DEFAULT_SVG_MODEL, getImageGenerationModel, isVectorOrAnimatedFormat, prepareImageRequest, supportsImageMarkup } from '../domain/image'
+import { apiFetch, isTauri } from '../lib/platform'
+import { prependCodexCliSizePrompt } from '../lib/size'
+import { composeMarkupDataUrl, toApiInputImageDataUrl } from '../lib/canvasImage'
+import { isRecord } from '../lib/isRecord'
 
-export { IMAGE_MIME_BY_EXTENSION as MIME_MAP } from './dataUrl'
+export { IMAGE_MIME_BY_EXTENSION as MIME_MAP } from '../lib/dataUrl'
 
 type ImageOutputOptions = ReturnType<typeof prepareImageRequest>['output']
 
@@ -274,11 +277,10 @@ const MODERATION_STAGE_LABELS: Record<string, string> = {
 
 /** moderation_blocked 错误可能附带拦截阶段和粗粒度类别 */
 export function appendModerationDetails(message: string, details: unknown): string {
-  if (!details || typeof details !== 'object') return message
-  const record = details as Record<string, unknown>
-  const stage = typeof record.moderation_stage === 'string' ? MODERATION_STAGE_LABELS[record.moderation_stage] : undefined
-  const categories = Array.isArray(record.categories)
-    ? record.categories.filter((item): item is string => typeof item === 'string' && Boolean(item))
+  if (!isRecord(details)) return message
+  const stage = typeof details.moderation_stage === 'string' ? MODERATION_STAGE_LABELS[details.moderation_stage] : undefined
+  const categories = Array.isArray(details.categories)
+    ? details.categories.filter((item): item is string => typeof item === 'string' && Boolean(item))
     : []
   const parts = [
     stage ? `拦截来源：${stage}` : '',
@@ -368,4 +370,28 @@ export async function callConcurrentImageRequests(opts: CallApiOptions, callSing
   })))
   if (opts.signal?.aborted) throw opts.signal.reason
   return mergeConcurrentApiResults(results)
+}
+
+export async function prepareImagePipelineRequest(
+  opts: CallApiOptions, settings: AppSettings, profile: ApiProfile, prepared: ReturnType<typeof prepareImageApiRequest>,
+) {
+  const inputImageDataUrls = await Promise.all(opts.inputImageDataUrls.map(toApiInputImageDataUrl))
+  const inputImageUrls = opts.inputImageUrls ? [...opts.inputImageUrls] : undefined
+  let markupDataUrl = opts.markupDataUrl
+  // 接口不支持 markup，或已有遮罩（两者不能同时使用）时，把标注直接画进第一张图
+  if (markupDataUrl && inputImageDataUrls.length && (opts.maskDataUrl || !supportsImageMarkup(profile))) {
+    inputImageDataUrls[0] = await composeMarkupDataUrl(inputImageDataUrls[0], markupDataUrl)
+    if (inputImageUrls) inputImageUrls[0] = null
+    markupDataUrl = undefined
+  }
+  const prefix = settings.imagePromptHints && profile.provider === 'google' ? '生成图像：' : ''
+  const suffix = settings.imagePromptHints ? [
+    prepared.params.google_search ? '请使用 google:search 搜索相关信息。' : '',
+    prepared.params.image_search ? '请使用 google:image_search 搜索图片，作为生成图像的参考。' : '',
+  ].filter(Boolean).join('\n') : ''
+  opts.onPromptHintsPrepared?.(prefix || suffix ? { prefix, suffix } : undefined)
+  const hintedPrompt = `${prefix ? `${prefix}\n` : ''}${opts.prompt}${suffix ? `\n${suffix}` : ''}`
+  const size = prepared.output.promptSize
+  const prompt = size && (!opts.agent || settings.agentApiConfigMode === 'hybrid') ? prependCodexCliSizePrompt(hintedPrompt, size) : hintedPrompt
+  return { ...opts, settings, params: prepared.params, prompt, inputImageDataUrls, inputImageUrls, markupDataUrl }
 }

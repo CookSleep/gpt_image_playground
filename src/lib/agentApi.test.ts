@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
-import { createDefaultOpenAIProfile, getActiveApiProfile, normalizeSettings, DEFAULT_SETTINGS } from './apiProfiles'
-import { callImageApi } from './api'
+import { createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { getActiveApiProfile, normalizeSettings, DEFAULT_SETTINGS } from '../store/settingsSchema'
+import { callImageApi } from '../providers/registry'
 import { prepareAgentImageRequest } from '../domain/image'
 import { callAgentConversationTitleApi, callAgentResponsesApi, callBatchImageSingle, parseBatchImageCallArguments } from './agentApi'
 

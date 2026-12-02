@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AppSettings } from '../types'
-import { createDefaultOpenAIProfile, normalizeSettings } from '../lib/apiProfiles'
+import { createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { normalizeSettings } from '../store/settingsSchema'
 import { handledImportLinks } from '../lib/importLink'
 import { createCustomProfileImportUrl } from '../lib/profileImportUrl'
 import { promptImportLink } from './useImportLinks'

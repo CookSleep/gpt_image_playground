@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createDefaultOpenAIProfile, DEFAULT_SETTINGS, importCustomProviderSettingsFromJson, normalizeSettings } from './apiProfiles'
+import { createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
+import { importCustomProviderSettingsFromJson } from '../providers/presetMerge'
 import { createCustomProfileImportUrl, createOpenAIProfileImportUrl } from './profileImportUrl'
 import { buildSettingsFromUrlParams } from './urlSettings'
 import { parseDefaultApiUrl } from './defaultApiUrl'
@@ -207,7 +209,7 @@ describe('OpenAI share defaults', () => {
     vi.resetModules()
     vi.stubEnv('VITE_DEFAULT_API_URL', 'https://api.example.com?reasoningEffort=high&svgModel=author&svgReasoningEffort=high&responseFormatB64Json=true&codexCli=true&streamImages=true&streamPartialImages=3&transparentBackgroundMethod=local')
     try {
-      const api = await import('./apiProfiles')
+      const api = await import('../providers')
       const urls = await import('./urlSettings')
       const result = api.normalizeSettings(urls.buildSettingsFromUrlParams(api.DEFAULT_SETTINGS, params))
       const next = result.profiles.find((p) => p.id === result.activeProfileId)!

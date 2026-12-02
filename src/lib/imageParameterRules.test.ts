@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type ImageCapabilityRule } from '../types'
-import { callImageApi } from './api'
-import { getActiveApiProfile, normalizeSettings } from './apiProfiles'
+import { callImageApi } from '../providers/registry'
+import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { resolveImageSpec, prepareImageRequest } from '../domain/image'
 
 function settings(rules: ImageCapabilityRule[], model = 'gpt-image-2.6-example', local = false) {

@@ -1,4 +1,3 @@
-import { shouldReturnBase64 } from './apiProfiles'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_FAL_BASE_URL,
@@ -6,29 +5,34 @@ import {
   DEFAULT_IMAGES_MODEL,
   DEFAULT_RESPONSES_MODEL,
   DEFAULT_OPENAI_PROFILE_ID,
-  DEFAULT_SETTINGS,
   createDefaultOpenAIProfile,
   createDefaultFalProfile,
   getApiProfileContentKey,
   getApiProfileModelGroups,
   getApiProviderLabel,
+  getCustomProviderDefinition,
+  getDefaultApiProfileId,
+  isPristineNewOpenAIProfile,
+  normalizeApiProfile,
+  resolveApiProfileModel,
+  splitModelList,
+  shouldReturnBase64,
+  switchApiProfileProvider,
+  validateApiProfile,
+} from '../providers/profileConfig'
+import {
+  DEFAULT_SETTINGS,
   getActiveApiProfile,
   getAgentImageApiProfile,
   getAgentTextApiProfile,
-  getCustomProviderDefinition,
+  normalizeSettings,
+} from '../store/settingsSchema'
+import {
   findEquivalentApiProfile,
   importCustomProviderSettingsFromJson,
-  getDefaultApiProfileId,
   mergePresetImportedSettings as mergeDefaultImportedSettings,
   mergeImportedSettings,
-  isPristineNewOpenAIProfile,
-  normalizeApiProfile,
-  normalizeSettings,
-  resolveApiProfileModel,
-  splitModelList,
-  switchApiProfileProvider,
-  validateApiProfile,
-} from './apiProfiles'
+} from '../providers/presetMerge'
 import { resolveCustomProviderModel } from '../domain/image'
 import { CUSTOM_PROVIDER_LLM_PROMPT, DEFAULT_CUSTOM_PROVIDER_JSON, serializeCustomProviderManifest } from './settingsCustomProvider'
 
@@ -176,7 +180,7 @@ describe('default API URL env', () => {
     const params = new URLSearchParams({ apiMode: 'responses' })
     if (imageGenerationModel !== undefined) params.set('imageGenerationModel', imageGenerationModel)
     vi.stubEnv('VITE_DEFAULT_API_URL', `https://api.example.com?${params}`)
-    const apiProfiles = await import('./apiProfiles')
+    const apiProfiles = await import('../providers')
 
     expect(apiProfiles.createDefaultOpenAIProfile().imageGenerationModel).toBe(imageGenerationModel ?? DEFAULT_IMAGES_MODEL)
     expect(apiProfiles.DEFAULT_SETTINGS.profiles[0].imageGenerationModel).toBe(imageGenerationModel ?? DEFAULT_IMAGES_MODEL)
@@ -188,7 +192,7 @@ describe('default API URL env', () => {
     vi.resetModules()
     vi.stubEnv('VITE_DEFAULT_API_URL', 'https://app.example.com/?apiUrl=https%3A%2F%2Fapi.example.com&apiMode=responses&model=test-image-model&profileName=URL%20Profile&reasoningEffort=xhigh&codexCli=true&streamImages=true&streamPartialImages=3&transparentBackgroundMethod=local')
 
-    const { DEFAULT_SETTINGS, createDefaultOpenAIProfile } = await import('./apiProfiles')
+    const { DEFAULT_SETTINGS, createDefaultOpenAIProfile } = await import('../providers')
 
     expect(createDefaultOpenAIProfile()).toMatchObject({
       id: DEFAULT_OPENAI_PROFILE_ID,
@@ -220,7 +224,7 @@ describe('default API URL env', () => {
     vi.resetModules()
     vi.stubEnv('VITE_DEFAULT_API_URL', 'https://example.com/?settings={}')
 
-    const { DEFAULT_SETTINGS } = await import('./apiProfiles')
+    const { DEFAULT_SETTINGS } = await import('../providers')
 
     expect(DEFAULT_SETTINGS.baseUrl).toBe('')
     expect(DEFAULT_SETTINGS.profiles[0].baseUrl).toBe('')
@@ -231,7 +235,7 @@ describe('default API URL env', () => {
     vi.stubEnv('VITE_DEFAULT_API_URL', 'embedded-config:e30=')
     vi.stubEnv('VITE_SHOW_PRESET_CONFIG_ONLY', 'true')
 
-    const { createDefaultOpenAIProfile } = await import('./apiProfiles')
+    const { createDefaultOpenAIProfile } = await import('../providers')
     const { isPresetConfigOnlyEnabled, setPresetConfig } = await import('./presetConfig')
     setPresetConfig({ customProviders: [], profiles: [createDefaultOpenAIProfile()] })
 
@@ -1989,7 +1993,7 @@ it('does not default to Base64 on desktop but preserves explicit choices', () =>
 it('initializes additional default URL configuration fields', async () => {
   vi.resetModules()
   vi.stubEnv('VITE_DEFAULT_API_URL', 'https://example.com?svgModel=svg-author&svgReasoningEffort=high&responseFormatB64Json=false&timeout=120')
-  const mod = await import('./apiProfiles')
+  const mod = await import('../providers')
   for (const profile of [mod.createDefaultOpenAIProfile(), mod.DEFAULT_SETTINGS.profiles[0]]) {
     expect(profile).toMatchObject({ svgModel: 'svg-author', svgReasoningEffort: 'high', responseFormatB64Json: false, timeout: 120 })
   }

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { strToU8, zipSync } from 'fflate'
 import { DEFAULT_PARAMS, OUTPUT_FORMATS } from './types'
-import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL, DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './lib/apiProfiles'
+import { createDefaultFalProfile, createDefaultOpenAIProfile, DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL } from './providers/profileConfig'
+import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './store/settingsSchema'
 import type { AgentConversation, ExportData, StoredImage, StoredImageThumbnail, TaskRecord } from './types'
 import { prepareImageRequest } from './domain/image'
 import { getSelectedImageMentionLabel } from './lib/promptImageMentions'
@@ -94,7 +95,8 @@ vi.mock('./lib/db', () => {
     }),
   }
 })
-vi.mock('./lib/api', () => ({
+vi.mock('./providers/registry', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./providers/registry')>(),
   callImageApi: vi.fn(async () => ({
     images: [],
     actualParams: {},
@@ -102,7 +104,8 @@ vi.mock('./lib/api', () => ({
     revisedPrompts: [],
   })),
 }))
-vi.mock('./lib/falAiImageApi', () => ({
+vi.mock('./providers/fal', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./providers/fal')>(),
   getFalErrorMessage: vi.fn((err: unknown) => err instanceof Error ? err.message : String(err)),
   getFalQueuedImageResult: vi.fn(async () => ({
     images: [],
@@ -139,9 +142,9 @@ vi.mock('./lib/browserNotification', async (importOriginal) => ({
 }))
 import { showBrowserNotification } from './lib/browserNotification'
 import { clearAgentConversations, clearImages, clearTasks, commitTaskDeletion, deleteImage as deleteDbImage, deleteTask as deleteDbTask, getAllAgentConversations, getAllImageIds, getAllTasks, getImage, getStoredImageThumbnail, putAgentConversation, updateAgentConversations, putImage, putImageThumbnail, putTask as putDbTask, storeImageWithSize } from './lib/db'
-import { callImageApi } from './lib/api'
+import { callImageApi } from './providers/registry'
 import { callAgentResponsesApi, callBatchImageSingle } from './lib/agentApi'
-import { getFalQueuedImageResult } from './lib/falAiImageApi'
+import { getFalQueuedImageResult } from './providers/fal'
 import { removeKeyedBackgroundFromDataUrl } from './lib/transparentImage'
 import { clearData, clearFailedTasks, deleteFavoriteCollection, editAgentRoundMessage, editOutputs, getErrorToastMessage, getPersistedState, getTaskApiProfile, importData, initStore, retryAgentMessage, removeMultipleTasks, removeTask, removeTaskOutput, restoreExplicitPresetConfig, retryTask, reuseConfig, stopAgentResponse, submitAgentMessage, submitTask, taskMatchesFilterStatus, taskMatchesSearchQuery, useStore, waitForTaskSettled } from './store'
 
@@ -758,7 +761,7 @@ describe('mask draft lifecycle in store actions', () => {
   })
 
   it('stores decoded dimensions on the image without duplicating them in actual params', async () => {
-    const { callImageApi } = await import('./lib/api')
+    const { callImageApi } = await import('./providers/registry')
     vi.mocked(callImageApi).mockClear()
     vi.mocked(callImageApi).mockResolvedValueOnce({
       images: ['data:image/png;base64,actual-1254x1254'],
@@ -782,7 +785,7 @@ describe('mask draft lifecycle in store actions', () => {
   })
 
   it('discards API dimensions and persists decoded image dimensions separately', async () => {
-    const { callImageApi } = await import('./lib/api')
+    const { callImageApi } = await import('./providers/registry')
     vi.mocked(callImageApi).mockClear()
     vi.mocked(callImageApi).mockResolvedValueOnce({
       images: ['data:image/png;base64,actual-1254x1254'],
@@ -807,7 +810,7 @@ describe('mask draft lifecycle in store actions', () => {
   })
 
   it('stores transparent background output after local post-processing', async () => {
-    const { callImageApi } = await import('./lib/api')
+    const { callImageApi } = await import('./providers/registry')
     vi.mocked(callImageApi).mockClear()
     vi.mocked(removeKeyedBackgroundFromDataUrl).mockClear()
     vi.mocked(callImageApi).mockResolvedValueOnce({
@@ -856,7 +859,7 @@ describe('mask draft lifecycle in store actions', () => {
   })
 
   it('stores locally post-processed transparent output as WebP', async () => {
-    const { callImageApi } = await import('./lib/api')
+    const { callImageApi } = await import('./providers/registry')
     vi.mocked(callImageApi).mockResolvedValueOnce({
       images: ['data:image/webp;base64,generated'],
       actualParams: { output_format: 'webp' },
@@ -895,7 +898,7 @@ describe('mask draft lifecycle in store actions', () => {
   })
 
   it('keeps native transparent output unchanged and requests API transparency', async () => {
-    const { callImageApi } = await import('./lib/api')
+    const { callImageApi } = await import('./providers/registry')
     vi.mocked(callImageApi).mockClear()
     vi.mocked(removeKeyedBackgroundFromDataUrl).mockClear()
     vi.mocked(callImageApi).mockResolvedValueOnce({
@@ -933,7 +936,7 @@ describe('mask draft lifecycle in store actions', () => {
   })
 
   it('falls back to the original output when transparent post-processing fails', async () => {
-    const { callImageApi } = await import('./lib/api')
+    const { callImageApi } = await import('./providers/registry')
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.mocked(callImageApi).mockClear()
     vi.mocked(removeKeyedBackgroundFromDataUrl).mockClear()
@@ -972,7 +975,7 @@ describe('mask draft lifecycle in store actions', () => {
   })
 
   it('supports transparent background post-processing for fal gallery tasks', async () => {
-    const { callImageApi } = await import('./lib/api')
+    const { callImageApi } = await import('./providers/registry')
     const falProfile = createDefaultFalProfile({ id: 'fal-profile', apiKey: 'fal-key' })
     vi.mocked(callImageApi).mockClear()
     vi.mocked(removeKeyedBackgroundFromDataUrl).mockClear()
@@ -1701,7 +1704,7 @@ describe('Seedream concurrent tasks', () => {
         { url: 'data:image/png;base64,YQ==' }, { url: 'data:image/png;base64,Yg==' },
       ] } } }))
     try {
-      const api = await vi.importActual<typeof import('./lib/api')>('./lib/api')
+      const api = await vi.importActual<typeof import('./providers/registry')>('./providers/registry')
       vi.mocked(callImageApi).mockImplementationOnce(api.callImageApi)
       await submitTask()
       await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('done'))
@@ -1797,7 +1800,7 @@ describe('custom task deletion cancels polling', () => {
     })
     try {
       if (mode === 'submitted') {
-        const api = await vi.importActual<typeof import('./lib/api')>('./lib/api')
+        const api = await vi.importActual<typeof import('./providers/registry')>('./providers/registry')
         vi.mocked(callImageApi).mockImplementationOnce(api.callImageApi)
         await submitTask()
       } else {
@@ -5271,7 +5274,7 @@ describe('task deletion', () => {
   })
 
   it('removes gallery output images stored while the task is being deleted', async () => {
-    const { callImageApi } = await import('./lib/api')
+    const { callImageApi } = await import('./providers/registry')
     const postProcess = deferred<string>()
     vi.mocked(callImageApi).mockResolvedValueOnce({
       images: ['data:image/png;base64,late-gallery-output'],
@@ -5307,7 +5310,7 @@ describe('task deletion', () => {
   })
 
   it('clears stream previews and ignores partial images arriving after deletion', async () => {
-    const { callImageApi } = await import('./lib/api')
+    const { callImageApi } = await import('./providers/registry')
     let emitPartialImage: () => void = () => {}
     const request = deferred<Awaited<ReturnType<typeof callImageApi>>>()
     vi.mocked(callImageApi).mockImplementationOnce((opts) => {
@@ -6326,7 +6329,7 @@ describe('agent built-in image tool failure', () => {
   })
 
   it('cleans late response output when Agent execution pauses for recovery', async () => {
-    const { callImageApi } = await import('./lib/api')
+    const { callImageApi } = await import('./providers/registry')
     const falProfile = createDefaultFalProfile({ id: 'fal-profile', apiKey: 'fal-key' })
     useStore.setState({
       settings: normalizeSettings({

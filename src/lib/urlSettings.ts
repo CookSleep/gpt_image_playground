@@ -5,40 +5,15 @@ import {
   createDefaultOpenAIProfile,
   DEFAULT_IMAGES_MODEL,
   DEFAULT_RESPONSES_MODEL,
-  findEquivalentApiProfile,
   getApiProfileContentKey,
-  mergeImportedSettings,
-  normalizeModelList,
-  normalizeSettings,
-  normalizeReasoningEffort,
-  normalizeStreamPartialImages,
-} from './apiProfiles'
+  getApiProfileDedupKey,
+} from '../providers/profileConfig'
+import { findEquivalentApiProfile, mergeImportedSettings } from '../providers/presetMerge'
+import { normalizeSettings } from '../store/settingsSchema'
+import { normalizeReasoningEffort, normalizeStreamPartialImages } from './defaultApiUrl'
 import { isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile } from './presetConfig'
 
 const URL_SETTING_KEYS = ['settings', 'profileId', 'apiUrl', 'apiKey', 'codexCli', 'apiMode', 'model', 'imageGenerationModel', 'profileName', 'reasoningEffort', 'streamImages', 'streamPartialImages', 'transparentBackgroundMethod', 'svgModel', 'svgReasoningEffort', 'responseFormatB64Json', 'showInModelList', 'timeout']
-
-function getProfileDedupKey(profile: ApiProfile) {
-  return JSON.stringify([
-    profile.provider,
-    profile.baseUrl.trim().toLowerCase(),
-    profile.apiKey.trim(),
-    // URL 新建的配置尚未规整，按规整后的模型列表比较才能命中已保存的配置
-    normalizeModelList(profile.model),
-    profile.imageGenerationModel?.trim(),
-    profile.apiMode,
-    profile.reasoningEffort,
-    profile.svgModel?.trim(),
-    profile.svgReasoningEffort,
-    profile.responseFormatB64Json,
-    profile.apiProxy,
-    profile.timeout,
-    Boolean(profile.showInModelList),
-    profile.codexCli === true,
-    profile.streamImages === true,
-    profile.streamPartialImages ?? 0,
-    profile.transparentBackgroundMethod,
-  ])
-}
 
 function createUrlProfileId(usedIds: Set<string>) {
   let id = `openai-url-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -387,7 +362,7 @@ function buildRegularSettingsFromUrlParams(currentSettings: Partial<AppSettings>
     }
 
     const existingProfile = settings.profiles.find((item) =>
-      getProfileDedupKey(item) === getProfileDedupKey(profile) &&
+      getApiProfileDedupKey(item) === getApiProfileDedupKey(profile) &&
       (!profileName || item.name.trim() === profileName)
     )
     if (existingProfile) {

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PresetConfig } from '../types'
 import { DEFAULT_PARAMS } from '../types'
-import { createDefaultOpenAIProfile, DEFAULT_SETTINGS, importCustomProviderSettingsFromJson, mergePresetImportedSettings, normalizeSettings } from './apiProfiles'
+import { createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
+import { importCustomProviderSettingsFromJson, mergePresetImportedSettings } from '../providers/presetMerge'
 import { normalizePersistedState } from './persistedState'
 
 const image = createDefaultOpenAIProfile({ id: 'image', isDefault: true })

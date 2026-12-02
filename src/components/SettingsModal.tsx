@@ -1,10 +1,8 @@
-import { shouldReturnBase64 } from '../lib/apiProfiles'
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
-import { normalizeBaseUrl } from '../lib/api'
 import {
-  customProviderSupportsNativeTransparentBackground, DEFAULT_SVG_MODEL, getEffectiveImageGenerationModel,
+  DEFAULT_SVG_MODEL, getEffectiveImageGenerationModel,
   getImageModelFamily, isGptImage26PlusModel,
 } from '../domain/image'
 import { hasActiveDataOperations, trackDataTransfer } from '../lib/dataOperations'
@@ -14,30 +12,31 @@ import { isTauri } from '../lib/platform'
 import { useStore, exportData, importData, clearData, type SettingsTab } from '../store'
 import {
   createDefaultOpenAIProfile,
-  NATIVE_IMAGE_PROVIDERS,
-  BUILT_IN_PROVIDER_IDS,
-  DEFAULT_FAL_BASE_URL,
-  DEFAULT_FAL_MODEL_LIST,
   DEFAULT_IMAGES_MODEL,
   DEFAULT_RESPONSES_MODEL,
-  DEFAULT_SETTINGS,
-  findEquivalentApiProfile,
   getApiProviderLabel,
-  getActiveApiProfile,
   getCustomProviderDefinition,
-  importCustomProviderSettingsFromJson,
   getDefaultApiProfileId,
   isAgentTextApiProfile,
-  isOpenAICompatibleProvider,
   isPristineNewOpenAIProfile,
-  mergeImportedSettings,
-  normalizeAgentMaxToolRounds,
-  normalizeSettings,
-  normalizeStreamPartialImages,
   resolveApiProfileModel,
   splitModelList,
+  shouldReturnBase64,
   switchApiProfileProvider,
-} from '../lib/apiProfiles'
+} from '../providers/profileConfig'
+import { builtinAdapters, findProviderAdapter } from '../providers/registry'
+import {
+  DEFAULT_SETTINGS,
+  getActiveApiProfile,
+  normalizeAgentMaxToolRounds,
+  normalizeSettings,
+} from '../store/settingsSchema'
+import {
+  findEquivalentApiProfile,
+  importCustomProviderSettingsFromJson,
+  mergeImportedSettings,
+} from '../providers/presetMerge'
+import { normalizeStreamPartialImages } from '../lib/defaultApiUrl'
 import {
   getDefaultPresetProfileId,
   getPresetProfileDescription,
@@ -66,8 +65,6 @@ import {
   buildCustomProvider,
   getApiProfileDeleteBlock,
   getCustomProviderDeleteBlock,
-  getDefaultModelForMode,
-  isAsyncCustomProvider,
   isProfileApiProxyEligible,
   newId,
   prepareSettingsForCommit,
@@ -236,22 +233,20 @@ export default function SettingsModal() {
   const activeProfile = draft.profiles.find((profile) => profile.id === draft.activeProfileId) ?? draft.profiles[0] ?? getActiveApiProfile(draft)
   const activePresetDescription = getPresetProfileDescription(activeProfile.id)
   const activeProfileLocked = isPresetProfileLocked(activeProfile.id)
-  const activeProviderIsOpenAICompatible = isOpenAICompatibleProvider(draft, activeProfile.provider)
-  const nativeImageProvider = activeProfile.provider === 'google' || activeProfile.provider === 'xai' || activeProfile.provider === 'bytedance' ? NATIVE_IMAGE_PROVIDERS[activeProfile.provider] : null
-  const activeProviderUsesApiUrl = activeProviderIsOpenAICompatible || activeProfile.provider === 'fal' || Boolean(nativeImageProvider)
-  const activeCustomProvider = getCustomProviderDefinition(draft, activeProfile.provider)
+  const adapter = findProviderAdapter(draft, activeProfile.provider)
+  const { defaults, features, customProvider: activeCustomProvider } = adapter ?? builtinAdapters.get('openai')!
+  const apiProxyEligible = adapter?.features.apiProxy ?? false
+  const defaultModel = typeof defaults.defaultModel === 'string' ? defaults.defaultModel : defaults.defaultModel(activeProfile.apiMode)
   const resolvedActiveProfile = resolveApiProfileModel(activeProfile, undefined, activeCustomProvider)
   const activeImageFamily = getImageModelFamily(resolvedActiveProfile)
-  const activeCustomProviderSupportsNativeTransparentBackground = (!activeImageFamily || activeImageFamily === 'seedream') && (!activeCustomProvider || customProviderSupportsNativeTransparentBackground(activeCustomProvider, resolvedActiveProfile.model))
-  const activeProfileApiProxyEligible = isProfileApiProxyEligible(draft, activeProfile)
-  const activeCustomProviderAsync = isAsyncCustomProvider(activeCustomProvider)
-  const isResponsesProfile = activeProfile.provider === 'openai' && (activeProfile.apiMode ?? DEFAULT_SETTINGS.apiMode) === 'responses'
+  const supportsNativeTransparent = features.nativeTransparent(resolvedActiveProfile.model, activeProfile.apiMode)
+  const isResponsesProfile = features.apiModes.includes('responses') && (activeProfile.apiMode ?? DEFAULT_SETTINGS.apiMode) === 'responses'
   // 只有 GPT Image 2.6 及以上能输出 SVG，才需要填写编写 SVG 的文本模型
   const showSvgModel = !activeProfile.codexCli && (isResponsesProfile
     ? isGptImage26PlusModel(getEffectiveImageGenerationModel(activeProfile))
     : splitModelList(activeProfile.model).some(isGptImage26PlusModel))
-  const apiProxyChecked = activeProfileApiProxyEligible && (apiProxyLocked || activeProfile.apiProxy)
-  const apiProxyEnabled = apiProxyAvailable && activeProfileApiProxyEligible && apiProxyChecked
+  const apiProxyChecked = apiProxyEligible && (apiProxyLocked || activeProfile.apiProxy)
+  const apiProxyEnabled = apiProxyAvailable && apiProxyChecked
   // 拉取期间若切换连接，关闭旧目录；单独编辑模型列表仍可在保存时追加。
   if (modelListProfile && (
     modelListProfile.id !== activeProfile.id ||
@@ -264,16 +259,11 @@ export default function SettingsModal() {
   )) {
     setModelListProfile(null)
   }
-  const defaultProviderOrder = ['openai', 'google', 'xai', 'bytedance', 'sb2api-async', 'fal', ...draft.customProviders.map(p => p.id)]
+  const defaultProviderOrder = [...builtinAdapters.keys(), ...draft.customProviders.map((p) => p.id)]
   const providerOrder = draft.providerOrder || defaultProviderOrder
 
   const unorderedProviderOptions = [
-    { label: 'OpenAI 兼容接口', value: 'openai', draggable: true },
-    { label: 'Google', value: 'google', draggable: true },
-    { label: 'xAI', value: 'xai', draggable: true },
-    { label: '字节跳动', value: 'bytedance', draggable: true },
-    { label: 'sub2api（异步）', value: 'sb2api-async', draggable: true },
-    { label: 'fal.ai', value: 'fal', draggable: true },
+    ...Array.from(builtinAdapters.values(), (adapter) => ({ label: adapter.label, value: adapter.id, draggable: true })),
     ...draft.customProviders.map((provider) => {
       const actions = [
         ...(!presetConfigOnly && !isPresetProviderLocked(provider.id) ? [{ label: '编辑', onClick: () => openEditCustomProvider(provider) }] : []),
@@ -316,7 +306,7 @@ export default function SettingsModal() {
   const agentProfiles = (presetConfigOnly ? visibleProfiles : draft.profiles)
     .filter((profile) => {
       if (!profile.apiKey.trim()) return false
-      if (profile.baseUrl.trim() || profile.provider === 'fal') return true
+      if (profile.baseUrl.trim() || findProviderAdapter(draft, profile.provider)?.features.optionalBaseUrl) return true
       return apiProxyAvailable && isProfileApiProxyEligible(draft, profile) && (apiProxyLocked || profile.apiProxy)
     })
   const agentTextProfiles = agentProfiles.filter(isAgentTextApiProfile)
@@ -535,7 +525,7 @@ export default function SettingsModal() {
     const nextDraft = {
       ...draft,
       agentMaxToolRounds: normalizedAgentMaxToolRounds,
-      profiles: activeProviderIsOpenAICompatible && !activeProfileLocked
+      profiles: features.openAICompatible && !activeProfileLocked
         ? draft.profiles.map((profile) =>
             profile.id === activeProfile.id ? { ...profile, timeout: normalizedTimeout } : profile,
           )
@@ -547,13 +537,13 @@ export default function SettingsModal() {
   }
 
   const commitTimeout = useCallback(() => {
-    if (activeProfileLocked || !isOpenAICompatibleProvider(draft, activeProfile.provider)) return
+    if (activeProfileLocked || !features.openAICompatible) return
     const nextTimeout = Number(timeoutInput)
     const normalizedTimeout =
       timeoutInput.trim() === '' ? DEFAULT_SETTINGS.timeout : Number.isNaN(nextTimeout) ? activeProfile.timeout : nextTimeout
     setTimeoutInput(String(normalizedTimeout))
     updateActiveProfile({ timeout: normalizedTimeout }, true)
-  }, [draft, activeProfile.id, activeProfile.provider, activeProfile.timeout, activeProfileLocked, timeoutInput])
+  }, [draft, features.openAICompatible, activeProfile.id, activeProfile.timeout, activeProfileLocked, timeoutInput])
 
   const commitAgentMaxToolRounds = useCallback(() => {
     const value = agentMaxToolRoundsInput.trim() === ''
@@ -880,7 +870,7 @@ export default function SettingsModal() {
   }
 
   const handleProviderReorder = (sourceValue: string | number, targetValue: string | number, position: 'before' | 'after' | null) => {
-    const currentOrder = draft.providerOrder || ['openai', 'google', 'xai', 'bytedance', 'sb2api-async', 'fal', ...draft.customProviders.map(p => p.id)]
+    const currentOrder = draft.providerOrder || defaultProviderOrder
     const sourceIndex = currentOrder.indexOf(String(sourceValue))
     const targetIndex = currentOrder.indexOf(String(targetValue))
     if (sourceIndex < 0 || targetIndex < 0) return
@@ -1441,37 +1431,35 @@ export default function SettingsModal() {
               </div>
 
               {/* 3. API URL */}
-              {activeProviderUsesApiUrl && (
-                <div className="block">
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="block text-sm text-gray-600 dark:text-gray-300">API URL</span>
-                  </div>
-                  <input
-                    aria-label="API URL"
-                    value={activeProfile.baseUrl}
-                    onChange={(e) => updateActiveProfile({ baseUrl: e.target.value })}
-                    onBlur={(e) => commitActiveProfilePatch({ baseUrl: e.target.value })}
-                    type="text"
-                    disabled={apiProxyEnabled || activeProfileLocked}
-                    placeholder={nativeImageProvider?.baseUrl ?? (activeProfile.provider === 'fal' ? DEFAULT_FAL_BASE_URL : DEFAULT_SETTINGS.baseUrl)}
-                    className={`w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50 ${apiProxyEnabled ? 'opacity-50 cursor-not-allowed' : ''}`}
-                  />
-                  <div data-selectable-text className="mt-1.5 min-h-[22px] flex items-center text-xs leading-6 text-gray-500 dark:text-gray-500">
-                    {apiProxyEnabled ? (
-                      <span className="text-yellow-600 dark:text-yellow-500">已开启代理，实际请求目标由部署端决定，此处设置被忽略。</span>
-                    ) : activeProfile.provider === 'fal' ? (
-                      <span>默认使用 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">{DEFAULT_FAL_BASE_URL}</code>；填写自定义地址时将作为 fal.ai 代理 URL。</span>
-                    ) : activeProfile.provider === 'google' || activeProfile.provider === 'bytedance' ? (
-                      <span>末尾带 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">/</code> 时直接使用该地址拼接接口，不补 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">{activeProfile.provider === 'bytedance' ? '/v3' : '/v1beta'}</code> 前缀；可通过配置分享链接导入。</span>
-                    ) : (
-                      <span>末尾带 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">/</code> 时直接使用该地址拼接接口，不补 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">/v1</code> 前缀；支持通过链接参数导入：<code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">?apiUrl=</code>。</span>
-                    )}
-                  </div>
+              <div className="block">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="block text-sm text-gray-600 dark:text-gray-300">API URL</span>
                 </div>
-              )}
+                <input
+                  aria-label="API URL"
+                  value={activeProfile.baseUrl}
+                  onChange={(e) => updateActiveProfile({ baseUrl: e.target.value })}
+                  onBlur={(e) => commitActiveProfilePatch({ baseUrl: e.target.value })}
+                  type="text"
+                  disabled={apiProxyEnabled || activeProfileLocked}
+                  placeholder={defaults.baseUrl}
+                  className={`w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50 ${apiProxyEnabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                />
+                <div data-selectable-text className="mt-1.5 min-h-[22px] flex items-center text-xs leading-6 text-gray-500 dark:text-gray-500">
+                  {apiProxyEnabled ? (
+                    <span className="text-yellow-600 dark:text-yellow-500">已开启代理，实际请求目标由部署端决定，此处设置被忽略。</span>
+                  ) : activeProfile.provider === 'fal' ? (
+                    <span>默认使用 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">{defaults.baseUrl}</code>；填写自定义地址时将作为 fal.ai 代理 URL。</span>
+                  ) : defaults.apiVersion !== 'v1' ? (
+                    <span>末尾带 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">/</code> 时直接使用该地址拼接接口，不补 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">/{defaults.apiVersion}</code> 前缀；可通过配置分享链接导入。</span>
+                  ) : (
+                    <span>末尾带 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">/</code> 时直接使用该地址拼接接口，不补 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">/v1</code> 前缀；支持通过链接参数导入：<code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">?apiUrl=</code>。</span>
+                  )}
+                </div>
+              </div>
 
               {/* 4. API 代理（紧跟 URL） */}
-              {apiProxyAvailable && activeProviderIsOpenAICompatible && !activeCustomProviderAsync && (
+              {apiProxyAvailable && apiProxyEligible && (
                 <div className="block">
                   <div className="mb-1.5 flex items-center justify-between">
                     <span className="block text-sm text-gray-600 dark:text-gray-300">API 代理</span>
@@ -1504,7 +1492,7 @@ export default function SettingsModal() {
                     onChange={(e) => updateActiveProfile({ apiKey: e.target.value })}
                     onBlur={(e) => commitActiveProfilePatch({ apiKey: e.target.value })}
                     type={showApiKey ? 'text' : 'password'}
-                    placeholder={activeProfile.provider === 'google' ? 'AIza...' : activeProfile.provider === 'xai' ? 'xai-...' : activeProfile.provider === 'fal' ? 'FAL_KEY' : 'sk-...'}
+                    placeholder={defaults.apiKeyPlaceholder ?? 'sk-...'}
                     className="w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-2.5 pr-10 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50"
                   />
                   <button
@@ -1534,7 +1522,7 @@ export default function SettingsModal() {
               </div>
 
               {/* 6. API 接口（Images/Responses） */}
-              {activeProfile.provider === 'openai' && (
+              {features.apiModes.includes('responses') && (
                 <div className="block">
                   <span className="mb-1.5 block text-sm text-gray-600 dark:text-gray-300">API 接口</span>
                   <Select
@@ -1560,7 +1548,7 @@ export default function SettingsModal() {
               <div className="block">
                 <div className="mb-1.5 flex items-center justify-between gap-3 text-sm text-gray-600 dark:text-gray-300">
                   <span>{isResponsesProfile ? '文本模型 ID' : '模型 ID'}</span>
-                  {(BUILT_IN_PROVIDER_IDS.has(activeProfile.provider) || activeCustomProvider?.modelList) && (
+                  {features.modelList && (
                     <button type="button" disabled={activeProfileLocked} onClick={(event) => {
                       event.currentTarget.focus()
                       setModelListProfile({ ...activeProfile, apiProxy: apiProxyEnabled, modelList: activeCustomProvider?.modelList })
@@ -1575,7 +1563,7 @@ export default function SettingsModal() {
                   onChange={(value) => updateActiveProfile({ model: value })}
                   onBlur={(value) => commitActiveProfilePatch({ model: value })}
                   disabled={activeProfileLocked}
-                  placeholder={nativeImageProvider?.model ?? (activeProfile.provider === 'fal' ? DEFAULT_FAL_MODEL_LIST : getDefaultModelForMode(activeProfile.apiMode ?? DEFAULT_SETTINGS.apiMode))}
+                  placeholder={defaultModel}
                 />
                 <div data-selectable-text className="mt-1.5 text-xs leading-6 text-gray-500 dark:text-gray-500">
                   {activeProfile.provider === 'fal' ? (
@@ -1583,8 +1571,8 @@ export default function SettingsModal() {
                       content="支持 [GPT Image](https://fal.ai/explore/search?q=gpt-image)、[Gemini（Nano Banana）](https://fal.ai/explore/search?q=nano-banana)、[Grok](https://fal.ai/explore/search?q=grok-imagine-image) 和 [Seedream 5.5](https://fal.ai/explore/search?q=seedream)，点击模型名称查看相关模型 ID，添加参考图后自动使用编辑接口。"
                       className="!text-xs !leading-6"
                     />
-                  ) : nativeImageProvider ? (
-                    <>图像模型，例如 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{nativeImageProvider.model}</code>。</>
+                  ) : !features.openAICompatible ? (
+                    <>图像模型，例如 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{defaultModel}</code>。</>
                   ) : activeCustomProvider ? (
                     <>当前使用 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{activeCustomProvider.name}</code>。</>
                   ) : isResponsesProfile ? (
@@ -1593,7 +1581,7 @@ export default function SettingsModal() {
                     <>支持 GPT Image、Gemini、Grok 和 Seedream 5.5 图像模型，参数随模型切换。</>
                   )}
                   多个模型以逗号分隔，可在首页的模型参数中切换。
-                  {activeProfile.provider === 'openai' && (
+                  {features.apiModes.includes('responses') && (
                     <>支持通过链接参数导入：<code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">?model=</code>。</>
                   )}
                 </div>
@@ -1652,18 +1640,18 @@ export default function SettingsModal() {
                       onBlur={(e) => commitActiveProfilePatch({ svgModel: e.target.value.trim() || undefined })}
                       type="text"
                       disabled={activeProfileLocked}
-                      placeholder={activeProfile.provider === 'fal' ? '留空使用接口默认模型' : isResponsesProfile ? '留空使用 Responses 模型' : DEFAULT_SVG_MODEL}
+                      placeholder={!features.supportsSvgOptions ? '留空使用接口默认模型' : isResponsesProfile ? '留空使用 Responses 模型' : DEFAULT_SVG_MODEL}
                       className="w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50"
                     />
                     <div data-selectable-text className="mt-1.5 text-xs leading-6 text-gray-500 dark:text-gray-500">
-                      {activeProfile.provider === 'fal'
+                      {!features.supportsSvgOptions
                         ? '输出 SVG 时，图像模型先生成位图，再由文本模型转换为矢量图。'
                         : <>输出 SVG 时，图像模型先生成位图，再由该文本模型编写 SVG，其 token 用量另行计费。{isResponsesProfile
                           ? '留空时不指定 SVG 编写模型，由接口使用 Responses 模型或默认编写模型。'
                           : <>留空时使用 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{DEFAULT_SVG_MODEL}</code>。</>}</>}
                     </div>
                   </div>
-                  {activeProfile.provider !== 'fal' && (
+                  {features.supportsSvgOptions && (
                     <div className="block">
                       <div className="mb-1.5 flex items-center justify-between gap-3">
                         <span className="block text-sm text-gray-600 dark:text-gray-300">SVG 推理强度</span>
@@ -1689,7 +1677,7 @@ export default function SettingsModal() {
               )}
 
               {/* 8. 流式传输 + 中间步骤图像数 */}
-              {activeProfile.provider === 'openai' && !activeImageFamily && (
+              {features.streaming && !activeImageFamily && (
                 <div className="block space-y-3">
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-3">
@@ -1747,20 +1735,20 @@ export default function SettingsModal() {
                         { label: 'API 原生', value: 'api' },
                         { label: '本地后处理', value: 'local' },
                       ]}
-                      disabled={activeProfileLocked || !activeCustomProviderSupportsNativeTransparentBackground}
+                      disabled={activeProfileLocked || !supportsNativeTransparent}
                       className="w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-1.5 text-xs text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50"
                     />
                   </div>
                 </div>
                 <div data-selectable-text className="text-xs leading-6 text-gray-500 dark:text-gray-500">
-                  {activeCustomProviderSupportsNativeTransparentBackground
+                  {supportsNativeTransparent
                     ? `API 原生会请求接口直接生成透明背景，需当前接口支持；本地后处理会生成纯色背景并在${isTauri ? '本地' : '浏览器中'}去除。`
                     : activeImageFamily ? '当前图像模型使用本地后处理生成透明背景。' : <>当前自定义服务商 Manifest 未映射 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">$params.background</code>，无法使用 API 原生透明背景。</>}
                 </div>
               </div>
 
               {/* 10. 返回 Base64 图片数据 */}
-              {(activeProviderIsOpenAICompatible || activeProfile.provider === 'xai' || activeProfile.provider === 'bytedance') && (
+              {features.responseFormatB64Json && (
                 <div className="block">
                   <div className="mb-1.5 flex items-center justify-between">
                     <span className="block text-sm text-gray-600 dark:text-gray-300">返回 Base64 图片数据</span>
@@ -1783,7 +1771,7 @@ export default function SettingsModal() {
               )}
 
               {/* 11. Codex CLI 兼容模式 */}
-              {activeProviderIsOpenAICompatible && !activeImageFamily && (
+              {features.codexCli && !activeImageFamily && (
                 <div className="block">
                   <div className="mb-1.5 flex items-center justify-between">
                     <span className="block text-sm text-gray-600 dark:text-gray-300">Codex CLI 兼容模式</span>
@@ -1806,7 +1794,7 @@ export default function SettingsModal() {
               )}
 
               {/* 12. 请求超时 */}
-              {(activeProviderIsOpenAICompatible || nativeImageProvider) && (
+              {!features.optionalBaseUrl && (
                 <div className="block">
                   <span className="mb-1.5 block text-sm text-gray-600 dark:text-gray-300">请求超时 (秒)</span>
                   <input

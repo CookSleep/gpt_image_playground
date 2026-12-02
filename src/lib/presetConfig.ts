@@ -1,5 +1,6 @@
 import type { ApiProfile, AppSettings, CustomProviderDefinition, PresetAgentConfig, PresetConfig } from '../types'
-import { getPresetAgentSettings, normalizeSettings } from './apiProfiles'
+import { getPresetAgentSettings } from '../providers/presetMerge'
+import { normalizeSettings } from '../store/settingsSchema'
 import { readRuntimeEnv } from './runtimeEnv'
 
 const RAW_SHOW_PRESET_CONFIG_ONLY = readRuntimeEnv(import.meta.env.VITE_SHOW_PRESET_CONFIG_ONLY)
