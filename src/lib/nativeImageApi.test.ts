@@ -128,7 +128,7 @@ describe('图像模型配置和参数', () => {
     expect(normalizeParamsForSettings({ ...DEFAULT_PARAMS, quality: 'max', n: 4 }, gpt)).toMatchObject({ quality: 'max', n: 4 })
   })
 
-  it('草稿引用已删除的服务商时禁用代理，保存时采用 OpenAI 默认值', () => {
+  it('草稿引用已删除的服务商时禁用代理并保留原服务商 ID', () => {
     vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
     vi.stubEnv('VITE_API_PROXY_LOCKED', 'true')
     const draft = settings({})
@@ -136,7 +136,7 @@ describe('图像模型配置和参数', () => {
     draft.profiles = [profile]
     expect(isProfileApiProxyEligible(draft, profile)).toBe(false)
     expect(prepareSettingsForCommit(draft).profiles[0]).toMatchObject({
-      provider: 'openai', model: createDefaultOpenAIProfile().model, apiProxy: false,
+      provider: 'custom-missing', apiProxy: false,
     })
   })
 
@@ -190,6 +190,60 @@ describe('图像模型配置和参数', () => {
     expect(bodies[2]).toEqual(bodies[3])
     expect(bodies[1]).toMatchObject({ prompt: '猫', resolution: '2K', n: 3 })
     expect(bodies[3]).toMatchObject({ prompt: '猫', quality: 'medium', n: 3 })
+  })
+})
+
+describe('New API 混合模型配置', () => {
+  const model = 'gpt-image-2.6-sunburst, gemini-3.1-flash-image, grok-imagine-image, seedream-5.5'
+  const profile = { provider: 'new-api', model, baseUrl: 'https://example.com/gateway/v1/', responseFormatB64Json: true }
+
+  it.each([true, false])('Gemini 使用原生搜索、尺寸、参考图和并发，附加提示词 %s', async (imagePromptHints) => {
+    const config = { ...settings({ ...profile, apiMode: 'responses', selectedModel: 'gemini-3.1-flash-image' }), imagePromptHints }
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({ candidates: [
+      { content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'QQ==' } }] } },
+    ] }))
+    const params = { ...DEFAULT_PARAMS, n: 2, resolution: '512', aspect_ratio: '16:9', thinking_level: 'high' as const, google_search: true, image_search: true }
+    const request = { settings: config, prompt: '画猫', params, inputImageDataUrls: Array(14).fill(PNG) }
+    const result = await callImageApi(request)
+    expect(result.images).toHaveLength(2)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    for (const [url, init] of fetch.mock.calls) {
+      expect(url).toBe('https://example.com/gateway/v1beta/models/gemini-3.1-flash-image:generateContent')
+      expect(init?.headers).toMatchObject({ 'x-goog-api-key': 'test-key' })
+      const body = JSON.parse(String(init?.body))
+      const text = imagePromptHints ? '生成图像：\n画猫\n请使用 google:search 搜索相关信息。\n请使用 google:image_search 搜索图片，作为生成图像的参考。' : '画猫'
+      expect(body.contents[0].parts[0]).toEqual({ text })
+      expect(body.contents[0].parts.slice(1)).toEqual(Array(14).fill({ inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' } }))
+      expect(body.generationConfig).toEqual({ imageConfig: { imageSize: '512', aspectRatio: '16:9' }, responseModalities: ['IMAGE'], thinkingConfig: { thinkingLevel: 'HIGH' } })
+      expect(body.tools).toEqual([{ googleSearch: { searchTypes: { webSearch: {}, imageSearch: {} } } }])
+      expect(body).not.toHaveProperty('response_format')
+    }
+    await expect(callImageApi({ ...request, inputImageDataUrls: Array(15).fill(PNG) })).rejects.toThrow('14 张')
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['images', 'responses'] as const)('Grok 直接生图在 %s 配置中使用 Images', async (apiMode) => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ data: [{ b64_json: '/9j/QQ==' }] }))
+    const config = settings({ ...profile, apiMode, selectedModel: 'grok-imagine-image' })
+    await callImageApi({ settings: config, params: DEFAULT_PARAMS, prompt: '画猫', inputImageDataUrls: [] })
+    expect(fetch.mock.calls[0][0]).toBe('https://example.com/gateway/v1/images/generations')
+    const body = JSON.parse(String(fetch.mock.calls[0][1]?.body))
+    expect(body).toMatchObject({ model: 'grok-imagine-image', response_format: 'b64_json' })
+    expect(body).not.toHaveProperty('quality')
+  })
+
+  it('GPT Image 按接口使用图像模型或文本模型及其图像工具', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(json({ data: [{ b64_json: 'QQ==' }] }))
+      .mockResolvedValueOnce(json({ output: [{ type: 'image_generation_call', result: 'QQ==' }] }))
+    const params = { ...DEFAULT_PARAMS, quality: 'max' as const, complexity: 'high' as const, background: 'transparent' as const }
+    await callImageApi({ settings: settings(profile), params, prompt: '画猫', inputImageDataUrls: [] })
+    const text = settings({ ...profile, model: 'text-example, grok-imagine-image', apiMode: 'responses', imageGenerationModel: 'gpt-image-2.6-flare', reasoningEffort: 'high', streamImages: false })
+    await callImageApi({ settings: text, params, prompt: '画猫', inputImageDataUrls: [] })
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['https://example.com/gateway/v1/images/generations', 'https://example.com/gateway/v1/responses'])
+    const [image, response] = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+    expect(image).toMatchObject({ model: 'gpt-image-2.6-sunburst', quality: 'max', complexity: 'high', background: 'transparent', response_format: 'b64_json' })
+    expect(response).toMatchObject({ model: 'text-example', reasoning: { effort: 'high' }, tools: [{ type: 'image_generation', model: 'gpt-image-2.6-flare', quality: 'max', complexity: 'high', background: 'transparent' }] })
   })
 })
 
@@ -258,7 +312,7 @@ describe('OpenAI Images 模型适配', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ model: 'gemini-nano-banana-example', prompt: '猫', n: 3, size: '3:2', resolution: '4K', image_urls: [PNG] })
   })
 
-  it.each(['openai', 'xai'])('Grok 在 %s 入口使用 JSON 编辑及原生参数', async (provider) => {
+  it.each(['openai', 'xai', 'new-api'])('Grok 在 %s 入口使用 JSON 编辑及原生参数', async (provider) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ data: [{ b64_json: '/9j/aW1hZ2U=' }, { b64_json: '/9j/second' }] }))
     const config = settings({ provider, model: 'grok-imagine-image-2.0', responseFormatB64Json: true })
     const profile = getActiveApiProfile(config)

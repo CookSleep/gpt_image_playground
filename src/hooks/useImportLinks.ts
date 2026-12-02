@@ -81,7 +81,7 @@ export function promptImportLink(input: string | URLSearchParams, opened = false
           state.showToast(switched ? `已切换到「${after.profiles.find((profile) => profile.id === after.activeProfileId)?.name}」` : '配置已导入', 'success')
         } catch (err) {
           console.error('导入链接中的配置失败：', err)
-          useStore.getState().showToast('导入配置失败', 'error')
+          useStore.getState().showToast(err instanceof Error ? err.message : '导入配置失败', 'error')
         }
       },
     }
@@ -99,6 +99,8 @@ export function promptImportLink(input: string | URLSearchParams, opened = false
         resolve()
       })
     })
+  }).catch((err) => {
+    useStore.getState().showToast(err instanceof Error ? err.message : '导入配置失败', 'error')
   })
 }
 

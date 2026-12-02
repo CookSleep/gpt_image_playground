@@ -1,22 +1,38 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createDefaultOpenAIProfile } from '../providers/profileConfig'
+import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, DEFAULT_FAL_BASE_URL, normalizeApiProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { importCustomProviderSettingsFromJson } from '../providers/presetMerge'
-import { createCustomProfileImportUrl, createOpenAIProfileImportUrl } from './profileImportUrl'
+import { createProfileImportUrl } from './profileImportUrl'
 import { buildSettingsFromUrlParams } from './urlSettings'
 import { parseDefaultApiUrl } from './defaultApiUrl'
-import { describeImportLink } from './importLink'
+import { describeImportLink, parseImportLink } from './importLink'
 
 const SHARE_OPTIONS = { includeApiKey: true, useNewApiAddress: false, useNewApiKey: false, useNewApiModel: false }
 
-describe('createCustomProfileImportUrl', () => {
+describe('New API 配置导入', () => {
+  it('通过聊天系统变量导入，可定向更新同一配置', () => {
+    const params = new URLSearchParams({ provider: 'new-api', apiUrl: 'https://example.test/prefix/', apiKey: 'example', model: 'gemini-3.1-flash-image' })
+    const settings = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, params))
+    const profile = settings.profiles.find((item) => item.id === settings.activeProfileId)!
+    expect(profile).toMatchObject({ provider: 'new-api', model: 'gemini-3.1-flash-image', baseUrl: 'https://example.test/prefix' })
+    const patch = new URLSearchParams({ profileId: profile.id, apiMode: 'responses', model: 'text-example', imageGenerationModel: 'gpt-image-2.6-example', reasoningEffort: 'high' })
+    const updated = normalizeSettings(buildSettingsFromUrlParams(settings, patch))
+    expect(updated.profiles.find((item) => item.id === profile.id)).toMatchObject({ provider: 'new-api', apiMode: 'responses', model: 'text-example', apiKey: 'example', reasoningEffort: 'high' })
+    const shared = new URL(createProfileImportUrl('https://example.test', updated.profiles.find((item) => item.id === profile.id)!, undefined, SHARE_OPTIONS))
+    expect(shared.searchParams.get('provider')).toBe('new-api')
+    const imported = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, shared.searchParams))
+    expect(imported.profiles.find((item) => item.id === imported.activeProfileId)).toMatchObject({ provider: 'new-api', apiMode: 'responses', imageGenerationModel: 'gpt-image-2.6-example', baseUrl: profile.baseUrl })
+  })
+})
+
+describe('createProfileImportUrl', () => {
   it.each(['google', 'xai', 'custom'])('matches %s profiles by their model list visibility', (provider) => {
     const customProviders = provider === 'custom' ? [{ id: provider, name: 'Custom', submit: { path: 'generate' } }] : []
-    const current = normalizeSettings({ customProviders, profiles: [{ id: 'saved', provider, isDefault: true }] })
+    const current = normalizeSettings({ customProviders, profiles: [{ id: 'saved', provider, isDefault: true, description: '示例配置' }] })
     for (const enabled of [true, false]) {
       const profile = current.profiles[0]
       const source = { ...profile, showInModelList: enabled || undefined }
-      const params = new URL(createCustomProfileImportUrl('https://example.com', source, customProviders[0], SHARE_OPTIONS)).searchParams
+      const params = new URL(createProfileImportUrl('https://example.com', source, customProviders[0], SHARE_OPTIONS)).searchParams
       const payload = JSON.parse(params.get('settings')!)
       expect(payload.profiles[0].showInModelList).toBe(enabled)
       const local = normalizeSettings({ ...current, profiles: [{ ...profile, showInModelList: !enabled }] })
@@ -35,7 +51,7 @@ describe('createCustomProfileImportUrl', () => {
     }
   })
 
-  it.each([undefined, [], [{ id: 'custom-provider' }]])('keeps the saved custom profile when an ID-less link lacks a valid provider: %j', (customProviders) => {
+  it.each([undefined, [], [{ id: 'custom-provider' }]])('分享链接缺少有效的自定义服务商时拒绝导入 %j', (customProviders) => {
     const current = normalizeSettings({
       customProviders: [{ id: 'custom-provider', name: 'Custom', submit: { path: 'generate' } }],
       profiles: [createDefaultOpenAIProfile({ id: 'saved', provider: 'custom-provider', apiKey: 'key' })],
@@ -44,14 +60,8 @@ describe('createCustomProfileImportUrl', () => {
       customProviders,
       profiles: [{ ...current.profiles[0], id: undefined }],
     }) })
-    const next = normalizeSettings({ ...current, ...buildSettingsFromUrlParams(current, params) })
-    expect(next.profiles.find((profile) => profile.id === 'saved')).toEqual(current.profiles[0])
-    expect(next.customProviders).toEqual(current.customProviders)
-    expect(next.profiles).toHaveLength(2)
-    expect(next.activeProfileId).not.toBe('saved')
-    expect(next.profiles.find((profile) => profile.id === next.activeProfileId)?.provider).toBe('openai')
-    expect(describeImportLink(params, current).hasConfigChanges).toBe(true)
-    expect(describeImportLink(params, next).hasConfigChanges).toBe(false)
+    expect(() => buildSettingsFromUrlParams(current, params)).toThrow('不存在的服务商「custom-provider」')
+    expect(() => describeImportLink(params, current)).toThrow('不存在的服务商「custom-provider」')
   })
 
   it('does not give ID-less profiles an ID set explicitly in the same payload', () => {
@@ -79,7 +89,7 @@ describe('createCustomProfileImportUrl', () => {
       activeProfileId: 'other',
     })
     const profile = current.profiles[1]
-    const params = new URL(createCustomProfileImportUrl('https://example.com', profile, current.customProviders[0], SHARE_OPTIONS)).searchParams
+    const params = new URL(createProfileImportUrl('https://example.com', profile, current.customProviders[0], SHARE_OPTIONS)).searchParams
     expect(describeImportLink(params, current).hasConfigChanges).toBe(false)
     const next = normalizeSettings({ ...current, ...buildSettingsFromUrlParams(current, params) })
     expect(next.profiles).toEqual(current.profiles)
@@ -91,14 +101,14 @@ describe('createCustomProfileImportUrl', () => {
   it.each([{ timeout: 42 }, { apiKey: 'different' }, { apiProxy: true }, { description: 'different' }])('creates a new profile when fields differ: %j', (patch) => {
     const profile = createDefaultOpenAIProfile({ id: 'saved', apiKey: 'key' })
     const current = normalizeSettings({ profiles: [profile] })
-    const params = new URL(createCustomProfileImportUrl('https://example.com', { ...profile, ...patch }, undefined, SHARE_OPTIONS)).searchParams
+    const params = new URL(createProfileImportUrl('https://example.com', { ...profile, ...patch }, undefined, SHARE_OPTIONS)).searchParams
     expect(describeImportLink(params, current).hasConfigChanges).toBe(true)
     expect(buildSettingsFromUrlParams(current, params).profiles).toHaveLength(2)
   })
 
   it('omits unused providers from built-in profile links and imports them normally', () => {
-    const profile = createDefaultOpenAIProfile({ id: 'built-in', apiKey: 'key' })
-    const url = new URL(createCustomProfileImportUrl('https://playground.example.com', profile, undefined, SHARE_OPTIONS))
+    const profile = createDefaultOpenAIProfile({ id: 'built-in', apiKey: 'key', description: '示例配置' })
+    const url = new URL(createProfileImportUrl('https://playground.example.com', profile, undefined, SHARE_OPTIONS))
     const json = url.searchParams.get('settings')!
     expect(JSON.parse(json)).not.toHaveProperty('customProviders')
     expect(importCustomProviderSettingsFromJson(json).profiles).toHaveLength(1)
@@ -118,7 +128,7 @@ describe('createCustomProfileImportUrl', () => {
       model: 'custom-model',
     })
 
-    const result = createCustomProfileImportUrl(
+    const result = createProfileImportUrl(
       'https://playground.example.com/app?old=value#section',
       profile,
       provider,
@@ -147,7 +157,7 @@ describe('createCustomProfileImportUrl', () => {
       apiKey: 'secret-key',
       model: 'custom-model',
     })
-    const url = new URL(createCustomProfileImportUrl(
+    const url = new URL(createProfileImportUrl(
       'https://playground.example.com',
       profile,
       provider,
@@ -174,7 +184,7 @@ describe('createCustomProfileImportUrl', () => {
 describe('OpenAI share defaults', () => {
   it.each([true, false])('keeps model list visibility in deployment and import links: %s', (enabled) => {
     const source = createDefaultOpenAIProfile({ apiKey: 'example', showInModelList: enabled })
-    const url = new URL(createOpenAIProfileImportUrl('https://example.com', source, SHARE_OPTIONS))
+    const url = new URL(createProfileImportUrl('https://example.com', source, undefined, SHARE_OPTIONS))
     expect(parseDefaultApiUrl(url.href).showInModelList).toBe(enabled)
     const current = normalizeSettings({ profiles: [{ ...source, showInModelList: !enabled }] })
     const imported = normalizeSettings(buildSettingsFromUrlParams(current, url.searchParams))
@@ -187,7 +197,7 @@ describe('OpenAI share defaults', () => {
 
   it('explicitly restores defaults and disabled values in an existing profile', () => {
     const source = createDefaultOpenAIProfile({ apiMode: 'responses', streamImages: false, imageGenerationModel: '' })
-    const params = new URL(createOpenAIProfileImportUrl('https://example.com', source, SHARE_OPTIONS)).searchParams
+    const params = new URL(createProfileImportUrl('https://example.com', source, undefined, SHARE_OPTIONS)).searchParams
     for (const key of ['reasoningEffort', 'svgModel', 'svgReasoningEffort', 'responseFormatB64Json', 'imageGenerationModel']) expect(params.get(key)).toBe('')
     expect(params.get('codexCli')).toBe('false')
     expect(params.get('streamImages')).toBe('false')
@@ -205,7 +215,7 @@ describe('OpenAI share defaults', () => {
 
   it('does not inherit deployment defaults when the shared values are explicitly empty', async () => {
     const source = createDefaultOpenAIProfile({ apiMode: 'responses', imageGenerationModel: '', streamImages: false })
-    const params = new URL(createOpenAIProfileImportUrl('https://example.com', source, SHARE_OPTIONS)).searchParams
+    const params = new URL(createProfileImportUrl('https://example.com', source, undefined, SHARE_OPTIONS)).searchParams
     vi.resetModules()
     vi.stubEnv('VITE_DEFAULT_API_URL', 'https://api.example.com?reasoningEffort=high&svgModel=author&svgReasoningEffort=high&responseFormatB64Json=true&codexCli=true&streamImages=true&streamPartialImages=3&transparentBackgroundMethod=local')
     try {
@@ -218,5 +228,65 @@ describe('OpenAI share defaults', () => {
       vi.unstubAllEnvs()
       vi.resetModules()
     }
+  })
+})
+
+describe('内置服务商分享链接', () => {
+  it.each([...BUILT_IN_PROVIDER_IDS])('%s 支持复制、识别、导入和重复导入', (provider) => {
+    const responses = provider === 'openai' || provider === 'new-api'
+    const profile = normalizeApiProfile({
+      id: 'source', provider, name: '分享配置', apiKey: 'example-key', showInModelList: true, timeout: 42,
+      ...(responses ? { apiMode: 'responses', reasoningEffort: 'high', imageGenerationModel: 'example-image', streamImages: true, streamPartialImages: 3 } : {}),
+      ...(['xai', 'bytedance', 'sb2api-async'].includes(provider) ? { responseFormatB64Json: false } : {}),
+      ...(provider === 'sb2api-async' ? { codexCli: true } : {}),
+    })
+    const page = 'https://app.example.test/path?old=1#tab'
+    const options = { includeApiKey: true, useNewApiAddress: true, useNewApiKey: true, useNewApiModel: true }
+    const link = createProfileImportUrl(page, profile, undefined, options)
+    const params = parseImportLink(link)!
+    expect(params.has('settings')).toBe(false)
+    expect(params.get('provider')).toBe(provider === 'openai' ? null : provider)
+    expect(parseDefaultApiUrl(link).baseUrl).toBe(profile.baseUrl)
+    expect(params.get('apiKey')).toBe(profile.apiKey)
+    expect(params.get('model')).toBe(profile.model)
+    for (const key of ['apiMode', 'imageGenerationModel', 'reasoningEffort', 'streamImages', 'streamPartialImages']) {
+      expect(params.has(key)).toBe(responses)
+    }
+    expect(params.has('codexCli')).toBe(responses || provider === 'sb2api-async')
+    expect(params.has('responseFormatB64Json')).toBe(!['google', 'fal'].includes(provider))
+    expect(params.has('svgReasoningEffort')).toBe(responses)
+    const next = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, params))
+    const imported = next.profiles.find((item) => item.id === next.activeProfileId)!
+    expect({ ...imported, id: profile.id }).toEqual(profile)
+    expect(buildSettingsFromUrlParams(next, params)).toEqual(next)
+    const original = normalizeSettings({ profiles: [{ ...profile, isDefault: true }] })
+    expect(buildSettingsFromUrlParams(original, params)).toEqual(original)
+
+    const template = createProfileImportUrl(page, profile, undefined, { ...options, includeApiKey: false })
+    expect(template).not.toContain(profile.apiKey)
+    expect(template).toContain('apiUrl={address}')
+    expect(template).toContain('apiKey={key}')
+    expect(template).toContain('model={model}')
+    const filled = template.replace('{address}', 'https://relay.example.test/prefix').replace('{key}', 'replacement-key').replace('{model}', 'replacement-model')
+    const fromTemplate = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, parseImportLink(filled)!))
+    expect(fromTemplate.profiles.find((item) => item.id === fromTemplate.activeProfileId)).toMatchObject({
+      provider, apiKey: 'replacement-key', model: 'replacement-model', baseUrl: parseDefaultApiUrl(filled).baseUrl,
+    })
+    expect(new URL(createProfileImportUrl(page, profile, undefined, { ...SHARE_OPTIONS, includeApiKey: false })).searchParams.has('apiKey')).toBe(false)
+  })
+
+  it.each(['', DEFAULT_FAL_BASE_URL, 'https://example.test/relay///'])('保留 fal 地址 %j 的请求行为', (baseUrl) => {
+    const profile = normalizeApiProfile({ provider: 'fal', baseUrl })
+    const params = new URL(createProfileImportUrl('https://example.test', profile, undefined, SHARE_OPTIONS)).searchParams
+    const next = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, params))
+    expect(next.profiles.find((item) => item.id === next.activeProfileId)?.baseUrl).toBe(profile.baseUrl)
+  })
+
+  it.each([{ description: '配置说明' }, { selectedModel: 'second' }, { apiProxy: true }, { providerDrafts: { fal: { model: 'example' } } }])('通过 JSON 保留复杂字段 %j', (patch) => {
+    const source = normalizeApiProfile({ provider: 'openai', model: 'first, second', apiKey: 'example', ...patch })
+    const params = new URL(createProfileImportUrl('https://example.test', source, undefined, SHARE_OPTIONS)).searchParams
+    expect(JSON.parse(params.get('settings')!).profiles[0]).toMatchObject(patch)
+    const next = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, params))
+    expect(next.profiles.find((item) => item.id === next.activeProfileId)).toMatchObject(patch)
   })
 })

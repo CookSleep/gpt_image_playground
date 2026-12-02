@@ -54,7 +54,7 @@
 | `alwaysShowRetryButton` | 成功的任务也显示重试按钮 |
 | `retryMode` | 重试时 `new` 新建任务、`overwriteFailed` 覆盖失败的任务、`overwriteAll` 覆盖任何任务（需开启 `alwaysShowRetryButton`） |
 | `allowPromptRewrite` | 允许模型改写优化提示词 |
-| `imagePromptHints` | 附加图像生成提示词：为 Google 图像请求添加“生成图像：”前缀，启用 Google Search 或 Image Search 时附加搜索提示词；关闭后仍保留搜索工具 |
+| `imagePromptHints` | 附加图像生成提示词：为 Gemini 原生图像请求添加“生成图像：”前缀，启用 Google Search 或 Image Search 时附加搜索提示词；关闭后仍保留搜索工具 |
 | `referenceImageEditAction` | 参考图预览中“编辑图片”的默认行为：`ask` 每次询问、`sketch` 画板、`mask` 遮罩 |
 | `taskCompletionNotification` | 任务完成或失败时发送系统通知 |
 | `autoCheckUpdate` | 启动时检查新版本 |
@@ -79,8 +79,8 @@
 | 字段 | 含义 |
 |---|---|
 | `name` | 配置名称 |
-| `provider` | `openai`（OpenAI 兼容接口）、`google`（Google）、`xai`（xAI）、`bytedance`（字节跳动）、`sb2api-async`（sub2api 异步）、`fal`（fal.ai），或自定义服务商的 id。改服务商时，应用会恢复该配置在这个服务商下保存过的地址和模型 |
-| `baseUrl` | API 地址，如 `https://api.openai.com/v1`。末尾带 `/` 时直接在该地址后拼接口路径，不补 `/v1` |
+| `provider` | `openai`（OpenAI 兼容接口）、`google`（Google）、`xai`（xAI）、`bytedance`（字节跳动）、`new-api`（New API，New API 渠道优先使用）、`sb2api-async`（sub2api 异步）、`fal`（fal.ai），或自定义服务商的 id。改服务商时，应用会恢复该配置在这个服务商下保存过的地址和模型 |
+| `baseUrl` | API 地址，如 `https://api.openai.com/v1`。末尾带 `/` 时直接在该地址后拼接口路径，不补 `/v1`。New API 填站点地址（末尾 `/v1`、`/v1beta` 等后缀会自动去除） |
 | `apiProxy` | 使用部署端的 API 代理（网页版功能，客户端不使用） |
 | `apiKey` | API Key，只能写入 |
 | `apiMode` | `images`（Images API）或 `responses`（Responses API，需要支持 `image_generation` 工具的文本模型） |
@@ -90,7 +90,7 @@
 | `imageGenerationModel` | Responses API 下 `image_generation` 工具使用的图像模型；留空时使用接口默认值 |
 | `svgModel` | SVG 编写模型；Images API 留空使用 `gpt-6.1-sol`，Responses API 留空由接口使用外层 Responses 模型或默认编写模型 |
 | `svgReasoningEffort` | SVG 编写模型的独立推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；省略时使用编写模型自身默认值 |
-| `streamImages`、`streamPartialImages` | 流式传输，及请求的中间步骤图数（0–3），仅 OpenAI 兼容接口；Responses API 的 GIF 可流式返回任务状态和最终结果，不请求中间图 |
+| `streamImages`、`streamPartialImages` | 流式传输，及请求的中间步骤图数（0–3），仅 OpenAI 兼容接口和 New API 的 GPT Image 请求；Responses API 的 GIF 可流式返回任务状态和最终结果，不请求中间图 |
 | `transparentBackgroundMethod` | 透明背景：`api` 接口原生、`local` 本地后处理 |
 | `responseFormatB64Json` | 要求接口返回 Base64 图片数据；未设置时，客户端默认关闭，网页版仅对 `x.ai`、`volces.com`、`bytepluses.com` 及其子域名默认开启；明确设置后不随地址变化 |
 | `codexCli` | Codex CLI 兼容模式 |

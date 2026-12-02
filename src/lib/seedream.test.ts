@@ -200,13 +200,15 @@ describe('Seedream 5.5', () => {
     expect(getSeedreamRatioSize('2K', ratio)).toBe('2730x1536')
   })
 
-  it.each(['bytedance', 'openai'])('sends only supported fields with %s for generation and reference editing', async (provider) => {
+  it.each(['bytedance', 'openai', 'new-api'])('sends only supported fields with %s for generation and reference editing', async (provider) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ data: [{ b64_json: 'aW1hZ2U=' }] })))
     const profile = createDefaultOpenAIProfile({ provider, apiKey: 'test-key', baseUrl: provider === 'bytedance' ? 'https://ark.cn-beijing.volces.com/api/v3' : 'https://example.com/v1', model: 'doubao-seedream-5-5-261028', responseFormatB64Json: true })
     const settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id })
     for (const inputImageDataUrls of [[], ['data:image/png;base64,aW1hZ2U=']]) {
       await callImageApi({ settings, prompt: '贴纸', params: { ...DEFAULT_PARAMS, n: 4, quality: 'high', moderation: 'low', output_compression: 70, output_format: 'jpeg', background: 'transparent' }, inputImageDataUrls, nativeTransparentBackground: true })
+      expect(fetchMock).toHaveBeenCalledTimes(provider === 'openai' ? 1 : 4)
       const [url, init] = fetchMock.mock.calls[fetchMock.mock.calls.length - 1]
+      fetchMock.mockClear()
       expect(url).toBe(`${profile.baseUrl}/images/generations`)
       expect(JSON.parse(String(init?.body))).toEqual({ model: profile.model, prompt: '贴纸', size: '2K', output_format: 'png', background: 'transparent', watermark: false, response_format: 'b64_json', ...(provider === 'openai' ? { n: 4 } : {}), ...(inputImageDataUrls.length ? { image: inputImageDataUrls } : {}) })
     }

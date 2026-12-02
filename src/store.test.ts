@@ -1316,6 +1316,35 @@ describe('agent conversation persistence', () => {
     expect(stored.map((conversation) => conversation.id)).toEqual(['stored-conversation', 'legacy-conversation'])
   })
 
+  it('启动时写回旧自定义服务商的异步任务并继续轮询', async () => {
+    const provider = { id: 'new-api', name: '旧服务商', submit: { taskIdPath: 'id' },
+      poll: { path: 'jobs/{task_id}', statusPath: 'status', successValues: ['done'], failureValues: ['failed'] } }
+    const profile = { id: 'legacy', provider: 'new-api', model: 'example', apiKey: 'example', baseUrl: 'https://example.test/v1' }
+    const restored = normalizePersistedState({ settings: { customProviders: [provider], profiles: [profile] } }, useStore.getState(), 100)!.state
+    useStore.setState(restored)
+    await putDbTask(task({ id: 'legacy-job', apiProvider: 'new-api', apiProfileId: profile.id, apiModel: profile.model, status: 'running', customTaskId: '123' }))
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 'failed' }))
+    try {
+      await initStore()
+      expect(await getAllTasks()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'legacy-job', apiProvider: 'custom-new-api', asyncJob: expect.objectContaining({ jobId: '123' }) }),
+      ]))
+      expect(useStore.getState().pendingTaskProviderMigration).toBeUndefined()
+      await vi.waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/jobs/123'))).toBe(true))
+    } finally {
+      fetch.mockRestore()
+    }
+  })
+
+  it('重试迁移时只写回待处理的旧任务', async () => {
+    await clearTasks()
+    useStore.setState({ pendingTaskProviderMigration: { providers: { 'new-api': 'custom-new-api' }, taskIds: ['legacy'] } })
+    for (const id of ['legacy', 'builtin']) await putDbTask(task({ id, apiProvider: 'new-api' }))
+    await initStore()
+    expect((await getAllTasks()).map((item) => item.apiProvider)).toEqual(['custom-new-api', 'new-api'])
+    expect(useStore.getState().pendingTaskProviderMigration).toBeUndefined()
+  })
+
   it('strips generated image payloads from legacy task raw payloads during startup migration', async () => {
     await putDbTask(task({
       id: 'legacy-task',
@@ -3835,6 +3864,17 @@ describe('data import', () => {
     expect(getTaskApiProfile(state.settings, state.tasks.find((item) => item.id === importedTask.id)!)).toMatchObject({ id: profile.id, provider: provider.id })
   })
 
+  it.each([true, false])('发现冲突时在写入历史备份前退出，导入配置 %s', async (importConfig) => {
+    const local = normalizeSettings({ profiles: [createDefaultOpenAIProfile({ apiKey: '本机' })] })
+    useStore.setState({ settings: local, tasks: [] })
+    const file = importFile({ version: 3, exportedAt: new Date(0).toISOString(),
+      settings: { ...local, customProviders: [{ id: 'google', name: '旧服务商', submit: { path: 'example' } }] },
+      tasks: [task({ id: 'backup-conflict', apiProvider: 'google' })] })
+    expect(await importData(file, { importTasks: true, importConfig })).toBe(false)
+    expect(useStore.getState().settings).toEqual(local)
+    expect((await getAllTasks()).some((item) => item.id === 'backup-conflict')).toBe(false)
+  })
+
   it('rejects an incomplete multipart backup before importing data', async () => {
     await clearTasks()
     const part1 = importFile({
@@ -5523,6 +5563,18 @@ describe('agent built-in image tool failure', () => {
       agentEditingRoundId: null,
       showToast: vi.fn(),
     })
+  })
+
+  it('画廊切换到图像模型后，混合 Agent 仍使用指定配置的文本模型发送请求', async () => {
+    const mixed = { ...responsesProfile, id: 'mixed', provider: 'new-api', baseUrl: 'https://example.test',
+      model: 'gpt-image-2, gemini-example-image, text-example', selectedModel: 'gemini-example-image' }
+    useStore.setState({ settings: normalizeSettings({ profiles: [responsesProfile, mixed], activeProfileId: mixed.id,
+      agentApiConfigMode: 'hybrid', agentTextProfileId: mixed.id, agentImageProfileId: mixed.id }) })
+    vi.mocked(callAgentResponsesApi).mockResolvedValueOnce({ text: '完成', images: [], outputItems: [] })
+    await submitAgentMessage()
+    await vi.waitFor(() => expect(callAgentResponsesApi).toHaveBeenCalledWith(expect.objectContaining({
+      profile: expect.objectContaining({ id: 'mixed', model: 'text-example', apiMode: 'responses' }),
+    })))
   })
 
   it('混合 Agent 将仅有链接的结果计入生成张数并提示未下载', async () => {
@@ -7989,4 +8041,16 @@ describe('启动图片维护', () => {
     expect(vi.mocked(getImage).mock.calls.filter(([id]) => id === 'shared-draft')).toHaveLength(1)
     expect(useStore.getState().galleryInputDraft?.inputImages[0].dataUrl).toBe('shared-data')
   })
+})
+
+it.each(['off', 'native', 'hybrid'] as const)('Agent 在 %s 模式遇到纯图像配置时提示选择文本模型', (agentApiConfigMode) => {
+  for (const selectedModel of ['gemini-example-image', 'gpt-image-2']) {
+    const profile = createDefaultOpenAIProfile({ id: 'mixed', provider: 'new-api', apiMode: 'responses', baseUrl: 'https://example.test',
+      apiKey: 'example', model: 'gemini-example-image, gpt-image-2', selectedModel })
+    useStore.setState({ settings: normalizeSettings({ profiles: [profile], agentApiConfigMode }), appMode: 'gallery',
+      confirmDialog: null, setConfirmDialog: useStore.getInitialState().setConfirmDialog })
+    useStore.getState().setAppMode('agent')
+    expect(useStore.getState().appMode).toBe('gallery')
+    expect(useStore.getState().confirmDialog?.message).toContain('请选择文本模型')
+  }
 })

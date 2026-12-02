@@ -3,7 +3,7 @@ import type { AppSettings } from '../types'
 import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { normalizeSettings } from '../store/settingsSchema'
 import { handledImportLinks } from '../lib/importLink'
-import { createCustomProfileImportUrl } from '../lib/profileImportUrl'
+import { createProfileImportUrl } from '../lib/profileImportUrl'
 import { promptImportLink } from './useImportLinks'
 
 const SHARE_OPTIONS = { includeApiKey: true, useNewApiAddress: false, useNewApiKey: false, useNewApiModel: false }
@@ -38,7 +38,7 @@ describe('promptImportLink', () => {
   it('相同初始配置自动导入时保留完整本地设置', async () => {
     const settings = normalizeSettings({ colorMode: 'dark', enterSubmit: true, uiFont: 'system' })
     mockState(settings)
-    promptImportLink(createCustomProfileImportUrl('https://example.com', settings.profiles[0], undefined, SHARE_OPTIONS), true)
+    promptImportLink(createProfileImportUrl('https://example.com', settings.profiles[0], undefined, SHARE_OPTIONS), true)
     await vi.waitFor(() => expect(mock.state.setSettings).toHaveBeenCalled())
     expect(mock.state.settings).toEqual(settings)
     expect(mock.state.setConfirmDialog).not.toHaveBeenCalled()
@@ -52,7 +52,7 @@ describe('promptImportLink', () => {
     vi.stubEnv('VITE_SHOW_CONFIG_CHANGE_DIALOG', value)
     const profile = createDefaultOpenAIProfile({ id: 'saved', name: '已保存' })
     mockState(normalizeSettings({ profiles: [createDefaultOpenAIProfile({ id: 'other' }), profile], activeProfileId }))
-    promptImportLink(createCustomProfileImportUrl('https://example.com', profile, undefined, SHARE_OPTIONS), true)
+    promptImportLink(createProfileImportUrl('https://example.com', profile, undefined, SHARE_OPTIONS), true)
     await vi.waitFor(() => expect(mock.state.setSettings).toHaveBeenCalled())
     expect(mock.state.settings.activeProfileId).toBe('saved')
     expect(mock.state.setConfirmDialog).not.toHaveBeenCalled()
@@ -77,7 +77,7 @@ describe('promptImportLink', () => {
       activeProfileId: 'other',
     })
     mockState(settings)
-    promptImportLink(createCustomProfileImportUrl('https://example.com', profile, undefined, SHARE_OPTIONS), true)
+    promptImportLink(createProfileImportUrl('https://example.com', profile, undefined, SHARE_OPTIONS), true)
     await vi.waitFor(() => expect(mock.state.showToast).toHaveBeenCalled())
     expect(mock.state.settings.activeProfileId).toBe('saved')
     expect(mock.state.settings.profiles).toEqual(settings.profiles)

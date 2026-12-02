@@ -1,7 +1,7 @@
 import { shouldReturnBase64 } from './profileConfig'
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type ImageApiResponse, type ImageResponseItem, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from '../lib/canvasImage'
-import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from '../lib/devProxy'
+import { buildProfileApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from '../lib/devProxy'
 import {
   pickActualParams, isVectorOrAnimatedFormat, getByPath,
   type resolveImageSpec,
@@ -408,7 +408,7 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, ou
         formData.append('markup', markupBlob, 'markup.png')
       }
 
-      response = await apiFetch(buildApiUrl(profile.baseUrl, 'images/edits', proxyConfig, useApiProxy), {
+      response = await apiFetch(buildProfileApiUrl(profile, 'images/edits', proxyConfig, useApiProxy), {
         method: 'POST',
         headers: requestHeaders,
         cache: 'no-store',
@@ -433,7 +433,7 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, ou
         body.partial_images = getStreamPartialImages(profile)
       }
 
-      response = await apiFetch(buildApiUrl(profile.baseUrl, 'images/generations', proxyConfig, useApiProxy), {
+      response = await apiFetch(buildProfileApiUrl(profile, 'images/generations', proxyConfig, useApiProxy), {
         method: 'POST',
         headers: {
           ...requestHeaders,
@@ -492,7 +492,7 @@ async function callResponsesImageApiSingle(opts: CallApiOptions, profile: ApiPro
       body.stream = true
     }
 
-    const response = await apiFetch(buildApiUrl(profile.baseUrl, 'responses', proxyConfig, useApiProxy), {
+    const response = await apiFetch(buildProfileApiUrl(profile, 'responses', proxyConfig, useApiProxy), {
       method: 'POST',
       headers: {
         ...requestHeaders,

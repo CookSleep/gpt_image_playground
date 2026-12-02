@@ -1,9 +1,9 @@
 import type { CustomProviderDefinition, ApiProfile } from '../types'
-import { getByPath, getProviderOutputFormat } from '../domain/image'
+import { getByPath, getProviderOutputFormat, supportsResponsesApi } from '../domain/image'
 import type { ProviderApiVersion } from './types'
 import type { pollCustomTaskResult } from './httpTemplate'
 import { shouldReturnBase64 } from './profileConfig'
-import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from '../lib/devProxy'
+import { buildProfileApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from '../lib/devProxy'
 import {
   assertImageInputPayloadSize,
   callConcurrentImageRequests,
@@ -28,10 +28,10 @@ async function callModelImagesApi(opts: CallApiOptions, profile: ApiProfile, out
   const isEdit = opts.inputImageDataUrls.length > 0
   const body: Record<string, unknown> = { model: profile.model, prompt: opts.prompt, n: params.n }
   if (family === 'seedream') {
-    if (profile.provider === 'bytedance') delete body.n
+    if (profile.provider === 'bytedance' || profile.provider === 'new-api') delete body.n
     body.watermark = opts.params.watermark ?? false
     body.size = params.size
-    body.background = output.requestBackground
+    body.background = profile.provider === 'new-api' && output.requestBackground === 'auto' ? undefined : output.requestBackground
     body.output_format = params.output_format
     if (isEdit) body.image = opts.inputImageDataUrls
   } else if (family === 'gemini') {
@@ -51,7 +51,7 @@ async function callModelImagesApi(opts: CallApiOptions, profile: ApiProfile, out
   const proxyConfig = readClientDevProxyConfig()
   const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
   try {
-    const response = await apiFetch(buildApiUrl(profile.baseUrl, family === 'grok' && isEdit ? 'images/edits' : 'images/generations', proxyConfig, profile.provider === 'openai' && shouldUseApiProxy(profile.apiProxy, proxyConfig), apiVersion), {
+    const response = await apiFetch(buildProfileApiUrl(profile, family === 'grok' && isEdit ? 'images/edits' : 'images/generations', proxyConfig, supportsResponsesApi(profile.provider) && shouldUseApiProxy(profile.apiProxy, proxyConfig), apiVersion), {
       method: 'POST',
       headers: { Authorization: `Bearer ${profile.apiKey}`, 'Content-Type': 'application/json' },
       cache: 'no-store',
@@ -83,7 +83,7 @@ async function fetchBearerModels(profile: ApiProfile, useProxy: boolean, signal:
   if (!useProxy && !base) throw new Error('请先填写 API URL')
   const apiKey = profile.apiKey.trim()
   return fetchPaginatedModels({
-    endpoint: buildApiUrl(base, mapping?.path ?? path, readClientDevProxyConfig(), useProxy, profile.provider === 'bytedance' ? 'v3' : 'v1'),
+    endpoint: buildProfileApiUrl(profile, mapping?.path ?? path, readClientDevProxyConfig(), useProxy, profile.provider === 'bytedance' ? 'v3' : 'v1'),
     headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
     listPath: mapping ? mapping.listPath : listPath,
     idPath: mapping ? mapping.idPath : 'id',

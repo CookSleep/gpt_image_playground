@@ -1,14 +1,16 @@
 export const EMBEDDED_CONFIG_PREFIX = 'embedded-config:'
 
-export function isImportableConfigUrl(value: string): boolean {
-  const url = value.trim()
-  if (!url) return false
-  if (url.startsWith(EMBEDDED_CONFIG_PREFIX)) return true
-
+export function parseConfigUrl(value: string) {
   try {
-    const parsed = new URL(url)
-    return parsed.searchParams.has('settings') || parsed.pathname.toLowerCase().endsWith('.json')
+    return new URL(value, value.startsWith('?') ? 'https://localhost/' : undefined)
   } catch {
-    return false
+    return null
   }
+}
+
+export function isImportableConfigUrl(value: string): boolean {
+  const source = value.trim()
+  if (source.startsWith(EMBEDDED_CONFIG_PREFIX)) return true
+  const url = parseConfigUrl(source)
+  return Boolean(url && (url.searchParams.has('settings') || url.pathname.toLowerCase().endsWith('.json')))
 }

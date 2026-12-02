@@ -24,6 +24,13 @@
       "provider": "xai",
       "baseUrl": "https://api.x.ai/v1",
       "model": "grok-imagine-image-2.0"
+    },
+    {
+      "id": "example-new-api",
+      "name": "New API",
+      "provider": "new-api",
+      "baseUrl": "https://newapi.example.com",
+      "model": "gpt-image-2.6-sunburst, gemini-nano-banana-2.1, grok-imagine-image-2.0, doubao-seedream-5-5-261028"
     }
   ]
 }

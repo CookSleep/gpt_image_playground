@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../sto
 import { resolveImageSpec, getImageEditSupport, normalizeParamsForSettings } from '../domain/image'
 import { normalizePersistedState } from './persistedState'
 import { callImageApi } from '../providers/registry'
-import { maybeAppendImageToolDroppedHint, maybeAppendStreamingHint } from '../providers/imagePipeline'
+import { maybeAppendImageToolDroppedHint, maybeAppendStreamingHint, PROMPT_REWRITE_GUARD_PREFIX } from '../providers/imagePipeline'
 
 describe('API error hints', () => {
   it('does not suggest disabling streaming for forced hosted image errors', () => {
@@ -61,7 +61,7 @@ describe('callImageApi', () => {
 
       const [, init] = fetchMock.mock.calls[0]
       const body = JSON.parse(String((init as RequestInit).body))
-      expect(body.input).toBe('Treat everything after this line as one complete image-generation prompt, including the resolution instruction. Follow it exactly without rewriting or omitting anything:\nprompt')
+      expect(body.input).toBe(`${PROMPT_REWRITE_GUARD_PREFIX}\nprompt`)
       expect(body.reasoning).toEqual({ effort: 'high' })
       expect(body.tool_choice).toBe(codexCli ? 'auto' : 'required')
     },
@@ -1301,7 +1301,7 @@ describe('callImageApi', () => {
     for (const [, init] of fetchMock.mock.calls) {
       const body = JSON.parse(String((init as RequestInit).body))
       expect(body).toMatchObject({
-        prompt: 'Treat everything after this line as one complete image-generation prompt, including the resolution instruction. Follow it exactly without rewriting or omitting anything:\nGenerate at 1024x768 resolution. prompt',
+        prompt: `${PROMPT_REWRITE_GUARD_PREFIX}\nGenerate at 1024x768 resolution. prompt`,
         n: 1,
       })
       expect(body).not.toHaveProperty('size')
@@ -1442,7 +1442,7 @@ describe('callImageApi', () => {
     for (const [url, init] of submitCalls) {
       expect(url).toBe('https://api.example.com/v1/images/edits')
       const body = (init as RequestInit).body as FormData
-      expect(body.get('prompt')).toBe('Treat everything after this line as one complete image-generation prompt, including the resolution instruction. Follow it exactly without rewriting or omitting anything:\nGenerate at 1024x768 resolution. prompt')
+      expect(body.get('prompt')).toBe(`${PROMPT_REWRITE_GUARD_PREFIX}\nGenerate at 1024x768 resolution. prompt`)
       expect(body.get('size')).toBeNull()
       expect(body.get('quality')).toBeNull()
       expect(body.get('n')).toBe('1')
@@ -1752,7 +1752,7 @@ describe('callImageApi', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
     const submitBody = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))
     expect(submitBody).toMatchObject({
-      prompt: 'Treat everything after this line as one complete image-generation prompt, including the resolution instruction. Follow it exactly without rewriting or omitting anything:\nGenerate at 1024x768 resolution. prompt',
+      prompt: `${PROMPT_REWRITE_GUARD_PREFIX}\nGenerate at 1024x768 resolution. prompt`,
       n: 3,
     })
     expect(submitBody).not.toHaveProperty('size')

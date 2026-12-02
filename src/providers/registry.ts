@@ -10,7 +10,8 @@ import { callCustomHttpImageApi, getCustomQueuedImageResult, pollCustomTaskResul
 import { callConcurrentImageRequests, prepareImageApiRequest, prepareImagePipelineRequest, type CallApiOptions, type CallApiResult } from './imagePipeline'
 import { callOpenAIImageApi } from './openai'
 import { DEFAULT_BASE_URL, DEFAULT_FAL_BASE_URL, DEFAULT_FAL_MODEL_LIST, getDefaultModelForMode, getDefaultStreamImages, NATIVE_IMAGE_PROVIDERS } from './profileConfig'
-import type { ProviderAdapter, ProviderFeatures } from './types'
+import { BUILT_IN_PROFILE_OPTIONS, CUSTOM_PROFILE_OPTIONS } from './providerOptions'
+import type { ProviderAdapter } from './types'
 
 const COMPATIBLE_DEFAULTS = {
   baseUrl: DEFAULT_BASE_URL,
@@ -18,14 +19,8 @@ const COMPATIBLE_DEFAULTS = {
   defaultModel: getDefaultModelForMode,
 }
 
-const IMAGE_FEATURES: ProviderFeatures = {
-  apiModes: ['images'],
-  optionalBaseUrl: false,
-  streaming: false,
-  codexCli: false,
+const IMAGE_FEATURES = {
   apiProxy: false,
-  responseFormatB64Json: false,
-  supportsSvgOptions: true,
   modelList: true,
   asyncRecovery: false,
   openAICompatible: false,
@@ -62,8 +57,8 @@ function customAdapter(provider: CustomProviderDefinition): ProviderAdapter {
     customProvider: provider,
     defaults: COMPATIBLE_DEFAULTS,
     features: {
-      ...IMAGE_FEATURES, codexCli: true, apiProxy: !usesQueue, openAICompatible: true,
-      responseFormatB64Json: true, modelList: Boolean(provider.modelList), asyncRecovery: canPoll,
+      ...IMAGE_FEATURES, ...CUSTOM_PROFILE_OPTIONS, apiProxy: !usesQueue, openAICompatible: true,
+      modelList: Boolean(provider.modelList), asyncRecovery: canPoll,
       nativeTransparent: (model) => supportsNativeTransparent(provider.id, model) && customProviderSupportsNativeTransparentBackground(provider, model),
     },
     ...customModelCatalog(provider.modelList),
@@ -78,39 +73,49 @@ function customAdapter(provider: CustomProviderDefinition): ProviderAdapter {
 }
 
 const sub2api = customAdapter(SUB2API_PROVIDER)
-const builtins = {
-  openai: {
-    id: 'openai', label: 'OpenAI 兼容接口', kind: 'builtin',
-    defaults: { ...COMPATIBLE_DEFAULTS, defaultStreamImages: (mode) => getDefaultStreamImages('openai', mode) },
-    features: {
-      ...IMAGE_FEATURES, apiModes: ['images', 'responses'], streaming: true, codexCli: true, apiProxy: true,
-      openAICompatible: true, responseFormatB64Json: true, asyncRecovery: true,
-      nativeTransparent: (model, mode) => supportsNativeTransparent('openai', model, mode),
-    },
-    fetchModels: fetchCompatible,
-    generate: (opts, profile, prepared) => prepared.output.family
-      ? generateCompatible(opts, profile, prepared) : callOpenAIImageApi(opts, profile, prepared.output),
-    pollAsyncJob: pollCompatible,
+const openai: ProviderAdapter = {
+  id: 'openai', label: 'OpenAI 兼容接口', kind: 'builtin',
+  defaults: { ...COMPATIBLE_DEFAULTS, defaultStreamImages: (mode) => getDefaultStreamImages('openai', mode) },
+  features: {
+    ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.openai, apiProxy: true,
+    openAICompatible: true, asyncRecovery: true,
+    nativeTransparent: (model, mode) => supportsNativeTransparent('openai', model, mode),
   },
+  fetchModels: fetchCompatible,
+  generate: (opts, profile, prepared) => prepared.output.family
+    ? generateCompatible(opts, profile, prepared) : callOpenAIImageApi(opts, profile, prepared.output),
+  pollAsyncJob: pollCompatible,
+}
+
+const builtins = {
+  openai,
   google: {
     id: 'google', label: NATIVE_IMAGE_PROVIDERS.google.name, kind: 'builtin',
-    defaults: { baseUrl: NATIVE_IMAGE_PROVIDERS.google.baseUrl, apiVersion: 'v1beta', apiKeyPlaceholder: 'AIza...', defaultModel: NATIVE_IMAGE_PROVIDERS.google.model },
-    features: IMAGE_FEATURES,
+    defaults: { baseUrl: NATIVE_IMAGE_PROVIDERS.google.baseUrl, apiVersion: NATIVE_IMAGE_PROVIDERS.google.apiVersion, apiKeyPlaceholder: 'AIza...', defaultModel: NATIVE_IMAGE_PROVIDERS.google.model },
+    features: { ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.google },
     fetchModels: (profile, opts) => fetchGoogleModels(profile, opts.useProxy, opts.signal, opts.mapping),
     generate: callGoogleImageApi,
   },
   xai: {
     id: 'xai', label: NATIVE_IMAGE_PROVIDERS.xai.name, kind: 'builtin',
-    defaults: { baseUrl: NATIVE_IMAGE_PROVIDERS.xai.baseUrl, apiVersion: 'v1', apiKeyPlaceholder: 'xai-...', defaultModel: NATIVE_IMAGE_PROVIDERS.xai.model },
-    features: { ...IMAGE_FEATURES, responseFormatB64Json: true, asyncRecovery: true },
+    defaults: { baseUrl: NATIVE_IMAGE_PROVIDERS.xai.baseUrl, apiVersion: NATIVE_IMAGE_PROVIDERS.xai.apiVersion, apiKeyPlaceholder: 'xai-...', defaultModel: NATIVE_IMAGE_PROVIDERS.xai.model },
+    features: { ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.xai, asyncRecovery: true },
     fetchModels: (profile, opts) => fetchXaiModels(profile, opts.useProxy, opts.signal, opts.mapping),
     generate: generateCompatible, pollAsyncJob: pollCompatible,
   },
   bytedance: {
     id: 'bytedance', label: NATIVE_IMAGE_PROVIDERS.bytedance.name, kind: 'builtin',
-    defaults: { baseUrl: NATIVE_IMAGE_PROVIDERS.bytedance.baseUrl, apiVersion: 'v3', defaultModel: NATIVE_IMAGE_PROVIDERS.bytedance.model },
-    features: { ...IMAGE_FEATURES, responseFormatB64Json: true, asyncRecovery: true, nativeTransparent: () => true },
+    defaults: { baseUrl: NATIVE_IMAGE_PROVIDERS.bytedance.baseUrl, apiVersion: NATIVE_IMAGE_PROVIDERS.bytedance.apiVersion, defaultModel: NATIVE_IMAGE_PROVIDERS.bytedance.model },
+    features: { ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.bytedance, asyncRecovery: true, nativeTransparent: () => true },
     fetchModels: fetchCompatible, generate: generateCompatible, pollAsyncJob: pollCompatible,
+  },
+  'new-api': {
+    ...openai,
+    id: 'new-api', label: 'New API',
+    defaults: { ...openai.defaults, baseUrl: '' },
+    features: { ...openai.features, nativeTransparent: (model, mode) => supportsNativeTransparent('new-api', model, mode) },
+    generate: (opts, profile, prepared) => prepared.output.family === 'gemini'
+      ? callGoogleImageApi(opts, profile, prepared) : openai.generate(opts, profile, prepared),
   },
   'sb2api-async': {
     ...sub2api, kind: 'builtin', features: { ...sub2api.features, modelList: true }, fetchModels: fetchCompatible,
@@ -118,7 +123,7 @@ const builtins = {
   fal: {
     id: 'fal', label: 'fal.ai', kind: 'builtin',
     defaults: { baseUrl: DEFAULT_FAL_BASE_URL, apiVersion: 'v1', apiKeyPlaceholder: 'FAL_KEY', defaultModel: DEFAULT_FAL_MODEL_LIST },
-    features: { ...IMAGE_FEATURES, asyncRecovery: true, optionalBaseUrl: true, supportsSvgOptions: false, nativeTransparent: (model) => supportsNativeTransparent('fal', model) },
+    features: { ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.fal, asyncRecovery: true, nativeTransparent: (model) => supportsNativeTransparent('fal', model) },
     fetchModels: (profile, opts) => fetchFalModels(profile, opts.signal, opts.mapping),
     generate: callFalAiImageApi,
     async pollAsyncJob(profile, job, params, signal) {
@@ -146,9 +151,7 @@ export function getProviderAdapter(settings: Pick<AppSettings, 'customProviders'
 export async function callImageApi(opts: CallApiOptions): Promise<CallApiResult> {
   const settings = normalizeSettings(opts.settings)
   const profile = getActiveApiProfile(opts.settings, settings)
-  // 配置恢复会将失效的服务商替换为 OpenAI，发送请求前按原配置校验。
-  const profileIndex = settings.profiles.findIndex((item) => item.id === profile.id)
-  const adapter = getProviderAdapter(settings, opts.settings.profiles?.[profileIndex]?.provider || profile.provider)
+  const adapter = getProviderAdapter(settings, profile.provider)
   const prepared = prepareImageApiRequest(settings, profile, opts.params, opts.inputImageDataUrls.length, opts)
   const request = await prepareImagePipelineRequest(opts, settings, profile, prepared)
   return adapter.generate(request, profile, prepared)

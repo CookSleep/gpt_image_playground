@@ -3,6 +3,7 @@ import { DEFAULT_PARAMS } from '../types'
 import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { getActiveApiProfile, normalizeSettings, DEFAULT_SETTINGS } from '../store/settingsSchema'
 import { callImageApi } from '../providers/registry'
+import { PROMPT_REWRITE_GUARD_PREFIX } from '../providers/imagePipeline'
 import { prepareAgentImageRequest } from '../domain/image'
 import { callAgentConversationTitleApi, callAgentResponsesApi, callBatchImageSingle, parseBatchImageCallArguments } from './agentApi'
 
@@ -55,6 +56,7 @@ describe('callBatchImageSingle', () => {
       referenceImageDataUrls: [],
     })
     const body = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))
+    expect(body.input).toBe(`${PROMPT_REWRITE_GUARD_PREFIX}\nprompt`)
     expect(body.tool_choice).toBe(codexCli ? 'auto' : 'required')
     expect(body.reasoning).toEqual({ effort: 'high' })
     expect(result.image).not.toBeNull()

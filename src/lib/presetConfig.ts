@@ -1,4 +1,5 @@
 import type { ApiProfile, AppSettings, CustomProviderDefinition, PresetAgentConfig, PresetConfig } from '../types'
+import { isAgentTextApiProfile } from '../providers/profileConfig'
 import { getPresetAgentSettings } from '../providers/presetMerge'
 import { normalizeSettings } from '../store/settingsSchema'
 import { readRuntimeEnv } from './runtimeEnv'
@@ -111,6 +112,9 @@ export function enforcePresetConfigPolicy(
   const profiles = settings.profiles.map((profile) => {
     const preset = presetProfilesById.get(profile.id)
     if (!preset) return profile.isDefault ? { ...profile, isDefault: undefined } : profile
+    if ((paramsLocked || presetConfigOnly) && preset.provider !== profile.provider) {
+      return { ...preset, isDefault: profile.id === defaultPresetProfileId ? true : undefined }
+    }
     return {
       ...(paramsLocked ? preset : profile),
       apiKey: profile.apiKey,
@@ -136,7 +140,7 @@ export function enforcePresetConfigPolicy(
     ? defaultPresetProfileId ?? presetProfiles[0]?.id ?? settings.activeProfileId
     : settings.activeProfileId
   const agentTextProfileId = presetConfigOnly && (!settings.agentTextProfileId || !profileIds.has(settings.agentTextProfileId))
-    ? presetProfiles.find((profile) => profile.provider === 'openai' && profile.apiMode === 'responses')?.id ?? null
+    ? presetProfiles.find(isAgentTextApiProfile)?.id ?? null
     : settings.agentTextProfileId
   const agentImageProfileId = presetConfigOnly && (!settings.agentImageProfileId || !profileIds.has(settings.agentImageProfileId))
     ? defaultPresetProfileId ?? presetProfiles[0]?.id ?? null

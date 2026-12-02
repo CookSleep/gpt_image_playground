@@ -1,5 +1,4 @@
 import type {
-  ApiProvider,
   CustomProviderContentType,
   CustomProviderDefinition,
   CustomProviderFileMapping,
@@ -15,8 +14,9 @@ import { IMAGE_PARAMETER_VALUES } from '../types'
 import { assertImageCapabilityRules } from '../domain/image/capabilityRules'
 import { customProviderSupportsNativeTransparentBackground } from '../domain/image/customCapabilities'
 import { isRecord } from '../lib/isRecord'
+import { BUILT_IN_PROVIDER_IDS } from './providerOptions'
 
-export const BUILT_IN_PROVIDER_IDS: ReadonlySet<ApiProvider> = new Set<ApiProvider>(['openai', 'google', 'xai', 'bytedance', 'sb2api-async', 'fal'])
+export { BUILT_IN_PROVIDER_IDS } from './providerOptions'
 
 export const DEFAULT_CUSTOM_PROVIDER_PATHS = {
   generationPath: 'images/generations',
@@ -296,17 +296,38 @@ function normalizeCustomProviderMapping(record: Record<string, unknown>): Custom
   }
 }
 
-export function normalizeCustomProviderDefinition(input: unknown, usedIds = new Set<string>()): CustomProviderDefinition | null {
+function assertCustomProviderId(id: string) {
+  if (BUILT_IN_PROVIDER_IDS.has(id)) {
+    throw new Error(`自定义服务商的 id「${id}」与内置服务商冲突，请修改自定义服务商 ID 及其引用，或直接使用对应的内置服务商`)
+  }
+}
+
+export function validateCustomProviderIds(input: unknown) {
+  if (input === undefined) return
+  if (!Array.isArray(input)) throw new Error('customProviders 必须是数组')
+  const ids = new Set<string>()
+  for (const item of input) {
+    const id = typeof item?.id === 'string' ? item.id.trim() : ''
+    if (!id) continue
+    assertCustomProviderId(id)
+    if (ids.has(id)) throw new Error(`自定义服务商的 id「${id}」重复`)
+    ids.add(id)
+  }
+}
+
+export function normalizeCustomProviderDefinition(input: unknown, usedIds = new Set<string>(), reservedIds = usedIds): CustomProviderDefinition | null {
   if (!isRecord(input) && !Array.isArray(input)) return null
   const rawRecord = input as Record<string, unknown>
   const record = legacyCustomProviderToManifest(rawRecord) ?? rawRecord
+  const explicitId = typeof record.id === 'string' ? record.id.trim() : ''
+  assertCustomProviderId(explicitId)
   const template = record.template == null ? 'http-image' : isCustomProviderTemplate(record.template) ? record.template : null
   if (!template || !isRecord(record.submit)) return null
 
   const rawName = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : '自定义服务商'
-  const id = typeof record.id === 'string' && record.id.trim() && !BUILT_IN_PROVIDER_IDS.has(record.id.trim()) && !usedIds.has(record.id.trim())
-    ? record.id.trim()
-    : createCustomProviderId(rawName, usedIds)
+  const id = explicitId && !usedIds.has(explicitId)
+    ? explicitId
+    : createCustomProviderId(rawName, reservedIds)
   usedIds.add(id)
 
   const modelList = isRecord(record.modelList) ? record.modelList : undefined
@@ -331,12 +352,51 @@ export function normalizeCustomProviderDefinition(input: unknown, usedIds = new 
   }
 }
 
-export function normalizeCustomProviderDefinitions(input: unknown): CustomProviderDefinition[] {
+/** 当前配置和部署快照共用同一组 ID，先预留所有显式 ID 再为冲突项分配名称。 */
+export function getStoredProviderIdMap(...sources: unknown[]) {
+  const ids = new Set(sources.flatMap((source) => isRecord(source) && Array.isArray(source.customProviders)
+    ? source.customProviders.flatMap((p) => typeof p?.id === 'string' ? [p.id.trim()] : [])
+    : []))
+  const renamed = new Map<string, string>()
+  for (const id of BUILT_IN_PROVIDER_IDS) {
+    if (ids.has(id)) renamed.set(id, createCustomProviderId(id, ids))
+  }
+  return renamed
+}
+
+export function remapStoredProviderIds(input: unknown, renamed = getStoredProviderIdMap(input)): Record<string, unknown> {
+  const record = isRecord(input) ? input : {}
+  if (!renamed.size) return record
+  const remap = (id: unknown) => typeof id === 'string' ? renamed.get(id.trim()) ?? id : id
+  return {
+    ...record,
+    customProviders: Array.isArray(record.customProviders)
+      ? record.customProviders.map((p) => isRecord(p) ? { ...p, id: remap(p.id) } : p) : record.customProviders,
+    providerOrder: Array.isArray(record.providerOrder) ? record.providerOrder.map(remap) : record.providerOrder,
+    profiles: Array.isArray(record.profiles) ? record.profiles.map((profile) => isRecord(profile) ? {
+      ...profile,
+      provider: remap(profile.provider),
+      providerDrafts: isRecord(profile.providerDrafts)
+        ? Object.fromEntries(Object.entries(profile.providerDrafts).map(([id, draft]) => [remap(id), draft]))
+        : profile.providerDrafts,
+    } : profile) : record.profiles,
+  }
+}
+
+export function normalizeCustomProviderDefinitions(input: unknown, skipInvalid = false): CustomProviderDefinition[] {
   const usedIds = new Set<string>()
   const list = Array.isArray(input) ? input : []
-  return list
-    .map((item) => normalizeCustomProviderDefinition(item, usedIds))
-    .filter((item): item is CustomProviderDefinition => Boolean(item))
+  const reservedIds = new Set(list.flatMap((item) => typeof item?.id === 'string' ? [item.id.trim()] : []))
+  return list.flatMap((item) => {
+    try {
+      const provider = normalizeCustomProviderDefinition(item, usedIds, reservedIds)
+      return provider ? [provider] : []
+    } catch (err) {
+      if (!skipInvalid) throw err
+      console.warn('忽略无法读取的本地服务商配置', err)
+      return []
+    }
+  })
 }
 
 export function getCustomProviderIds(providers: CustomProviderDefinition[]) {
@@ -381,7 +441,7 @@ export function mergeImportedCustomProviders(currentProviders: CustomProviderDef
 }
 
 export function usesCompatibleImageTaskProtocol(provider: string) {
-  return provider === 'openai' || provider === 'xai' || provider === 'bytedance'
+  return provider === 'openai' || provider === 'new-api' || provider === 'xai' || provider === 'bytedance'
 }
 
 /** Images 兼容接口的任务 ID 与 /tasks/{task_id} 查询协议 */

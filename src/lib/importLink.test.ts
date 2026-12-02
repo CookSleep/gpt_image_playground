@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { describeImportLink, getProfileImportBaseUrl, parseImportLink } from './importLink'
-import { createCustomProfileImportUrl } from './profileImportUrl'
-import { createDefaultOpenAIProfile, DEFAULT_OPENAI_PROFILE_ID } from '../providers/profileConfig'
+import { createProfileImportUrl } from './profileImportUrl'
+import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, DEFAULT_OPENAI_PROFILE_ID } from '../providers/profileConfig'
 import { normalizeSettings } from '../store/settingsSchema'
 import { setPresetConfig } from './presetConfig'
 import { buildApiUrl } from './devProxy'
@@ -16,6 +16,13 @@ describe('parseImportLink', () => {
     expect(parseImportLink('  http://my-host:8080/?apiUrl=http%3A%2F%2F10.0.0.1%2Fv1\n')).not.toBeNull()
     expect(parseImportLink(settingsLink({ profiles: [{ name: 'A', provider: 'openai', baseUrl: 'https://a.example.com' }] }))).not.toBeNull()
     expect(parseImportLink(settingsLink({ settings: { profiles: [{ name: 'A' }] } }))).not.toBeNull()
+  })
+
+  it.each([...BUILT_IN_PROVIDER_IDS])('识别 %s 省略地址的配置链接', (provider) => {
+    for (const key of ['apiKey', 'profileId']) {
+      const params = parseImportLink(`https://example.test/?provider=${provider}&${key}=example`)
+      expect(params?.get('provider')).toBe(provider)
+    }
   })
 
   it('识别 deep link', () => {
@@ -32,6 +39,11 @@ describe('parseImportLink', () => {
       'https://example.com/',
       'https://www.google.com/search?q=apiUrl',
       'https://example.com/?model=gpt-4',
+      'https://example.com/?provider=google',
+      'https://example.com/?provider=fal&topic=art',
+      'https://example.com/?provider=fal&apiKey=',
+      'https://example.com/?provider=google&model=gemini-example',
+      'https://example.com/?provider=other&model=example',
       'https://example.com/?apiKey=sk-1',
       'https://example.com/?apiUrl={address}&apiKey={key}',
       'https://example.com/?apiUrl=not-a-url',
@@ -72,6 +84,17 @@ describe('describeImportLink', () => {
     expect(row(desc, title, '模型')).toEqual({ label: '模型', after: { text: 'gpt-image-2' } })
     expect(row(desc, title, 'API Key')).toEqual({ label: 'API Key', after: { text: '链接中的 Key', hint: true } })
     expect(allText(desc)).not.toContain('sk-secret')
+  })
+
+  it.each([
+    ['google', 'https://example.test/relay', 'https://example.test/relay/v1beta'],
+    ['bytedance', 'https://example.test/api', 'https://example.test/api/v3'],
+    ['new-api', 'https://example.test/tenant/api/v3', 'https://example.test/tenant'],
+    ['fal', 'https://example.test/relay/', 'https://example.test/relay'],
+    ['fal', '', 'https://fal.run'],
+  ])('确认框按 %s 的地址规则展示 %s', (provider, baseUrl, expected) => {
+    const params = new URLSearchParams({ settings: JSON.stringify({ profiles: [{ provider, baseUrl, name: '示例' }] }) })
+    expect(row(describeImportLink(params, current()), '新增配置「示例」', 'API 地址')?.after?.text).toBe(expected)
   })
 
   it('新增配置未包含 Key 时如实说明', () => {
@@ -317,7 +340,7 @@ describe('describeImportLink', () => {
 
 describe('getProfileImportBaseUrl', () => {
   const options = { includeApiKey: true, useNewApiAddress: false, useNewApiKey: false, useNewApiModel: false }
-  const profile = { ...createDefaultOpenAIProfile(), name: 'A', apiKey: 'sk-1' }
+  const profile = { ...createDefaultOpenAIProfile(), name: 'A', apiKey: 'sk-1', description: '配置说明' }
 
   it('客户端使用配置的网页版地址，网页版使用当前地址', () => {
     expect(getProfileImportBaseUrl(true, 'http://tauri.localhost/index.html', 'https://web.example.com')).toBe('https://web.example.com/')
@@ -327,13 +350,13 @@ describe('getProfileImportBaseUrl', () => {
 
   it('客户端未配置网页版地址时改用 deep link', () => {
     expect(getProfileImportBaseUrl(true, 'http://tauri.localhost/', '')).toBe('gpt-image-playground://')
-    const url = createCustomProfileImportUrl(getProfileImportBaseUrl(true, 'http://tauri.localhost/', ''), profile, undefined, options)
+    const url = createProfileImportUrl(getProfileImportBaseUrl(true, 'http://tauri.localhost/', ''), profile, undefined, options)
     expect(url.startsWith('gpt-image-playground://?settings=')).toBe(true)
     expect(parseImportLink(url)).not.toBeNull()
   })
 
   it('客户端复制的链接可以被重新识别为导入链接', () => {
-    const url = createCustomProfileImportUrl(getProfileImportBaseUrl(true, 'http://tauri.localhost/', 'https://web.example.com'), profile, undefined, options)
+    const url = createProfileImportUrl(getProfileImportBaseUrl(true, 'http://tauri.localhost/', 'https://web.example.com'), profile, undefined, options)
     expect(url.startsWith('https://web.example.com/?settings=')).toBe(true)
     expect(parseImportLink(url)).not.toBeNull()
   })

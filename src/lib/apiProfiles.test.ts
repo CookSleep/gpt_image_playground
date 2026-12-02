@@ -1043,7 +1043,7 @@ describe('mergePresetImportedSettings', () => {
         { id: 'provider-a', name: 'Provider B', submit: { path: 'b' } },
       ],
       profiles: [],
-    }), [], { deploymentConfig: true })).toThrow('部署服务商「Provider B」的 id「provider-a」重复')
+    }), [], { deploymentConfig: true })).toThrow('自定义服务商的 id「provider-a」重复')
   })
 
   it('only preselects the new deployment default for first-time users', () => {
@@ -1751,7 +1751,7 @@ describe('custom providers', () => {
       ],
     })
 
-    expect(settings.providerOrder).toEqual(['fal', 'openai', 'google', 'xai', 'bytedance', 'sb2api-async', 'custom-alpha', 'custom-beta'])
+    expect(settings.providerOrder).toEqual(['fal', 'openai', 'google', 'xai', 'bytedance', 'new-api', 'sb2api-async', 'custom-alpha', 'custom-beta'])
   })
 
   it('keeps active custom providers in Images API mode when legacy apiMode is responses', () => {

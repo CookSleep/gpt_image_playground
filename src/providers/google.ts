@@ -1,7 +1,7 @@
 import type { CustomProviderDefinition, ApiProfile } from '../types'
-import { buildApiUrl, readClientDevProxyConfig } from '../lib/devProxy'
+import { buildApiUrl, buildProfileApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from '../lib/devProxy'
 import { parseImageSearchGrounding } from '../lib/imageSearch'
-import { prepareImageApiRequest, assertImageInputPayloadSize, createRequestTimeoutError, getApiErrorMessage, callConcurrentImageRequests, type CallApiOptions, type CallApiResult } from './imagePipeline'
+import { prepareImageApiRequest, assertImageInputPayloadSize, createTimedImageRequest, getApiErrorMessage, callConcurrentImageRequests, type CallApiOptions, type CallApiResult } from './imagePipeline'
 import { apiFetch } from '../lib/platform'
 import { fetchPaginatedModels } from './openai'
 
@@ -34,9 +34,9 @@ async function callGoogleImageApiSingle(opts: CallApiOptions, profile: ApiProfil
     ...(params.resolution ? { imageSize: params.resolution } : {}),
   }
   const model = profile.model.replace(/^models\//, '')
-  const url = buildApiUrl(profile.baseUrl, `models/${encodeURIComponent(model)}:generateContent`, readClientDevProxyConfig(), false, 'v1beta')
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(createRequestTimeoutError(profile.timeout)), profile.timeout * 1000)
+  const proxy = readClientDevProxyConfig()
+  const url = buildProfileApiUrl(profile, `models/${encodeURIComponent(model)}:generateContent`, proxy, profile.provider === 'new-api' && shouldUseApiProxy(profile.apiProxy, proxy), 'v1beta')
+  const { controller, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
   try {
     const response = await apiFetch(url, {
       method: 'POST',
@@ -72,7 +72,7 @@ async function callGoogleImageApiSingle(opts: CallApiOptions, profile: ApiProfil
     console.warn('Google 图像请求失败', err)
     throw err
   } finally {
-    clearTimeout(timeoutId)
+    dispose()
   }
 }
 

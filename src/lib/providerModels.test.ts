@@ -10,6 +10,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 it.each([
   ['openai', '/v1/models'],
+  ['new-api', '/v1/models'],
   ['sb2api-async', '/v1/models'],
   ['bytedance', '/v3/models'],
   ['xai', '/v1/image-generation-models'],

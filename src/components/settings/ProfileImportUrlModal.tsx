@@ -5,7 +5,7 @@ import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import { getProfileImportBaseUrl, handledImportLinks } from '../../lib/importLink'
 import { isTauri } from '../../lib/platform'
-import { createCustomProfileImportUrl, createOpenAIProfileImportUrl } from '../../lib/profileImportUrl'
+import { createProfileImportUrl } from '../../lib/profileImportUrl'
 import { useStore } from '../../store'
 import { Checkbox } from '../Checkbox'
 import { CloseIcon, CopyIcon } from '../icons'
@@ -66,10 +66,7 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
   const onCopy = async (includeApiKey: boolean) => {
     try {
       const pageUrl = getProfileImportBaseUrl(isTauri, window.location.href)
-      const urlOptions = { ...options, includeApiKey }
-      const url = profile.provider === 'openai'
-        ? createOpenAIProfileImportUrl(pageUrl, profile, urlOptions)
-        : createCustomProfileImportUrl(pageUrl, profile, customProvider, urlOptions)
+      const url = createProfileImportUrl(pageUrl, profile, customProvider, { ...options, includeApiKey })
       await copyTextToClipboard(url)
       // 客户端切回窗口时会检查剪贴板，本机刚复制的链接不再提示导入
       handledImportLinks.add(url)

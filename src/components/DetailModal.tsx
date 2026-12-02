@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
+import { usesResponsesApi } from '../domain/image/modelCatalog'
 import { useStore, reuseConfig, editOutputs, removeTask, showCodexCliPrompt, getCodexCliPromptKey } from '../store'
 import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
 import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
@@ -88,8 +89,8 @@ export default function DetailModal() {
   const showRevisedPrompt = Boolean(currentRevisedPrompt && currentRevisedPrompt !== originalPrompt && currentRevisedPrompt !== promptSentToApi)
   const codexCliPromptKey = getCodexCliPromptKey(settings)
   const hasHandledPromptWarning = settings.codexCli || dismissedCodexCliPrompts.includes(codexCliPromptKey)
-  const isOpenAiTask = (task.apiProvider ?? 'openai') === 'openai'
-  const showPromptWarning = Boolean(isOpenAiTask && task.apiMode === 'responses' && (currentOutputImageId || remoteOutput?.url) && (!currentRevisedPrompt || showRevisedPrompt) && !hasHandledPromptWarning)
+  const responsesTask = usesResponsesApi({ provider: task.apiProvider ?? 'openai', model: task.apiModel ?? '', apiMode: task.apiMode ?? 'images' })
+  const showPromptWarning = Boolean(responsesTask && (currentOutputImageId || remoteOutput?.url) && (!currentRevisedPrompt || showRevisedPrompt) && !hasHandledPromptWarning)
   const rawImageUrls = task.rawImageUrls ?? outputSlots.flatMap((slot) => slot.sourceUrl ? [slot.sourceUrl] : [])
 
   const formatTime = (ts: number | null) => {

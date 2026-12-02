@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import type { SkillInfo } from './types'
 import { initStore, useStore } from './store'
 import { clearUrlSettingParams, hasUrlSettingParams } from './lib/urlSettings'
-import { createDefaultOpenAIProfile, hasDefaultPresetConfig, isAgentTextApiProfile } from './providers/profileConfig'
+import { createDefaultDeploymentProfile, hasDefaultPresetConfig, isAgentTextApiProfile } from './providers/profileConfig'
 import { normalizeSettings } from './store/settingsSchema'
 import { getCustomProviderConfigUrl, hasEmbeddedDefaultConfig, loadCustomProviderSettingsFromUrl, loadEmbeddedDefaultConfig } from './lib/customProviderConfigUrl'
 import { getDefaultPresetProfileId, getPresetProfileIds, isPresetConfigOnlyEnabled, setPresetConfig } from './lib/presetConfig'
@@ -171,23 +171,18 @@ export default function App() {
 
     const customProviderConfigUrl = getCustomProviderConfigUrl()
     const embeddedDefaultConfig = hasEmbeddedDefaultConfig()
-    const loadDefaultConfig = () => embeddedDefaultConfig
-      ? Promise.resolve().then(() => loadEmbeddedDefaultConfig())
-      : loadCustomProviderSettingsFromUrl(customProviderConfigUrl)
-
     void initStore()
       .then(async () => {
-        const importedSettings = embeddedDefaultConfig || customProviderConfigUrl
-          ? await loadDefaultConfig()
-          : hasDefaultPresetConfig()
-            ? {
-                customProviders: [],
-                profiles: [{ ...createDefaultOpenAIProfile(), isDefault: true }],
-              }
-            : null
+        const state = useStore.getState()
+        const importedSettings = embeddedDefaultConfig
+          ? loadEmbeddedDefaultConfig()
+          : customProviderConfigUrl
+            ? await loadCustomProviderSettingsFromUrl(customProviderConfigUrl)
+            : hasDefaultPresetConfig()
+              ? { customProviders: [], profiles: [{ ...createDefaultDeploymentProfile(), isDefault: true }] }
+              : null
         setPresetConfig(importedSettings)
 
-        const state = useStore.getState()
         if (importedSettings) {
           await state.setPresetImportedSettings(importedSettings)
         } else if (state.previousPresetConfig) {
@@ -224,7 +219,8 @@ export default function App() {
         current.setSettings(settings)
       })
       .catch((error) => {
-        console.warn('Failed to import preset config:', error)
+        console.warn('启动时加载配置失败', error)
+        useStore.getState().showToast(error instanceof Error ? error.message : '启动时加载配置失败', 'error')
         setPresetConfig(null)
       })
       .finally(() => {

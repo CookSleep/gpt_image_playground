@@ -45,3 +45,11 @@ it('parses SVG, Base64 and timeout defaults without accepting invalid values', (
 it('ignores the apiProxy query parameter', () => {
   expect(parseDefaultApiUrl('https://example.com?apiProxy=true')).toEqual({ baseUrl: 'https://example.com' })
 })
+
+it.each([false, true])('部署默认地址识别 New API 并保留租户路径，带 apiUrl 参数 %s', (override) => {
+  const target = 'https://example.test/v1/tenant/v1beta/'
+  const url = new URL(override ? 'https://app.example.test' : target)
+  url.searchParams.set('provider', 'new-api')
+  if (override) url.searchParams.set('apiUrl', target)
+  expect(parseDefaultApiUrl(url.href)).toEqual({ provider: 'new-api', baseUrl: 'https://example.test/v1/tenant' })
+})

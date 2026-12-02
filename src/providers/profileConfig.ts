@@ -1,27 +1,29 @@
 import type { ApiMode, ApiProfile, ApiProvider, AppSettings, CustomProviderDefinition } from '../types'
 import { DEFAULT_STREAM_PARTIAL_IMAGES } from '../types'
 import { customProviderSupportsNativeTransparentBackground } from '../domain/image/customCapabilities'
-import { DEFAULT_IMAGES_MODEL, getImageModelFamily } from '../domain/image/modelCatalog'
-import { normalizeReasoningEffort, normalizeStreamPartialImages, parseDefaultApiUrl } from '../lib/defaultApiUrl'
-import { shouldUseApiProxy } from '../lib/devProxy'
+import { DEFAULT_IMAGES_MODEL, getImageModelFamily, supportsResponsesApi } from '../domain/image/modelCatalog'
+import { normalizeProfileBaseUrl, normalizeReasoningEffort, normalizeStreamPartialImages, parseDefaultApiUrl } from '../lib/defaultApiUrl'
+import { normalizeNewApiBaseUrl, shouldUseApiProxy } from '../lib/devProxy'
 import { isImportableConfigUrl } from '../lib/importableConfigUrl'
 import { isRecord } from '../lib/isRecord'
 import { isTauri } from '../lib/platform'
 import { readRuntimeEnv } from '../lib/runtimeEnv'
-import { BUILT_IN_PROVIDER_IDS, getCustomProviderIds, normalizeCustomProviderDefinitions, SUB2API_PROVIDER } from './customProviderSchema'
+import { getCustomProviderIds, remapStoredProviderIds, normalizeCustomProviderDefinitions, SUB2API_PROVIDER } from './customProviderSchema'
+import { BUILT_IN_PROVIDER_IDS, getNativeImageProvider, getProfileOptions, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
 
-export { BUILT_IN_PROVIDER_IDS } from './customProviderSchema'
+export { BUILT_IN_PROVIDER_IDS, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
 
 type ApiProfileProviderDraft = NonNullable<ApiProfile['providerDrafts']>[ApiProvider]
 
 const OPENAI_DEFAULT_BASE_URL = 'https://api.openai.com/v1'
-export const RAW_DEFAULT_API_URL = readRuntimeEnv(import.meta.env.VITE_DEFAULT_API_URL)
-export const DEFAULT_OPENAI_API_PROXY = readRuntimeEnv(import.meta.env.VITE_API_PROXY_AVAILABLE) === 'true'
-export const DOCKER_DEPLOYMENT = readRuntimeEnv(import.meta.env.VITE_DOCKER_DEPLOYMENT) === 'true'
+export const RAW_DEFAULT_API_URL = readRuntimeEnv(import.meta.env?.VITE_DEFAULT_API_URL)
+export const DEFAULT_OPENAI_API_PROXY = readRuntimeEnv(import.meta.env?.VITE_API_PROXY_AVAILABLE) === 'true'
+export const DOCKER_DEPLOYMENT = readRuntimeEnv(import.meta.env?.VITE_DOCKER_DEPLOYMENT) === 'true'
 export const DEFAULT_API_URL_PATCH = isImportableConfigUrl(RAW_DEFAULT_API_URL)
   ? null
   : parseDefaultApiUrl(RAW_DEFAULT_API_URL || (DOCKER_DEPLOYMENT && DEFAULT_OPENAI_API_PROXY ? '' : OPENAI_DEFAULT_BASE_URL))
-export const DEFAULT_BASE_URL = DEFAULT_API_URL_PATCH?.baseUrl ?? ''
+const OPENAI_DEFAULTS = !DEFAULT_API_URL_PATCH?.provider || DEFAULT_API_URL_PATCH.provider === 'openai' ? DEFAULT_API_URL_PATCH : null
+export const DEFAULT_BASE_URL = OPENAI_DEFAULTS?.baseUrl ?? (DEFAULT_API_URL_PATCH ? OPENAI_DEFAULT_BASE_URL : '')
 export { DEFAULT_IMAGES_MODEL } from '../domain/image/modelCatalog'
 export const DEFAULT_RESPONSES_MODEL = 'gpt-6.1-sol'
 export const DEFAULT_FAL_BASE_URL = 'https://fal.run'
@@ -33,11 +35,6 @@ export const DEFAULT_FAL_MODEL_LIST = [
   'xai/grok-imagine-image/v2.0/text-to-image',
   'bytedance/seedream/v5.5/text-to-image',
 ].join(', ')
-export const NATIVE_IMAGE_PROVIDERS = {
-  google: { name: 'Google', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-nano-banana-2.1' },
-  bytedance: { name: '字节跳动', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3/', model: 'doubao-seedream-5-5-261028' },
-  xai: { name: 'xAI', baseUrl: 'https://api.x.ai/v1', model: 'grok-imagine-image-2.0' },
-}
 export const DEFAULT_OPENAI_PROFILE_ID = 'default-openai'
 export const DEFAULT_API_TIMEOUT = 600
 
@@ -46,7 +43,7 @@ export function getDefaultModelForMode(mode: ApiMode) {
 }
 
 export function getDefaultStreamImages(provider: ApiProvider, apiMode: ApiMode): boolean {
-  return provider === 'openai' && apiMode === 'responses'
+  return supportsResponsesApi(provider) && apiMode === 'responses'
 }
 
 export function hasDefaultPresetConfig(): boolean {
@@ -62,37 +59,44 @@ export function getDefaultApiProfileId(settings: Partial<AppSettings> | unknown)
 }
 
 export function isAgentTextApiProfile(profile: ApiProfile): boolean {
-  return profile.provider === 'openai' && profile.apiMode === 'responses'
+  return supportsResponsesApi(profile.provider) && profile.apiMode === 'responses'
 }
 
 export function createDefaultOpenAIProfile(overrides: Partial<ApiProfile> = {}): ApiProfile {
-  const apiMode = overrides.apiMode ?? DEFAULT_API_URL_PATCH?.apiMode ?? 'images'
-  const streamImages = overrides.streamImages ?? DEFAULT_API_URL_PATCH?.streamImages ?? getDefaultStreamImages('openai', apiMode)
+  const apiMode = overrides.apiMode ?? OPENAI_DEFAULTS?.apiMode ?? 'images'
+  const streamImages = overrides.streamImages ?? OPENAI_DEFAULTS?.streamImages ?? getDefaultStreamImages('openai', apiMode)
 
   return {
     id: DEFAULT_OPENAI_PROFILE_ID,
-    ...(!overrides.id && DEFAULT_API_URL_PATCH?.showInModelList !== undefined
-      ? { showInModelList: DEFAULT_API_URL_PATCH.showInModelList }
+    ...(!overrides.id && OPENAI_DEFAULTS?.showInModelList !== undefined
+      ? { showInModelList: OPENAI_DEFAULTS.showInModelList }
       : {}),
-    name: DEFAULT_API_URL_PATCH?.name ?? '默认',
+    name: OPENAI_DEFAULTS?.name ?? '默认',
     provider: 'openai',
     baseUrl: DEFAULT_BASE_URL,
-    apiKey: DEFAULT_API_URL_PATCH?.apiKey ?? '',
-    model: DEFAULT_API_URL_PATCH?.model ?? getDefaultModelForMode(apiMode),
-    imageGenerationModel: DEFAULT_API_URL_PATCH?.imageGenerationModel ?? DEFAULT_IMAGES_MODEL,
-    timeout: DEFAULT_API_URL_PATCH?.timeout ?? DEFAULT_API_TIMEOUT,
-    svgModel: DEFAULT_API_URL_PATCH?.svgModel,
-    svgReasoningEffort: DEFAULT_API_URL_PATCH?.svgReasoningEffort,
-    responseFormatB64Json: DEFAULT_API_URL_PATCH?.responseFormatB64Json,
-    reasoningEffort: DEFAULT_API_URL_PATCH?.reasoningEffort,
-    codexCli: DEFAULT_API_URL_PATCH?.codexCli ?? false,
+    apiKey: OPENAI_DEFAULTS?.apiKey ?? '',
+    model: OPENAI_DEFAULTS?.model ?? getDefaultModelForMode(apiMode),
+    imageGenerationModel: OPENAI_DEFAULTS?.imageGenerationModel ?? DEFAULT_IMAGES_MODEL,
+    timeout: OPENAI_DEFAULTS?.timeout ?? DEFAULT_API_TIMEOUT,
+    svgModel: OPENAI_DEFAULTS?.svgModel,
+    svgReasoningEffort: OPENAI_DEFAULTS?.svgReasoningEffort,
+    responseFormatB64Json: OPENAI_DEFAULTS?.responseFormatB64Json,
+    reasoningEffort: OPENAI_DEFAULTS?.reasoningEffort,
+    codexCli: OPENAI_DEFAULTS?.codexCli ?? false,
     apiProxy: DEFAULT_OPENAI_API_PROXY,
-    streamPartialImages: DEFAULT_API_URL_PATCH?.streamPartialImages ?? DEFAULT_STREAM_PARTIAL_IMAGES,
-    transparentBackgroundMethod: DEFAULT_API_URL_PATCH?.transparentBackgroundMethod ?? 'api',
+    streamPartialImages: OPENAI_DEFAULTS?.streamPartialImages ?? DEFAULT_STREAM_PARTIAL_IMAGES,
+    transparentBackgroundMethod: OPENAI_DEFAULTS?.transparentBackgroundMethod ?? 'api',
     ...overrides,
     apiMode,
     streamImages,
   }
+}
+
+export function createDefaultDeploymentProfile(): ApiProfile {
+  if (!DEFAULT_API_URL_PATCH?.provider || DEFAULT_API_URL_PATCH.provider === 'openai') return createDefaultOpenAIProfile()
+  return normalizeApiProfile({
+    id: DEFAULT_OPENAI_PROFILE_ID, name: '默认', imageGenerationModel: DEFAULT_IMAGES_MODEL, ...DEFAULT_API_URL_PATCH,
+  })
 }
 
 export function createDefaultFalProfile(overrides: Partial<ApiProfile> = {}): ApiProfile {
@@ -134,8 +138,8 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
   }
   const savedDraft = providerDrafts[provider]
 
-  if (provider === 'google' || provider === 'xai' || provider === 'bytedance') {
-    const defaults = NATIVE_IMAGE_PROVIDERS[provider]
+  const defaults = getNativeImageProvider(provider)
+  if (defaults) {
     return {
       ...profile,
       provider,
@@ -146,7 +150,7 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
       apiProxy: false,
       streamImages: false,
       responseFormatB64Json: savedDraft?.responseFormatB64Json,
-      transparentBackgroundMethod: provider === 'bytedance' ? savedDraft?.transparentBackgroundMethod ?? 'api' : 'local',
+      transparentBackgroundMethod: defaults.nativeTransparent ? savedDraft?.transparentBackgroundMethod ?? 'api' : 'local',
       providerDrafts,
     }
   }
@@ -192,18 +196,18 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
   }
 
   const nextApiMode = savedDraft?.apiMode ?? profile.apiMode
-  const nextStreamImages = savedDraft?.streamImages ?? (profile.provider === 'openai'
+  const nextStreamImages = savedDraft?.streamImages ?? (supportsResponsesApi(profile.provider)
     ? profile.streamImages
     : getDefaultStreamImages(provider, nextApiMode))
-  const nextStreamPartialImages = savedDraft?.streamPartialImages ?? (profile.provider === 'openai'
+  const nextStreamPartialImages = savedDraft?.streamPartialImages ?? (supportsResponsesApi(profile.provider)
     ? profile.streamPartialImages
     : DEFAULT_STREAM_PARTIAL_IMAGES)
 
   return {
     ...profile,
     provider,
-    baseUrl: savedDraft?.baseUrl ?? DEFAULT_BASE_URL,
-    model: savedDraft?.model ?? DEFAULT_IMAGES_MODEL,
+    baseUrl: savedDraft?.baseUrl ?? (provider === 'new-api' ? '' : DEFAULT_BASE_URL),
+    model: savedDraft?.model ?? getDefaultModelForMode(nextApiMode),
     imageGenerationModel: savedDraft?.imageGenerationModel ?? profile.imageGenerationModel,
     apiMode: nextApiMode,
     reasoningEffort: savedDraft?.reasoningEffort ?? profile.reasoningEffort,
@@ -276,11 +280,14 @@ export function normalizeApiProfile(
 ): ApiProfile {
   const record = input && typeof input === 'object' ? input as Record<string, unknown> : {}
   const rawProvider = typeof record.provider === 'string' ? record.provider : ''
-  const provider: ApiProvider = BUILT_IN_PROVIDER_IDS.has(rawProvider) || customProviderIds.has(rawProvider) ? rawProvider : 'openai'
-  const apiMode: ApiMode = provider === 'openai' && record.apiMode === 'responses' ? 'responses' : 'images'
-  const nativeProvider = provider === 'google' || provider === 'xai' || provider === 'bytedance' ? NATIVE_IMAGE_PROVIDERS[provider] : null
+  const provider = rawProvider || 'openai'
+  const options = getProfileOptions(provider)
+  const apiMode: ApiMode = options.apiModes.includes('responses') && record.apiMode === 'responses' ? 'responses' : 'images'
+  const nativeProvider = getNativeImageProvider(provider)
   const providerFallback = nativeProvider
-    ? { baseUrl: nativeProvider.baseUrl, model: nativeProvider.model, transparentBackgroundMethod: provider === 'bytedance' ? 'api' as const : 'local' as const, ...fallback }
+    ? { baseUrl: nativeProvider.baseUrl, apiKey: '', apiProxy: false, model: nativeProvider.model, transparentBackgroundMethod: nativeProvider.nativeTransparent ? 'api' as const : 'local' as const, ...fallback }
+    : provider === 'new-api' || provider === 'sb2api-async'
+    ? { baseUrl: provider === 'new-api' ? '' : DEFAULT_BASE_URL, apiKey: '', model: getDefaultModelForMode(apiMode), streamImages: getDefaultStreamImages(provider, apiMode), transparentBackgroundMethod: 'api' as const, ...fallback }
     : customProviderIds.has(provider)
     ? { transparentBackgroundMethod: 'local' as const, ...fallback }
     : fallback
@@ -288,10 +295,10 @@ export function normalizeApiProfile(
     ? createDefaultFalProfile(providerFallback)
     : createDefaultOpenAIProfile({ ...providerFallback, apiMode })
   const rawBaseUrl = typeof record.baseUrl === 'string' ? record.baseUrl : defaults.baseUrl
-  const streamImages = provider === 'openai'
+  const streamImages = options.streaming
     ? typeof record.streamImages === 'boolean' ? record.streamImages : defaults.streamImages
     : false
-  const nativeTransparentBackgroundUnavailable = (Boolean(nativeProvider) && provider !== 'bytedance') || (customProviderIds.has(provider) && !nativeTransparentProviderIds.has(provider))
+  const nativeTransparentBackgroundUnavailable = nativeProvider?.nativeTransparent === false || (customProviderIds.has(provider) && !nativeTransparentProviderIds.has(provider))
 
   return {
     ...defaults,
@@ -311,7 +318,7 @@ export function normalizeApiProfile(
     timeout: typeof record.timeout === 'number' && Number.isFinite(record.timeout) ? record.timeout : defaults.timeout,
     apiMode,
     reasoningEffort: normalizeReasoningEffort(record.reasoningEffort),
-    codexCli: !nativeProvider && Boolean(record.codexCli),
+    codexCli: options.codexCli && Boolean(record.codexCli),
     apiProxy: provider === 'sb2api-async' ? false : typeof record.apiProxy === 'boolean' ? record.apiProxy : defaults.apiProxy,
     responseFormatB64Json: typeof record.responseFormatB64Json === 'boolean' ? record.responseFormatB64Json : undefined,
     streamImages,
@@ -326,8 +333,8 @@ export function normalizeApiProfile(
 }
 
 export function normalizeProfileCollection(input: unknown) {
-  const record = input && typeof input === 'object' ? input as Record<string, unknown> : {}
-  const customProviders = normalizeCustomProviderDefinitions(record.customProviders)
+  const record = remapStoredProviderIds(input)
+  const customProviders = normalizeCustomProviderDefinitions(record.customProviders, true)
   const { customProviderIds, nativeTransparentProviderIds } = getCustomProviderIds(customProviders)
   const legacyApiMode: ApiMode = record.apiMode === 'responses' ? 'responses' : 'images'
   const legacyProfile = normalizeApiProfile({
@@ -343,13 +350,21 @@ export function normalizeProfileCollection(input: unknown) {
     streamImages: typeof record.streamImages === 'boolean' ? record.streamImages : undefined,
     streamPartialImages: normalizeStreamPartialImages(record.streamPartialImages),
   })
-  const normalizedProfiles = Array.isArray(record.profiles) && record.profiles.length
-    ? record.profiles.map((profile) => {
-        const provider = isRecord(profile) && typeof profile.provider === 'string' ? profile.provider : ''
-        const fallback = nativeTransparentProviderIds.has(provider) ? { transparentBackgroundMethod: 'api' as const } : undefined
-        return normalizeApiProfile(profile, fallback, customProviderIds, nativeTransparentProviderIds)
-      })
-    : [legacyProfile]
+  const entries = Array.isArray(record.profiles) ? record.profiles : []
+  const reserved = new Set<string>(entries.flatMap((p) => typeof p?.id === 'string' && p.id.trim() ? [p.id] : []))
+  const seen = new Set<string>()
+  const normalizedProfiles = entries.length ? entries.map((entry) => {
+    const source = isRecord(entry) ? entry : {}
+    const provider = typeof source.provider === 'string' ? source.provider : 'openai'
+    const fallback = nativeTransparentProviderIds.has(provider) ? { transparentBackgroundMethod: 'api' as const } : undefined
+    const explicit = typeof source.id === 'string' && source.id.trim() ? source.id : ''
+    const id = explicit && !seen.has(explicit) ? explicit
+      : !explicit && provider === 'openai' && !reserved.has(DEFAULT_OPENAI_PROFILE_ID) ? DEFAULT_OPENAI_PROFILE_ID
+      : createPresetProfileId(provider, source, reserved)
+    reserved.add(id)
+    seen.add(id)
+    return normalizeApiProfile({ ...source, id }, fallback, customProviderIds, nativeTransparentProviderIds)
+  }) : [legacyProfile]
   const defaultProfileId = getDefaultApiProfileId({ profiles: normalizedProfiles })
   const profiles = normalizedProfiles.map((profile) => ({
     ...profile,
@@ -358,7 +373,7 @@ export function normalizeProfileCollection(input: unknown) {
   const activeProfileId = typeof record.activeProfileId === 'string' && profiles.some((p) => p.id === record.activeProfileId)
     ? record.activeProfileId
     : profiles[0].id
-  return { customProviders, profiles, activeProfileId }
+  return { customProviders, profiles, activeProfileId, providerOrder: record.providerOrder }
 }
 
 export function getCustomProviderDefinition(settings: Pick<AppSettings, 'customProviders'>, provider: ApiProvider): CustomProviderDefinition | null {
@@ -369,13 +384,14 @@ export function getCustomProviderDefinition(settings: Pick<AppSettings, 'customP
 export function getApiProviderLabel(settings: Pick<AppSettings, 'customProviders'>, provider: ApiProvider): string {
   if (provider === 'google' || provider === 'xai' || provider === 'bytedance') return NATIVE_IMAGE_PROVIDERS[provider].name
   if (provider === 'fal') return 'fal.ai'
+  if (provider === 'new-api') return 'New API'
   if (provider === 'openai') return 'OpenAI'
   if (provider === 'sb2api-async') return SUB2API_PROVIDER.name
   return getCustomProviderDefinition(settings, provider)?.name ?? provider
 }
 
 export function isOpenAICompatibleProvider(settings: Pick<AppSettings, 'customProviders'>, provider: ApiProvider): boolean {
-  return provider === 'openai' || Boolean(getCustomProviderDefinition(settings, provider))
+  return supportsResponsesApi(provider) || Boolean(getCustomProviderDefinition(settings, provider))
 }
 
 /** 拆分模型列表，兼容中英文逗号并去重 */
@@ -394,7 +410,7 @@ export function resolveApiProfileModel(profile: ApiProfile, preferred?: string, 
   const resolved = { ...profile, model }
   const family = getImageModelFamily(resolved)
   if (family) {
-    return { ...resolved, codexCli: false, streamImages: false, transparentBackgroundMethod: family === 'seedream' && (!customProvider || customProviderSupportsNativeTransparentBackground(customProvider, model)) ? resolved.transparentBackgroundMethod : 'local' }
+    return { ...resolved, apiMode: 'images', codexCli: false, streamImages: false, transparentBackgroundMethod: family === 'seedream' && (!customProvider || customProviderSupportsNativeTransparentBackground(customProvider, model)) ? resolved.transparentBackgroundMethod : 'local' }
   }
   return customProvider && !customProviderSupportsNativeTransparentBackground(customProvider, model)
     ? { ...resolved, transparentBackgroundMethod: 'local' }
@@ -451,22 +467,8 @@ export function validateApiProfile(profile: ApiProfile): string | null {
 }
 
 export function isDefaultOpenAIProfile(profile: ApiProfile): boolean {
-  return profile.id === DEFAULT_OPENAI_PROFILE_ID &&
-    profile.name === '默认' &&
-    !profile.showInModelList &&
-    profile.provider === 'openai' &&
-    profile.baseUrl === DEFAULT_BASE_URL &&
-    profile.apiKey === '' &&
-    profile.model === DEFAULT_IMAGES_MODEL &&
-    profile.imageGenerationModel === DEFAULT_IMAGES_MODEL &&
-    profile.timeout === DEFAULT_API_TIMEOUT &&
-    profile.apiMode === 'images' &&
-    profile.reasoningEffort === undefined &&
-    profile.codexCli === false &&
-    profile.apiProxy === DEFAULT_OPENAI_API_PROXY &&
-    profile.streamImages === false &&
-    profile.streamPartialImages === DEFAULT_STREAM_PARTIAL_IMAGES &&
-    profile.transparentBackgroundMethod === 'api'
+  if (profile.id !== DEFAULT_OPENAI_PROFILE_ID || profile.apiKey || profile.isDefault || profile.provider !== 'openai') return false
+  return getApiProfileContentKey(profile) === getApiProfileContentKey(normalizeApiProfile(createDefaultOpenAIProfile()))
 }
 
 export function hasOnlyDefaultProfiles(settings: AppSettings): boolean {
@@ -506,7 +508,7 @@ export function createPresetProfileId(provider: ApiProvider, record: Record<stri
 
 /** 配置内容比较忽略本地身份和默认标记，输入须已规整 */
 export function getApiProfileContentKey(profile: ApiProfile): string {
-  return JSON.stringify({ ...profile, id: undefined, isDefault: undefined })
+  return JSON.stringify({ ...profile, baseUrl: profile.provider === 'new-api' ? normalizeNewApiBaseUrl(profile.baseUrl) : profile.baseUrl, id: undefined, isDefault: undefined })
 }
 
 export function isPristineNewOpenAIProfile(profile: ApiProfile): boolean {
@@ -517,24 +519,27 @@ export function isPristineNewOpenAIProfile(profile: ApiProfile): boolean {
 
 function getProfileMatchKey(profile: ApiProfile, mode: 'url' | 'import' | 'connection'): string {
   const url = mode === 'url'
+  const features = url ? getProfileOptions(profile.provider) : undefined
+  const responses = !features || features.apiModes.includes('responses')
   return JSON.stringify([
     profile.provider,
-    profile.baseUrl.trim().toLowerCase(),
+    url ? normalizeProfileBaseUrl(profile.provider, profile.baseUrl)
+      : profile.provider === 'new-api' ? normalizeNewApiBaseUrl(profile.baseUrl) : profile.baseUrl.trim().toLowerCase(),
     ...(mode === 'connection' ? [] : [profile.apiKey.trim()]),
     url ? normalizeModelList(profile.model) : profile.model.trim(),
-    profile.imageGenerationModel?.trim(),
+    responses ? profile.imageGenerationModel?.trim() : undefined,
     profile.apiMode,
-    profile.reasoningEffort,
+    responses ? profile.reasoningEffort : undefined,
     profile.svgModel?.trim(),
-    profile.svgReasoningEffort,
-    profile.responseFormatB64Json,
+    features?.supportsSvgOptions !== false ? profile.svgReasoningEffort : undefined,
+    features?.responseFormatB64Json !== false ? profile.responseFormatB64Json : undefined,
     profile.apiProxy,
     ...(url ? [
       profile.timeout,
       Boolean(profile.showInModelList),
       profile.codexCli === true,
       profile.streamImages === true,
-      profile.streamPartialImages ?? 0,
+      features?.streaming !== false ? profile.streamPartialImages ?? 0 : undefined,
       profile.transparentBackgroundMethod,
     ] : [Boolean(profile.showInModelList), profile.timeout]),
   ])

@@ -8,7 +8,7 @@ import {
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { normalizeCustomProviderDefinition } from '../providers/customProviderSchema'
 import { normalizeStreamPartialImages } from './defaultApiUrl'
-import { normalizeBaseUrl, isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from './devProxy'
+import { normalizeBaseUrl, normalizeNewApiBaseUrl, isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from './devProxy'
 import { isTauri } from './platform'
 import {
   getDefaultPresetBaseUrl,
@@ -40,10 +40,11 @@ export function prepareSettingsForCommit(draft: AppSettings): AppSettings {
     const { defaults, features } = adapter ?? builtinAdapters.get('openai')!
     const nextApiProxy = Boolean(adapter?.features.apiProxy) && apiProxyAvailable && (apiProxyLocked || profile.apiProxy)
     const isDefault = profile.id === defaultProfileId
-    const fallbackBaseUrl = isDefault && features.openAICompatible ? getDefaultPresetBaseUrl() : defaults.baseUrl
+    const fallbackBaseUrl = isDefault && features.openAICompatible && profile.provider !== 'new-api' ? getDefaultPresetBaseUrl() : defaults.baseUrl
     const base = profile.baseUrl.trim()
     const baseUrl = features.optionalBaseUrl
       ? base.replace(/\/+$/, '') || (isDefault ? '' : defaults.baseUrl)
+      : profile.provider === 'new-api' ? normalizeNewApiBaseUrl(base)
       : nextApiProxy && !base ? '' : normalizeBaseUrl(base || fallbackBaseUrl, defaults.apiVersion)
     const defaultModel = typeof defaults.defaultModel === 'string' ? defaults.defaultModel : defaults.defaultModel(profile.apiMode)
     return {

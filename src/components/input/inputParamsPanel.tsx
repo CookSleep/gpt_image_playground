@@ -3,7 +3,7 @@ import type { ApiProfile, BatchPromptMode, TaskParams } from '../../types'
 import { stopBatchPrompts, useStore } from '../../store'
 import { DEFAULT_BATCH_PROMPT_CONCURRENCY, normalizeBatchPromptConcurrency } from '../../lib/batchPrompts'
 import { isTauri } from '../../lib/platform'
-import { getImageParameterPatch, type resolveImageSpec } from '../../domain/image'
+import { getImageParameterPatch, supportsResponsesApi, type resolveImageSpec } from '../../domain/image'
 import type { ApiProfileModelGroup } from '../../providers/profileConfig'
 import { useHintTooltip } from '../../hooks/useHintTooltip'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
@@ -196,7 +196,7 @@ export default function InputParamsPanel({
   const compressionReason = compression.control.disabledReason ?? compression.reason
     ?? (compression.control.allowedValues ? `可选压缩率为 ${compression.control.allowedValues.join('、')}`
       : compression.atLimit ? `最大压缩率为 ${compression.control.max}` : undefined)
-  const streamConcurrentByN = !agentAutoImageCount && activeProfile.provider === 'openai' && activeProfile.streamImages === true
+  const streamConcurrentByN = !agentAutoImageCount && supportsResponsesApi(activeProfile.provider) && activeProfile.streamImages === true
     && Number(count.input) > 1 && spec.output.canSplit
   const nLimitHintText = count.control.disabledReason ?? count.reason
     ?? (count.control.allowedValues ? `可选请求数量为 ${count.control.allowedValues.join('、')}`

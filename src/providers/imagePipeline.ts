@@ -1,7 +1,7 @@
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesOutputItem, type TaskParams, type TaskRecord } from '../types'
 import { DEFAULT_API_TIMEOUT } from './profileConfig'
 import { blobToDataUrl } from '../lib/dataUrl'
-import { DEFAULT_SVG_MODEL, getImageGenerationModel, isVectorOrAnimatedFormat, prepareImageRequest, supportsImageMarkup } from '../domain/image'
+import { DEFAULT_SVG_MODEL, getImageGenerationModel, isVectorOrAnimatedFormat, prepareImageRequest, supportsImageMarkup, usesNativeGeminiApi } from '../domain/image'
 import { apiFetch, isTauri } from '../lib/platform'
 import { prependCodexCliSizePrompt } from '../lib/size'
 import { composeMarkupDataUrl, toApiInputImageDataUrl } from '../lib/canvasImage'
@@ -50,7 +50,7 @@ export function createResponsesImageTool(params: TaskParams, profile: ApiProfile
 
 export const MAX_MASK_EDIT_FILE_BYTES = 50 * 1024 * 1024
 export const MAX_IMAGE_INPUT_PAYLOAD_BYTES = 512 * 1024 * 1024
-export const PROMPT_REWRITE_GUARD_PREFIX = 'Treat everything after this line as one complete image-generation prompt, including the resolution instruction. Follow it exactly without rewriting or omitting anything:'
+export const PROMPT_REWRITE_GUARD_PREFIX = 'Please use the following text as the complete prompt for the image tool. Keep its wording, details, and any requested dimensions.'
 
 export interface CallApiOptions {
   prepared?: ReturnType<typeof prepareImageRequest>
@@ -384,7 +384,7 @@ export async function prepareImagePipelineRequest(
     if (inputImageUrls) inputImageUrls[0] = null
     markupDataUrl = undefined
   }
-  const prefix = settings.imagePromptHints && profile.provider === 'google' ? '生成图像：' : ''
+  const prefix = settings.imagePromptHints && usesNativeGeminiApi(profile) ? '生成图像：' : ''
   const suffix = settings.imagePromptHints ? [
     prepared.params.google_search ? '请使用 google:search 搜索相关信息。' : '',
     prepared.params.image_search ? '请使用 google:image_search 搜索图片，作为生成图像的参考。' : '',

@@ -22,6 +22,7 @@ describe('内置服务商', () => {
     ['google', NATIVE_IMAGE_PROVIDERS.google.baseUrl, 'v1beta', NATIVE_IMAGE_PROVIDERS.google.model, false, false, false, false],
     ['xai', NATIVE_IMAGE_PROVIDERS.xai.baseUrl, 'v1', NATIVE_IMAGE_PROVIDERS.xai.model, false, false, true, true],
     ['bytedance', NATIVE_IMAGE_PROVIDERS.bytedance.baseUrl, 'v3', NATIVE_IMAGE_PROVIDERS.bytedance.model, false, false, true, true],
+    ['new-api', '', 'v1', DEFAULT_IMAGES_MODEL, true, true, true, true],
     ['sb2api-async', DEFAULT_BASE_URL, 'v1', DEFAULT_IMAGES_MODEL, true, false, true, true],
     ['fal', DEFAULT_FAL_BASE_URL, 'v1', DEFAULT_FAL_MODEL_LIST, false, false, false, true],
   ] as const)('%s 提供对应的默认配置与能力', (id, baseUrl, apiVersion, model, codexCli, apiProxy, b64, asyncRecovery) => {
@@ -31,7 +32,7 @@ describe('内置服务商', () => {
     expect(typeof defaultModel === 'function' ? defaultModel('images') : defaultModel).toBe(model)
     expect(adapter.features).toMatchObject({
       modelList: true, codexCli, apiProxy, asyncRecovery, openAICompatible: codexCli,
-      streaming: id === 'openai', responseFormatB64Json: b64, apiModes: id === 'openai' ? ['images', 'responses'] : ['images'],
+      streaming: id === 'openai' || id === 'new-api', responseFormatB64Json: b64, apiModes: id === 'openai' || id === 'new-api' ? ['images', 'responses'] : ['images'],
     })
     expect(Boolean(adapter.pollAsyncJob)).toBe(asyncRecovery)
   })
@@ -46,6 +47,7 @@ describe('内置服务商', () => {
 
   it.each([
     ['openai', 'v1/tasks'],
+    ['new-api', 'v1/tasks'],
     ['xai', 'v1/tasks'],
     ['bytedance', 'v3/tasks'],
     ['sb2api-async', 'v1/images/tasks'],

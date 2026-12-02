@@ -1,6 +1,6 @@
 import type { ApiProfile, AppSettings, CustomProviderDefinition, ReasoningEffort } from '../../types'
 import { REASONING_EFFORT_VALUES } from '../../types'
-import { DEFAULT_SVG_MODEL, getEffectiveImageGenerationModel, getImageModelFamily, isGptImage26PlusModel } from '../../domain/image'
+import { DEFAULT_SVG_MODEL, getImageModelFamily, isGptImage26PlusModel } from '../../domain/image'
 import { normalizeStreamPartialImages } from '../../lib/defaultApiUrl'
 import { isTauri } from '../../lib/platform'
 import { getPresetProfileDescription, isPresetConfigOnlyEnabled, isPresetProvider, isPresetProviderDeletionPrevented, isPresetProviderLocked } from '../../lib/presetConfig'
@@ -15,7 +15,7 @@ import Select from '../Select'
 import ApiProfileList from './ApiProfileList'
 import ModelIdInput from './ModelIdInput'
 
-const ADD_CUSTOM_PROVIDER_VALUE = '__add_custom_provider__'
+const ADD_CUSTOM_PROVIDER_VALUE = ''
 
 interface ApiSettingsTabProps {
   draft: AppSettings
@@ -49,11 +49,10 @@ export default function ApiSettingsTab({
   const resolvedActiveProfile = resolveApiProfileModel(activeProfile, undefined, activeCustomProvider)
   const activeImageFamily = getImageModelFamily(resolvedActiveProfile)
   const supportsNativeTransparent = features.nativeTransparent(resolvedActiveProfile.model, activeProfile.apiMode)
-  const isResponsesProfile = features.apiModes.includes('responses') && (activeProfile.apiMode ?? DEFAULT_SETTINGS.apiMode) === 'responses'
+  const isResponsesProfile = activeProfile.apiMode === 'responses'
   // 只有 GPT Image 2.6 及以上能输出 SVG，才需要填写编写 SVG 的文本模型
-  const showSvgModel = !activeProfile.codexCli && (isResponsesProfile
-    ? isGptImage26PlusModel(getEffectiveImageGenerationModel(activeProfile))
-    : splitModelList(activeProfile.model).some(isGptImage26PlusModel))
+  const showSvgModel = !activeProfile.codexCli && (splitModelList(activeProfile.model).some(isGptImage26PlusModel)
+    || isResponsesProfile && isGptImage26PlusModel(activeProfile.imageGenerationModel || DEFAULT_IMAGES_MODEL))
 
   const defaultProviderOrder = [...builtinAdapters.keys(), ...draft.customProviders.map((p) => p.id)]
   const providerOrder = draft.providerOrder || defaultProviderOrder
@@ -221,12 +220,14 @@ export default function ApiSettingsTab({
           onBlur={(e) => updateActiveProfile({ baseUrl: e.target.value }, true)}
           type="text"
           disabled={apiProxyEnabled || activeProfileLocked}
-          placeholder={defaults.baseUrl}
+          placeholder={activeProfile.provider === 'new-api' ? 'https://newapi.example.com' : defaults.baseUrl}
           className={`w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50 ${apiProxyEnabled ? 'opacity-50 cursor-not-allowed' : ''}`}
         />
         <div data-selectable-text className="mt-1.5 min-h-[22px] flex items-center text-xs leading-6 text-gray-500 dark:text-gray-500">
           {apiProxyEnabled ? (
             <span className="text-yellow-600 dark:text-yellow-500">已开启代理，实际请求目标由部署端决定，此处设置被忽略。</span>
+          ) : activeProfile.provider === 'new-api' ? (
+            <span>填写 New API 站点地址，末尾的 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">/v1</code>、<code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">/v1beta</code> 等后缀会自动去除。</span>
           ) : activeProfile.provider === 'fal' ? (
             <span>默认使用 <code className="bg-gray-100 dark:bg-white/[0.06] px-1 py-0.5 rounded">{defaults.baseUrl}</code>；填写自定义地址时将作为 fal.ai 代理 URL。</span>
           ) : defaults.apiVersion !== 'v1' ? (
@@ -315,7 +316,7 @@ export default function ApiSettingsTab({
             className="w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50"
           />
         <div data-selectable-text className="mt-1.5 text-xs leading-6 text-gray-500 dark:text-gray-500">
-            Images API 直接请求图像模型；Responses API 由文本模型调用图像生成工具。支持通过链接参数导入：<code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">?apiMode=images</code> 或 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">?apiMode=responses</code>。
+            {activeProfile.provider === 'new-api' ? '此选项用于 GPT Image。Gemini、Grok 和 Seedream 直接调用各自的图像接口。' : 'Images API 直接请求图像模型；Responses API 由文本模型调用图像生成工具。'}支持通过链接参数导入：<code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">?apiMode=images</code> 或 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">?apiMode=responses</code>。
           </div>
         </div>
       )}
@@ -346,6 +347,8 @@ export default function ApiSettingsTab({
               content="支持 [GPT Image](https://fal.ai/explore/search?q=gpt-image)、[Gemini（Nano Banana）](https://fal.ai/explore/search?q=nano-banana)、[Grok](https://fal.ai/explore/search?q=grok-imagine-image) 和 [Seedream 5.5](https://fal.ai/explore/search?q=seedream)，点击模型名称查看相关模型 ID，添加参考图后自动使用编辑接口。"
               className="!text-xs !leading-6"
             />
+          ) : activeProfile.provider === 'new-api' ? (
+            <>填写令牌可用的模型 ID。GPT Image 使用所选 API 接口，Responses 模式填写调用图像工具的文本模型 ID。Gemini、Grok 和 Seedream 5.5 按模型自动路由。</>
           ) : !features.openAICompatible ? (
             <>图像模型，例如 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{defaultModel}</code>。</>
           ) : activeCustomProvider ? (
@@ -520,7 +523,7 @@ export default function ApiSettingsTab({
         </div>
       </div>
 
-      {features.responseFormatB64Json && (
+      {features.responseFormatB64Json && !(activeProfile.provider === 'new-api' && (activeImageFamily === 'gemini' || resolvedActiveProfile.apiMode === 'responses')) && (
         <div className="block">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="block text-sm text-gray-600 dark:text-gray-300">返回 Base64 图片数据</span>

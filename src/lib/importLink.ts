@@ -1,9 +1,10 @@
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings } from '../types'
 import { isRecord } from './isRecord'
-import { createDefaultOpenAIProfile, getApiProviderLabel, getCustomProviderDefinition, shouldReturnBase64 } from '../providers/profileConfig'
+import { createDefaultOpenAIProfile, DEFAULT_FAL_BASE_URL, getApiProviderLabel, getCustomProviderDefinition, shouldReturnBase64 } from '../providers/profileConfig'
 import { normalizeSettings } from '../store/settingsSchema'
-import { normalizeBaseUrl } from './devProxy'
-import { getPresetConfig } from './presetConfig'
+import { isBuiltInProvider } from '../providers/providerOptions'
+import { normalizeProfileBaseUrl } from './defaultApiUrl'
+import { enforcePresetConfigPolicy, getPresetConfig, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked } from './presetConfig'
 import { readRuntimeEnv } from './runtimeEnv'
 import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds, getUrlSettingsPayload, hasUrlSettingParams } from './urlSettings'
 
@@ -58,7 +59,7 @@ function isHttpUrl(value: string | null) {
 
 /**
  * 判断一段文本是否为导入链接，是则返回其中的查询参数。
- * deep link 只要带有导入参数即可；网页链接可能来自任意域名，要求带有可解析的配置或合法的 apiUrl，避免普通网址被误判。
+ * deep link 只要带有导入参数即可；网页链接可能来自任意域名，需要完整配置、API 地址或内置服务商及其配置参数。
  */
 export function parseImportLink(text: string): URLSearchParams | null {
   const value = text.trim()
@@ -76,9 +77,10 @@ export function parseImportLink(text: string): URLSearchParams | null {
   if (url.protocol === DEEP_LINK_PROTOCOL) return hasUrlSettingParams(params) ? params : null
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
 
-  const payload = getUrlSettingsPayload(params)
+  const payload = getUrlSettingsPayload(params, false)
   if (isRecord(payload) && Array.isArray(payload.profiles) && payload.profiles.length > 0) return params
-  return isHttpUrl(params.get('apiUrl')) ? params : null
+  if (isHttpUrl(params.get('apiUrl'))) return params
+  return isBuiltInProvider(params.get('provider')) && ['apiKey', 'profileId'].some((key) => params.get(key)?.trim()) ? params : null
 }
 
 /** 生成导入确认对话框的说明。直接比较导入前后的设置，确认框描述的就是导入后的实际变化；所有展示文本都在这里经过安全处理，渲染层只按原样显示 */
@@ -97,7 +99,8 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
         profiles: [...settings.profiles, ...restoredProfiles],
       })
     : settings
-  const next = normalizeSettings({ ...current, ...buildSettingsFromUrlParams(current, params) })
+  const rawNext = normalizeSettings({ ...current, ...buildSettingsFromUrlParams(current, params) })
+  const next = isPresetConfigParamsLocked() || isPresetConfigOnlyEnabled() ? enforcePresetConfigPolicy(rawNext) : rawNext
 
   // 链接内容不可信：先把空白折叠成空格，防止伪造换行；名称等过长时截断，主机名始终完整显示
   const text = (value: string) => value.replace(/\s+/g, ' ').trim()
@@ -111,8 +114,10 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
   const formatUrl = (profile: ApiProfile) => {
     try {
       // 输入和流程与 buildApiUrl 发请求时完全一致，不能先折叠空白：URL 解析会删除中间的 Tab 和换行，折叠成空格会让预览与实际主机不符
-      const url = new URL(normalizeBaseUrl(profile.baseUrl.trim(), profile.provider === 'google' ? 'v1beta' : 'v1'))
-      return `${url.protocol}//${url.host}${clip(`${url.pathname}${url.search}`.replace(/^\/$/, ''), 40)}`
+      const base = normalizeProfileBaseUrl(profile.provider, profile.baseUrl)
+      const url = new URL(base || (profile.provider === 'fal' ? DEFAULT_FAL_BASE_URL : ''))
+      const path = url.pathname === '/' && !base.endsWith('/') ? '' : url.pathname
+      return `${url.protocol}//${url.host}${clip(path + url.search, 40)}`
     } catch {
       // 无法解析时不截断，避免藏起真实地址
       return text(profile.baseUrl)

@@ -424,3 +424,18 @@ describe('persisted state codec', () => {
     expect(merged[1].title).toBe('legacy')
   })
 })
+
+it('旧设置及预置快照为服务商引用和任务迁移保留同一个可用 ID', () => {
+  const legacy = { id: 'new-api', name: '旧服务商', submit: {} }
+  const previous = { customProviders: [legacy], profiles: [{ provider: 'new-api' }] }
+  const raw = { settings: { ...previous, customProviders: [legacy, { ...legacy, id: 'custom-new-api' }] },
+    previousPresetConfig: previous, dismissedPresetProviderIds: ['new-api', 'other'] }
+  const restored = normalizePersistedState(raw, fallback(), 100)!.state
+  expect(restored.settings.profiles[0].provider).toBe('custom-new-api-2')
+  expect(restored.previousPresetConfig?.profiles[0].provider).toBe('custom-new-api-2')
+  expect(restored.dismissedPresetProviderIds).toEqual(['custom-new-api-2', 'other'])
+  expect(restored.pendingTaskProviderMigration).toEqual({ providers: { 'new-api': 'custom-new-api-2' } })
+  const persisted = createPersistedState(restored)
+  expect(normalizePersistedState(persisted, fallback(), 200)?.state.pendingTaskProviderMigration).toEqual(restored.pendingTaskProviderMigration)
+  expect(normalizePersistedState({ settings: { profiles: [{ provider: 'new-api' }] } }, fallback())?.state.pendingTaskProviderMigration).toBeUndefined()
+})

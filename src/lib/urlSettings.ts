@@ -1,72 +1,64 @@
-import type { ApiMode, ApiProfile, AppSettings } from '../types'
-import { normalizeBaseUrl } from './devProxy'
-import { parseOptionalProfileParams } from './defaultApiUrl'
+import type { ApiProfile, AppSettings } from '../types'
+import { supportsResponsesApi } from '../domain/image/modelCatalog'
+import { normalizeCustomProviderDefinitions, validateCustomProviderIds } from '../providers/customProviderSchema'
+import { isBuiltInProvider } from '../providers/providerOptions'
+import { normalizeProfileBaseUrl, normalizeReasoningEffort, normalizeStreamPartialImages, parseProfileQuery } from './defaultApiUrl'
 import {
-  createDefaultOpenAIProfile,
   DEFAULT_IMAGES_MODEL,
-  DEFAULT_RESPONSES_MODEL,
+  createDefaultOpenAIProfile,
+  createImportedProfileId,
+  getDefaultModelForMode,
+  normalizeApiProfile,
+  switchApiProfileProvider,
   getApiProfileContentKey,
   getApiProfileDedupKey,
 } from '../providers/profileConfig'
 import { findEquivalentApiProfile, mergeImportedSettings } from '../providers/presetMerge'
 import { normalizeSettings } from '../store/settingsSchema'
-import { normalizeReasoningEffort, normalizeStreamPartialImages } from './defaultApiUrl'
+import { isRecord } from './isRecord'
 import { isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile } from './presetConfig'
 
 const URL_SETTING_KEYS = ['settings', 'profileId', 'apiUrl', 'apiKey', 'codexCli', 'apiMode', 'model', 'imageGenerationModel', 'profileName', 'reasoningEffort', 'streamImages', 'streamPartialImages', 'transparentBackgroundMethod', 'svgModel', 'svgReasoningEffort', 'responseFormatB64Json', 'showInModelList', 'timeout']
 
-function createUrlProfileId(usedIds: Set<string>) {
-  let id = `openai-url-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
-  while (usedIds.has(id)) {
-    id = `openai-url-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
-  }
-  usedIds.add(id)
-  return id
-}
-
-function pickUrlSettingsPayload(value: unknown): unknown | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
-  return {
-    customProviders: record.customProviders,
-    profiles: record.profiles,
-  }
-}
-
-export function getUrlSettingsPayload(searchParams: URLSearchParams): unknown | null {
+export function getUrlSettingsPayload(searchParams: URLSearchParams, validate = true) {
   const raw = searchParams.get('settings')
   if (!raw) return null
 
+  let parsed: unknown
   try {
-    const parsed = JSON.parse(raw)
-    if (parsed && typeof parsed === 'object' && 'settings' in parsed) {
-      return pickUrlSettingsPayload((parsed as { settings?: unknown }).settings ?? null)
-    }
-    return pickUrlSettingsPayload(parsed)
+    parsed = JSON.parse(raw)
   } catch {
     return null
   }
+  const value = isRecord(parsed) && 'settings' in parsed ? parsed.settings : parsed
+  if (!isRecord(value)) return null
+  if (validate) {
+    validateCustomProviderIds(value.customProviders)
+    if (!isPresetConfigOnlyEnabled() && Array.isArray(value.profiles)) {
+      const providers = normalizeCustomProviderDefinitions(value.customProviders)
+      for (const profile of value.profiles) {
+        if (isRecord(profile) && typeof profile.provider === 'string' && !isBuiltInProvider(profile.provider)
+          && !providers.some((p) => p.id === profile.provider)) {
+          throw new Error(`分享配置引用了不存在的服务商「${profile.provider}」`)
+        }
+      }
+    }
+  }
+  return { customProviders: value.customProviders, profiles: value.profiles }
 }
 
 export function getExplicitUrlSettingsIds(searchParams: URLSearchParams) {
   const providerIds = new Set<string>()
   const profileIds = new Set<string>()
   const payload = getUrlSettingsPayload(searchParams)
-  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-    const record = payload as Record<string, unknown>
-    if (Array.isArray(record.customProviders)) {
-      for (const item of record.customProviders) {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-        const id = typeof (item as Record<string, unknown>).id === 'string' ? String((item as Record<string, unknown>).id).trim() : ''
-        if (id) providerIds.add(id)
-      }
+  if (Array.isArray(payload?.customProviders)) {
+    for (const item of payload.customProviders) {
+      if (isRecord(item) && typeof item.id === 'string' && item.id.trim()) providerIds.add(item.id.trim())
     }
-    if (Array.isArray(record.profiles)) {
-      for (const item of record.profiles) {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-        const id = typeof (item as Record<string, unknown>).id === 'string' ? String((item as Record<string, unknown>).id).trim() : ''
-        if (id) profileIds.add(id)
-      }
+  }
+  if (Array.isArray(payload?.profiles)) {
+    for (const item of payload.profiles) {
+      if (isRecord(item) && typeof item.id === 'string' && item.id.trim()) profileIds.add(item.id.trim())
     }
   }
   const profileId = searchParams.get('profileId')?.trim()
@@ -74,43 +66,39 @@ export function getExplicitUrlSettingsIds(searchParams: URLSearchParams) {
   return { providerIds: [...providerIds], profileIds: [...profileIds] }
 }
 
-function ensureUrlSettingsProfileIds(value: unknown, currentSettings: Partial<AppSettings> | unknown) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const record = value as Record<string, unknown>
-  if (!Array.isArray(record.profiles)) return value
-  const current = normalizeSettings(currentSettings)
+function ensureUrlSettingsProfileIds(value: unknown, current: AppSettings, query?: Partial<ApiProfile>) {
+  if (!isRecord(value) || !Array.isArray(value.profiles)) return value
   const usedIds = new Set(current.profiles.map((profile) => profile.id))
   const explicitIds = new Set<string>()
   const emittedIds = new Set<string>()
-  for (const item of record.profiles) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-    const id = typeof (item as { id?: unknown }).id === 'string' ? (item as { id: string }).id.trim() : ''
+  for (const item of value.profiles) {
+    const id = isRecord(item) && typeof item.id === 'string' ? item.id.trim() : ''
     if (id) {
       usedIds.add(id)
       explicitIds.add(id)
     }
   }
   return {
-    ...record,
-    profiles: record.profiles.map((item) => {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) return item
-      const profile = item as Record<string, unknown>
+    ...value,
+    profiles: value.profiles.map((profile) => {
+      if (!isRecord(profile)) return profile
       if (typeof profile.id === 'string' && profile.id.trim() && !emittedIds.has(profile.id.trim())) {
         emittedIds.add(profile.id.trim())
         return { ...profile, id: profile.id.trim() }
       }
       if (typeof profile.id !== 'string' || !profile.id.trim()) {
-        const normalized = normalizeSettings({ customProviders: record.customProviders, profiles: [profile] }).profiles[0]
-        const key = getApiProfileContentKey(normalized)
+        const normalized = normalizeSettings({ customProviders: value.customProviders, profiles: [profile] }).profiles[0]
+        const contentKey = query ? getApiProfileDedupKey : getApiProfileContentKey
+        const key = contentKey(normalized)
         const existing = current.profiles.find((saved) =>
           !explicitIds.has(saved.id) && !emittedIds.has(saved.id)
-          && getApiProfileContentKey(saved) === key)
+          && (!query?.name || saved.name.trim() === query.name) && contentKey(saved) === key)
         if (existing) {
           emittedIds.add(existing.id)
           return { ...profile, id: existing.id }
         }
       }
-      return { ...profile, id: createUrlProfileId(usedIds) }
+      return { ...profile, id: createImportedProfileId(typeof profile.provider === 'string' ? profile.provider : 'openai', usedIds) }
     }),
   }
 }
@@ -147,241 +135,146 @@ function buildPresetConfigOnlySettingsFromUrlParams(currentSettings: Partial<App
     : undefined
   if (requestedProfileId && !requestedProfile) return {}
   const targetProfile = requestedProfile ?? settings.profiles.find((profile) => profile.id === settings.activeProfileId) ?? settings.profiles[0]
-  if (!targetProfile) return {}
+  const requestedProvider = searchParams.get('provider')
+  if (!targetProfile || (requestedProvider !== null && requestedProvider !== targetProfile.provider)) return {}
 
-  const isOpenAI = targetProfile.provider === 'openai'
+  const supportsResponses = supportsResponsesApi(targetProfile.provider)
+  if (requestedProvider === null && apiKeyOnly && !supportsResponses && searchParams.has('apiUrl') && searchParams.has('apiMode')) return {}
   const patch: Partial<typeof targetProfile> = {}
 
   // 从 ?settings= JSON 中提取同 provider 的 profile 字段
-  const importedSettings = ensureUrlSettingsProfileIds(getUrlSettingsPayload(searchParams), currentSettings)
-  if (importedSettings && typeof importedSettings === 'object' && !Array.isArray(importedSettings)) {
-    const profiles = (importedSettings as Record<string, unknown>).profiles
-    if (Array.isArray(profiles)) {
-      const matched = (requestedProfile ? profiles.find((item) => {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) return false
-        const profile = item as Record<string, unknown>
-        return profile.id === requestedProfile.id && (profile.provider === undefined || profile.provider === targetProfile.provider)
-      }) : profiles.find((item) => {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) return false
-        const provider = (item as Record<string, unknown>).provider
-        return provider === undefined || provider === targetProfile.provider
-      })) as Record<string, unknown> | undefined
-      if (matched) {
-        if (typeof matched.apiKey === 'string') patch.apiKey = matched.apiKey
-        if (!apiKeyOnly) {
-          if (typeof matched.name === 'string' && matched.name.trim()) patch.name = matched.name.trim()
-          if (typeof matched.baseUrl === 'string') patch.baseUrl = matched.baseUrl
-          if (typeof matched.model === 'string' && matched.model.trim()) patch.model = matched.model.trim()
-          if (typeof matched.imageGenerationModel === 'string') patch.imageGenerationModel = matched.imageGenerationModel.trim()
-          if (typeof matched.svgModel === 'string') patch.svgModel = matched.svgModel.trim() || undefined
-          if (matched.svgReasoningEffort !== undefined) patch.svgReasoningEffort = normalizeReasoningEffort(matched.svgReasoningEffort)
-          if (typeof matched.showInModelList === 'boolean') patch.showInModelList = matched.showInModelList
-          if (typeof matched.timeout === 'number' && Number.isFinite(matched.timeout)) patch.timeout = matched.timeout
-          if (typeof matched.apiProxy === 'boolean') patch.apiProxy = matched.apiProxy
-          if (typeof matched.responseFormatB64Json === 'boolean') patch.responseFormatB64Json = matched.responseFormatB64Json
-          if (matched.transparentBackgroundMethod === 'api' || matched.transparentBackgroundMethod === 'local') {
-            patch.transparentBackgroundMethod = matched.transparentBackgroundMethod
-          }
-          if (targetProfile.provider !== 'fal' && typeof matched.codexCli === 'boolean') patch.codexCli = matched.codexCli
-          if (isOpenAI) {
-            if (matched.apiMode === 'images' || matched.apiMode === 'responses') patch.apiMode = matched.apiMode
-            if (matched.reasoningEffort !== undefined) patch.reasoningEffort = normalizeReasoningEffort(matched.reasoningEffort)
-            if (typeof matched.streamImages === 'boolean') patch.streamImages = matched.streamImages
-            if (matched.streamPartialImages !== undefined) patch.streamPartialImages = normalizeStreamPartialImages(matched.streamPartialImages)
-          }
-        }
+  const importedSettings = ensureUrlSettingsProfileIds(getUrlSettingsPayload(searchParams), settings)
+  const matched = isRecord(importedSettings) && Array.isArray(importedSettings.profiles)
+    ? importedSettings.profiles.find((item) => isRecord(item) && (!requestedProfile || item.id === requestedProfile.id)
+        && (item.provider === undefined || item.provider === targetProfile.provider))
+    : undefined
+  if (isRecord(matched)) {
+    if (typeof matched.apiKey === 'string') patch.apiKey = matched.apiKey
+    if (!apiKeyOnly) {
+      if (typeof matched.name === 'string' && matched.name.trim()) patch.name = matched.name.trim()
+      if (typeof matched.baseUrl === 'string') patch.baseUrl = matched.baseUrl
+      if (typeof matched.model === 'string' && matched.model.trim()) patch.model = matched.model.trim()
+      if (typeof matched.imageGenerationModel === 'string') patch.imageGenerationModel = matched.imageGenerationModel.trim()
+      if (typeof matched.svgModel === 'string') patch.svgModel = matched.svgModel.trim() || undefined
+      if (matched.svgReasoningEffort !== undefined) patch.svgReasoningEffort = normalizeReasoningEffort(matched.svgReasoningEffort)
+      if (typeof matched.showInModelList === 'boolean') patch.showInModelList = matched.showInModelList
+      if (typeof matched.timeout === 'number' && Number.isFinite(matched.timeout)) patch.timeout = matched.timeout
+      if (typeof matched.apiProxy === 'boolean') patch.apiProxy = matched.apiProxy
+      if (typeof matched.responseFormatB64Json === 'boolean') patch.responseFormatB64Json = matched.responseFormatB64Json
+      if (matched.transparentBackgroundMethod === 'api' || matched.transparentBackgroundMethod === 'local') {
+        patch.transparentBackgroundMethod = matched.transparentBackgroundMethod
+      }
+      if (targetProfile.provider !== 'fal' && typeof matched.codexCli === 'boolean') patch.codexCli = matched.codexCli
+      if (supportsResponses) {
+        if (matched.apiMode === 'images' || matched.apiMode === 'responses') patch.apiMode = matched.apiMode
+        if (matched.reasoningEffort !== undefined) patch.reasoningEffort = normalizeReasoningEffort(matched.reasoningEffort)
+        if (typeof matched.streamImages === 'boolean') patch.streamImages = matched.streamImages
+        if (matched.streamPartialImages !== undefined) patch.streamPartialImages = normalizeStreamPartialImages(matched.streamPartialImages)
       }
     }
   }
 
-  // 查询参数覆盖（优先级高于 settings JSON）
-  const apiUrlParam = searchParams.get('apiUrl')
-  const apiKeyParam = searchParams.get('apiKey')
-  const modelParam = searchParams.get('model')
-  const imageGenerationModelParam = searchParams.get('imageGenerationModel')
-  const profileNameParam = searchParams.get('profileName')
-  const transparentBackgroundMethodParam = searchParams.get('transparentBackgroundMethod')
-  if (apiKeyParam !== null) patch.apiKey = apiKeyParam.trim()
-  if (!apiKeyOnly) {
-    Object.assign(patch, parseOptionalProfileParams(searchParams))
-    if (profileNameParam?.trim()) patch.name = profileNameParam.trim()
-    if (apiUrlParam !== null) patch.baseUrl = normalizeBaseUrl(apiUrlParam.trim(), targetProfile.provider === 'google' ? 'v1beta' : targetProfile.provider === 'bytedance' ? 'v3' : 'v1')
-    if (modelParam?.trim()) patch.model = modelParam.trim()
-    if (imageGenerationModelParam !== null) patch.imageGenerationModel = imageGenerationModelParam.trim()
-    if (transparentBackgroundMethodParam === 'api' || transparentBackgroundMethodParam === 'local') {
-      patch.transparentBackgroundMethod = transparentBackgroundMethodParam
-    }
-  }
-  if (targetProfile.provider !== 'fal' && !apiKeyOnly) {
-    const codexCliParam = searchParams.get('codexCli')
-    if (codexCliParam !== null) patch.codexCli = codexCliParam.trim().toLowerCase() === 'true'
-  }
-  if (isOpenAI && !apiKeyOnly) {
-    const apiModeParam = searchParams.get('apiMode')
-    const reasoningEffortParam = searchParams.get('reasoningEffort')
-    const streamImagesParam = searchParams.get('streamImages')
-    const streamPartialImagesParam = searchParams.get('streamPartialImages')
-    if (apiModeParam === 'images' || apiModeParam === 'responses') patch.apiMode = apiModeParam
-    if (reasoningEffortParam !== null) patch.reasoningEffort = normalizeReasoningEffort(reasoningEffortParam)
-    if (streamImagesParam !== null) patch.streamImages = streamImagesParam.trim().toLowerCase() === 'true'
-    if (streamPartialImagesParam !== null) patch.streamPartialImages = normalizeStreamPartialImages(streamPartialImagesParam)
-  }
+  const query = parseProfileQuery(searchParams, targetProfile.provider)
+  if (!apiKeyOnly) Object.assign(patch, query)
+  else if (query.apiKey !== undefined) patch.apiKey = query.apiKey
 
   if (Object.keys(patch).length === 0 && !requestedProfile) return {}
+  return updateUrlProfile(settings, targetProfile.id, patch)
+}
 
+function updateUrlProfile(settings: AppSettings, id: string, patch: Partial<ApiProfile>) {
   return normalizeSettings({
     ...settings,
-    profiles: settings.profiles.map((profile) =>
-      profile.id === targetProfile.id ? { ...profile, ...patch, provider: profile.provider } : profile,
-    ),
-    activeProfileId: requestedProfile?.id ?? settings.activeProfileId,
+    profiles: settings.profiles.map((profile) => profile.id === id ? { ...profile, ...patch } : profile),
+    activeProfileId: id,
   })
 }
 
 export function hasUrlSettingParams(searchParams: URLSearchParams) {
-  return URL_SETTING_KEYS.some((key) => searchParams.has(key))
+  return isBuiltInProvider(searchParams.get('provider')) || URL_SETTING_KEYS.some((key) => searchParams.has(key))
 }
 
 export function clearUrlSettingParams(searchParams: URLSearchParams) {
   for (const key of URL_SETTING_KEYS) searchParams.delete(key)
+  if (isBuiltInProvider(searchParams.get('provider'))) searchParams.delete('provider')
+}
+
+function mergeUrlSettings(current: AppSettings, payload: unknown, query?: Partial<ApiProfile>) {
+  const imported = ensureUrlSettingsProfileIds(payload, current, query)
+  const merged = mergeImportedSettings(current, imported, { keepInitialProfile: Boolean(query) })
+  // 分享链接只导入 API 配置，复用配置时保留本地默认标记。
+  return activateFirstImportedProfile(normalizeSettings({
+    ...current,
+    customProviders: merged.customProviders,
+    profiles: merged.profiles.map((profile) => {
+      const existing = current.profiles.find((item) => item.id === profile.id)
+      return existing && (query || getApiProfileContentKey(existing) === getApiProfileContentKey(profile)) ? existing : profile
+    }),
+  }), imported)
 }
 
 function buildRegularSettingsFromUrlParams(currentSettings: Partial<AppSettings> | unknown, searchParams: URLSearchParams): Partial<AppSettings> {
-  const importedSettings = ensureUrlSettingsProfileIds(getUrlSettingsPayload(searchParams), currentSettings)
-  const profileIdParam = searchParams.get('profileId')
-  const apiUrlParam = searchParams.get('apiUrl')
-  const apiKeyParam = searchParams.get('apiKey')
-  const codexCliParam = searchParams.get('codexCli')
-  const apiModeParam = searchParams.get('apiMode')
-  const modelParam = searchParams.get('model')
-  const imageGenerationModelParam = searchParams.get('imageGenerationModel')
-  const reasoningEffortParam = searchParams.get('reasoningEffort')
-  const profileNameParam = searchParams.get('profileName')
-  const profileName = profileNameParam?.trim() ?? ''
-  const streamImagesParam = searchParams.get('streamImages')
-  const streamPartialImagesParam = searchParams.get('streamPartialImages')
-  const transparentBackgroundMethodParam = searchParams.get('transparentBackgroundMethod')
-  const transparentBackgroundMethod: ApiProfile['transparentBackgroundMethod'] | undefined = transparentBackgroundMethodParam === 'api' || transparentBackgroundMethodParam === 'local'
-    ? transparentBackgroundMethodParam
-    : undefined
-  const apiMode: ApiMode | undefined = apiModeParam === 'images' || apiModeParam === 'responses' ? apiModeParam : undefined
-
-  const optionalParams = parseOptionalProfileParams(searchParams)
-  const hasOptionalParams = Object.keys(optionalParams).length > 0
-  const hasLegacyOpenAIParams = hasOptionalParams || apiUrlParam !== null || apiKeyParam !== null || codexCliParam !== null || apiMode !== undefined || modelParam !== null || imageGenerationModelParam !== null || profileNameParam !== null || reasoningEffortParam !== null || streamImagesParam !== null || streamPartialImagesParam !== null
   const current = normalizeSettings(currentSettings)
-  const merged = importedSettings == null ? undefined : mergeImportedSettings(current, importedSettings)
-  // URL 仅导入 API 配置，其他设置沿用本地值；复用相同配置时保留本地的默认标记，分享链接不携带该标记
-  const settings = merged
-    ? activateFirstImportedProfile(normalizeSettings({
-        ...current,
-        customProviders: merged.customProviders,
-        profiles: merged.profiles.map((profile) => {
-          const existing = current.profiles.find((item) => item.id === profile.id)
-          return existing && getApiProfileContentKey(existing) === getApiProfileContentKey(profile) ? existing : profile
-        }),
-      }), importedSettings)
-    : current
+  const importedSettings = getUrlSettingsPayload(searchParams)
+  const settings = importedSettings ? mergeUrlSettings(current, importedSettings) : current
+  const id = searchParams.get('profileId')?.trim()
+  const target = settings.profiles.find((profile) => profile.id === id)
+  const requested = searchParams.get('provider')
+  const explicit = isBuiltInProvider(requested) ? requested : undefined
+  if (requested !== null && !explicit) return importedSettings == null ? {} : settings
+  const legacyTarget = !explicit && target && !supportsResponsesApi(target.provider) ? target : undefined
+  const provider = explicit ?? (legacyTarget ? 'openai' : target?.provider ?? 'openai')
+  const patch = parseProfileQuery(searchParams, provider)
 
-  const requestedProfileId = profileIdParam?.trim() ?? ''
-  const requestedNonOpenAIProfile = requestedProfileId
-    ? settings.profiles.find((item) => item.id === requestedProfileId && item.provider !== 'openai')
-    : undefined
-  if (requestedNonOpenAIProfile && (hasOptionalParams || transparentBackgroundMethod !== undefined || (requestedNonOpenAIProfile.provider !== 'fal' && codexCliParam !== null))) {
-    return normalizeSettings({
-      ...settings,
-      profiles: settings.profiles.map((item) => item.id === requestedProfileId
-        ? {
-            ...item,
-            ...optionalParams,
-            ...(requestedNonOpenAIProfile.provider !== 'fal' && codexCliParam !== null ? { codexCli: codexCliParam.trim().toLowerCase() === 'true' } : {}),
-            ...(transparentBackgroundMethod ? { transparentBackgroundMethod } : {}),
-          }
-        : item),
-      activeProfileId: requestedProfileId,
-    })
+  // 锁定预置配置不允许通过 URL 切换服务商，避免将错误服务商的凭据写入锁定目标。
+  if (target && isPresetConfigParamsLocked() && isPresetProfile(target.id) && explicit && explicit !== target.provider) {
+    return importedSettings == null ? {} : settings
   }
 
-  if (!requestedProfileId && transparentBackgroundMethod !== undefined && !hasLegacyOpenAIParams) {
-    return normalizeSettings({
-      ...settings,
-      profiles: settings.profiles.map((item) => item.id === settings.activeProfileId ? { ...item, transparentBackgroundMethod } : item),
-    })
+  // 旧链接仅用 profileId 更新非 Responses 配置的可选项，连接参数仍按 OpenAI 链接解释。
+  if (legacyTarget) {
+    const optional = parseProfileQuery(searchParams, legacyTarget.provider)
+    delete optional.baseUrl
+    delete optional.apiKey
+    delete optional.name
+    delete optional.model
+    if (Object.keys(optional).length || 'responseFormatB64Json' in patch || 'svgReasoningEffort' in patch
+      || (legacyTarget.provider !== 'fal' && patch.codexCli !== undefined)) {
+      return updateUrlProfile(settings, legacyTarget.id, optional)
+    }
+  }
+  if (!explicit && !Object.keys(patch).length) return importedSettings == null ? {} : settings
+  // 链接已含 ?settings= 且未指定 profileId 时，不额外新建 OpenAI 配置；仅在目标唯一且服务商匹配时合并平铺参数。
+  if (importedSettings && !id) {
+    const importedProfiles = isRecord(importedSettings) && Array.isArray(importedSettings.profiles) ? importedSettings.profiles : []
+    const importedTarget = importedProfiles.length === 1 ? settings.profiles.find((item) => item.id === settings.activeProfileId) : undefined
+    if (!importedTarget || (explicit && explicit !== importedTarget.provider)) return settings
+    const mergedPatch = parseProfileQuery(searchParams, importedTarget.provider)
+    return Object.keys(mergedPatch).length ? updateUrlProfile(settings, importedTarget.id, mergedPatch) : settings
+  }
+  if (!id && !explicit && Object.keys(patch).length === 1 && patch.transparentBackgroundMethod) {
+    return updateUrlProfile(settings, settings.activeProfileId, patch)
+  }
+  if (target && (explicit || target.provider === provider)) {
+    if (explicit && explicit !== target.provider) {
+      return updateUrlProfile(settings, target.id, { ...switchApiProfileProvider(target, explicit), apiKey: '', ...patch })
+    }
+    if (explicit) patch.baseUrl ??= normalizeProfileBaseUrl(explicit, target.baseUrl)
+    return updateUrlProfile(settings, target.id, patch)
   }
 
-  if (hasLegacyOpenAIParams || transparentBackgroundMethod !== undefined) {
-    const existingById = requestedProfileId
-      ? settings.profiles.find((item) => item.id === requestedProfileId && item.provider === 'openai')
-      : undefined
-    if (existingById) {
-      const patch: Partial<typeof existingById> = { ...optionalParams }
-      if (apiUrlParam !== null) patch.baseUrl = normalizeBaseUrl(apiUrlParam.trim())
-      if (apiKeyParam !== null) patch.apiKey = apiKeyParam.trim()
-      if (apiMode !== undefined) patch.apiMode = apiMode
-      if (modelParam?.trim()) patch.model = modelParam.trim()
-      if (imageGenerationModelParam !== null) patch.imageGenerationModel = imageGenerationModelParam.trim()
-      if (reasoningEffortParam !== null) patch.reasoningEffort = normalizeReasoningEffort(reasoningEffortParam)
-      if (profileName) patch.name = profileName
-      if (codexCliParam !== null) patch.codexCli = codexCliParam.trim().toLowerCase() === 'true'
-      if (streamImagesParam !== null) patch.streamImages = streamImagesParam.trim().toLowerCase() === 'true'
-      if (streamPartialImagesParam !== null) patch.streamPartialImages = normalizeStreamPartialImages(streamPartialImagesParam)
-      if (transparentBackgroundMethod !== undefined) patch.transparentBackgroundMethod = transparentBackgroundMethod
-
-      return normalizeSettings({
-        ...settings,
-        profiles: settings.profiles.map((item) => item.id === requestedProfileId ? { ...item, ...patch } : item),
-        activeProfileId: requestedProfileId,
-      })
-    }
-
-    const profileApiMode = apiMode ?? 'images'
-    const profile = createDefaultOpenAIProfile({
-      id: requestedProfileId || createUrlProfileId(new Set(settings.profiles.map((item) => item.id))),
-      name: 'URL 参数配置',
-      ...optionalParams,
-      apiMode: profileApiMode,
-      model: modelParam?.trim() || (profileApiMode === 'responses' ? DEFAULT_RESPONSES_MODEL : DEFAULT_IMAGES_MODEL),
-    })
-    if (apiUrlParam !== null) profile.baseUrl = normalizeBaseUrl(apiUrlParam.trim())
-    if (apiKeyParam !== null) profile.apiKey = apiKeyParam.trim()
-    if (imageGenerationModelParam !== null) profile.imageGenerationModel = imageGenerationModelParam.trim()
-    if (reasoningEffortParam !== null) profile.reasoningEffort = normalizeReasoningEffort(reasoningEffortParam)
-    if (profileName) profile.name = profileName
-    if (codexCliParam !== null) profile.codexCli = codexCliParam.trim().toLowerCase() === 'true'
-    if (streamImagesParam !== null) profile.streamImages = streamImagesParam.trim().toLowerCase() === 'true'
-    if (streamPartialImagesParam !== null) profile.streamPartialImages = normalizeStreamPartialImages(streamPartialImagesParam)
-    if (transparentBackgroundMethod !== undefined) profile.transparentBackgroundMethod = transparentBackgroundMethod
-
-    const conflictingById = requestedProfileId ? settings.profiles.find((item) => item.id === requestedProfileId) : null
-    if (conflictingById) {
-      return normalizeSettings({
-        ...settings,
-        profiles: settings.profiles.map((item) => item.id === requestedProfileId ? { ...profile, isDefault: item.isDefault } : item),
-        activeProfileId: requestedProfileId,
-      })
-    }
-
-    const existingProfile = settings.profiles.find((item) =>
-      getApiProfileDedupKey(item) === getApiProfileDedupKey(profile) &&
-      (!profileName || item.name.trim() === profileName)
-    )
-    if (existingProfile) {
-      return normalizeSettings({ ...settings, activeProfileId: existingProfile.id })
-    }
-
-    return normalizeSettings({
-      ...settings,
-      profiles: [...settings.profiles, profile],
-      activeProfileId: profile.id,
-    })
-  }
-
-  return importedSettings == null ? {} : settings
+  const apiMode = patch.apiMode ?? 'images'
+  const directUrl = patch.baseUrl !== undefined ? { apiProxy: false } : {}
+  const defaults = provider === 'openai'
+    ? createDefaultOpenAIProfile({ apiMode, model: getDefaultModelForMode(apiMode), ...directUrl })
+    : { apiKey: '', apiProxy: false, ...(supportsResponsesApi(provider) ? { imageGenerationModel: DEFAULT_IMAGES_MODEL } : {}) }
+  const profile = { ...defaults, provider, name: 'URL 参数配置', ...patch, id }
+  if (target) return updateUrlProfile(settings, target.id, { ...normalizeApiProfile(profile), isDefault: target.isDefault })
+  return mergeUrlSettings(settings, { profiles: [profile] }, patch)
 }
 
 export function buildSettingsFromUrlParams(currentSettings: Partial<AppSettings> | unknown, searchParams: URLSearchParams): Partial<AppSettings> {
-  const result = isPresetConfigOnlyEnabled()
+  return isPresetConfigOnlyEnabled()
     ? buildPresetConfigOnlySettingsFromUrlParams(currentSettings, searchParams, isPresetConfigParamsLocked())
     : buildRegularSettingsFromUrlParams(currentSettings, searchParams)
-  return result
 }

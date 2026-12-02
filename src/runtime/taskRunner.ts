@@ -6,7 +6,7 @@ import { remapImageMentionsForOrder, replaceImageMentionsForApi } from '../lib/p
 import { storeImage } from '../lib/db'
 import { callImageApi } from '../providers/registry'
 import { IMAGE_FETCH_CORS_HINT } from '../providers/imagePipeline'
-import { resolveImageSpec, prepareImageRequest } from '../domain/image'
+import { resolveImageSpec, prepareImageRequest, usesResponsesApi } from '../domain/image'
 import { validateMaskMatchesImage } from '../lib/canvasImage'
 import { getInputImageUrls, persistTaskInputImages, toReferenceImage } from '../lib/inputImages'
 import { orderInputImagesForMask } from '../lib/mask'
@@ -385,7 +385,7 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
     }
 
     const fields = await storeGalleryResult(latestBeforeSuccess, activeProfile, result)
-    if (taskExecutions.get(taskId) === execution && taskProvider === 'openai' && activeProfile.apiMode === 'responses' && !activeProfile.codexCli) {
+    if (taskExecutions.get(taskId) === execution && usesResponsesApi(activeProfile) && !activeProfile.codexCli) {
       const returnedPrompts = [...(result.revisedPrompts ?? []), ...(fields.remoteOutputs ?? []).map((output) => output.revisedPrompt)]
       if (returnedPrompts.some((prompt) => prompt?.trim() && prompt.trim() !== requestPrompt.trim())) {
         showCodexCliPrompt()

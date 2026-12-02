@@ -1,3 +1,4 @@
+import type { ApiProfile } from '../types'
 import { isTauri } from './platform'
 import { readRuntimeEnv } from './runtimeEnv'
 
@@ -5,6 +6,7 @@ export interface DevProxyConfig {
   enabled: boolean
   prefix: string
   target: string
+  newApiRoot: string
   changeOrigin: boolean
   secure: boolean
 }
@@ -37,11 +39,42 @@ export function normalizeBaseUrl(baseUrl: string, apiVersion = 'v1'): string {
   }
 }
 
+function getNewApiProxyRoot(baseUrl: string): string {
+  const base = baseUrl.trim()
+  if (!base) throw new Error('请先填写 API URL')
+  try {
+    const hasScheme = /^[a-z][a-z\d+.-]*:/i.test(base) && !/^[^/?#:]+:\d+(?:[/?#]|$)/.test(base)
+    const input = hasScheme ? base : `https://${base}`
+    if (!/^https?:\/\/[^/?#\s\\]/i.test(input) || base.includes('\\')) throw new Error()
+    const url = new URL(input)
+    return url.origin + url.pathname.replace(/\/+$/, '').replace(/\/(?:api\/v3|v1(?:beta)?)$/, '')
+  } catch {
+    throw new Error('API URL 格式无效')
+  }
+}
+
+export function normalizeNewApiBaseUrl(baseUrl: string): string {
+  try {
+    return getNewApiProxyRoot(baseUrl)
+  } catch {
+    // 编辑中的地址可以暂存，发送请求时再报告格式错误。
+    return baseUrl.trim()
+  }
+}
+
+export function buildProfileApiUrl(
+  profile: Pick<ApiProfile, 'provider' | 'baseUrl'>, path: string, proxy: DevProxyConfig | null, useProxy: boolean, version = 'v1',
+) {
+  if (profile.provider !== 'new-api') return buildApiUrl(profile.baseUrl, path, proxy, useProxy, version)
+  const base = useProxy ? `${proxy?.prefix ?? DEFAULT_PROXY_PREFIX}/new-api/${version}` : `${getNewApiProxyRoot(profile.baseUrl)}/${version}`
+  return `${base}/${path.replace(/^\/+/, '')}`
+}
+
 export function normalizeDevProxyConfig(input: unknown): DevProxyConfig | null {
   if (!input || typeof input !== 'object') return null
 
   const record = input as Record<string, unknown>
-  const target = normalizeBaseUrl(typeof record.target === 'string' ? record.target : '')
+  const target = typeof record.target === 'string' ? record.target.trim() : ''
   if (!target) return null
 
   const rawPrefix = typeof record.prefix === 'string' ? record.prefix : DEFAULT_PROXY_PREFIX
@@ -51,7 +84,8 @@ export function normalizeDevProxyConfig(input: unknown): DevProxyConfig | null {
   return {
     enabled: Boolean(record.enabled),
     prefix,
-    target,
+    target: normalizeBaseUrl(target),
+    newApiRoot: getNewApiProxyRoot(target),
     changeOrigin: record.changeOrigin !== false,
     secure: Boolean(record.secure),
   }
@@ -84,15 +118,11 @@ export function buildApiUrl(
 }
 
 export function resolveDevProxyConfig(input: unknown, isDev: boolean): DevProxyConfig | null {
-  if (!isDev) return null
-  return normalizeDevProxyConfig(input)
+  return isDev ? normalizeDevProxyConfig(input) : null
 }
 
 export function readClientDevProxyConfig(): DevProxyConfig | null {
-  return resolveDevProxyConfig(
-    typeof __DEV_PROXY_CONFIG__ === 'undefined' ? null : __DEV_PROXY_CONFIG__,
-    import.meta.env.DEV,
-  )
+  return import.meta.env.DEV && typeof __DEV_PROXY_CONFIG__ !== 'undefined' ? __DEV_PROXY_CONFIG__ : null
 }
 
 export function isApiProxyAvailable(proxyConfig: DevProxyConfig | null = readClientDevProxyConfig()): boolean {

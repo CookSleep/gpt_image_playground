@@ -1,5 +1,6 @@
 import type { ApiMode, ApiProfile, AppSettings, TaskRecord } from '../types'
 import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './settingsSchema'
+import { getImageModelFamily, supportsResponsesApi } from '../domain/image/modelCatalog'
 import { getProfileById } from '../providers/profileConfig'
 import { getTaskPromptText } from '../lib/promptImageMentions'
 import { getImage, getStoredImageThumbnail, putImage, putImageThumbnail, deleteImage, storeImage, storeImageWithSize } from '../lib/db'
@@ -20,10 +21,10 @@ const TIMEOUT_STREAMING_HINT = '也可尝试打开「流式传输」，并提高
 const TIMEOUT_PARTIAL_IMAGES_ZERO_HINT = '官方流式接口不发送心跳，当前「请求中间步骤图像数」为 0，连接可能因无数据传输而断开。建议提高到 2 或 3。'
 const TIMEOUT_PARTIAL_IMAGES_LOW_HINT = '也可尝试提高「请求中间步骤图像数」来维持连接，避免长时间无数据传输导致断开。'
 
-export type TimeoutStreamingHintProfile = Pick<ApiProfile, 'provider' | 'streamImages' | 'streamPartialImages'>
+export type TimeoutStreamingHintProfile = Pick<ApiProfile, 'provider' | 'model' | 'apiMode' | 'streamImages' | 'streamPartialImages'>
 
 function getTimeoutStreamingHint(profile?: TimeoutStreamingHintProfile | null) {
-  if (profile?.provider !== 'openai') return ''
+  if (!profile || !supportsResponsesApi(profile.provider) || getImageModelFamily(profile)) return ''
   const partialImages = profile.streamPartialImages ?? DEFAULT_SETTINGS.streamPartialImages ?? 0
   if (profile.streamImages !== true) return TIMEOUT_STREAMING_HINT
   if (partialImages === 0) return TIMEOUT_PARTIAL_IMAGES_ZERO_HINT
@@ -234,7 +235,7 @@ export function getApiRequestNetworkErrorHint(
   err: unknown,
   createdAt: number,
   usesApiProxy: boolean,
-  profile?: Pick<ApiProfile, 'provider' | 'apiMode' | 'streamImages' | 'streamPartialImages'> | null,
+  profile?: TimeoutStreamingHintProfile | null,
 ): string | null {
   if (!isApiRequestNetworkError(err)) return null
 
@@ -251,7 +252,7 @@ export function getApiRequestNetworkErrorHint(
     if (usesApiProxy && !isTauri) {
       return '提示：请求立即失败，请检查 API 代理服务是否正常运行。'
     }
-    const unsupportedApiHint = profile?.provider === 'openai'
+    const unsupportedApiHint = profile && supportsResponsesApi(profile.provider) && !getImageModelFamily(profile)
       ? `\n· API 不支持 ${getApiModeApiName(profile.apiMode)}`
       : ''
     // 客户端不受跨域限制，不提示跨域原因

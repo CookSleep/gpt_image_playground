@@ -48,7 +48,7 @@ describe('服务商与设置规整', () => {
     [{ template: 'unknown', submit: {} }, undefined, []],
     [manifest, 'example', ['example', 'custom-example']],
     [{ name: 'Example', template: 'openai-compatible' }, 'custom-example-2', ['custom-example', 'custom-example-2']],
-    [{ id: 'openai', name: 'Example', template: 'openai-compatible-async', submitQuery: [true, 2], pollIntervalSeconds: -2 }, 'custom-example-2', ['custom-example', 'custom-example-2']],
+    [{ name: 'Example', template: 'openai-compatible-async', submitQuery: [true, 2], pollIntervalSeconds: -2 }, 'custom-example-2', ['custom-example', 'custom-example-2']],
   ] as const)('保留 Manifest 和旧模板的校验、字段与 ID 分配', (input, id, both) => {
     const ids = new Set(['custom-example'])
     const provider = custom.normalizeCustomProviderDefinition(input, ids)
@@ -67,7 +67,7 @@ describe('服务商与设置规整', () => {
     [null, defaultId, defaultModel, defaultId, defaultId, [[defaultModel]], null],
     [[], defaultId, defaultModel, defaultId, defaultId, [[defaultModel]], null],
     [{ apiMode: 'responses', model: ' a，b, a ', streamPartialImages: 9, agentMaxToolRounds: '70' }, defaultId, 'a', defaultId, defaultId, [['a', 'b']], null],
-    [{ profiles: [null, { provider: 'unknown' }], retryMode: 'overwriteAll', zipDownloadRoutes: ['invalid'] }, defaultId, defaultModel, defaultId, defaultId, [[defaultModel], [defaultModel]], null],
+    [{ profiles: [null, { provider: 'unknown' }], retryMode: 'overwriteAll', zipDownloadRoutes: ['invalid'] }, defaultId, defaultModel, defaultId, defaultId, [[defaultModel]], null],
     [{ ...config, agentTextProfileId: 'image', activeProfileId: 'missing', providerOrder: ['example', 'example', 'unknown'] }, 'text', 'text', 'text', 'image', [['text']], 'image'],
     [config, 'image', 'beta', 'text', 'image', [['alpha', 'beta'], ['text']], 'image'],
   ] as const)('保留旧设置、模型选择、默认标记和 Agent 配置回退', (input, active, model, text, image, groups, marked) => {
@@ -79,11 +79,30 @@ describe('服务商与设置规整', () => {
     expect(settings.getDefaultApiProfileId(input)).toBe(marked)
   })
 
-  it('按部署环境初始化默认配置', async () => {
-    vi.stubEnv('VITE_DEFAULT_API_URL', 'https://example.com/v1?apiMode=responses&streamImages=false&timeout=42')
+  it.each(['openai', 'new-api'])('按部署环境初始化 %s 默认配置', async (provider) => {
+    vi.stubEnv('VITE_DEFAULT_API_URL', `https://example.com/v1?provider=${provider}&apiMode=responses&streamImages=false&timeout=42`)
     vi.resetModules()
     const next = await import('../store/settingsSchema')
-    expect(next.DEFAULT_SETTINGS.profiles[0]).toMatchObject({ apiMode: 'responses', streamImages: false, timeout: 42 })
+    expect(next.DEFAULT_SETTINGS.profiles[0]).toMatchObject({ provider, baseUrl: provider === 'new-api' ? 'https://example.com' : 'https://example.com/v1', apiMode: 'responses', streamImages: false, timeout: 42 })
+  })
+
+  it('旧排序中补入 New API，保留用户已有的排序和自定义配置', () => {
+    const order = ['fal', 'sb2api-async', 'xai', 'openai', 'google', 'bytedance']
+    expect(settings.normalizeSettings({ providerOrder: order }).providerOrder).toEqual([...order, 'new-api'])
+    const sorted = ['new-api', ...order]
+    expect(settings.normalizeSettings({ providerOrder: sorted }).providerOrder).toEqual(sorted)
+  })
+
+  it.each(['gemini-example-image', 'grok-imagine-image', 'seedream-5.5', 'openai/gpt-image-2.6'])('独立 Agent 配置在画廊选中 %s 时保留文本模型', (selectedModel) => {
+    const item = { id: 'mixed', provider: 'new-api', model: `${selectedModel}, text-first, text-second`, apiMode: 'responses', streamImages: true }
+    const config = settings.normalizeSettings({ profiles: [{ ...item, id: 'other' }, { ...item, selectedModel }],
+      activeProfileId: 'mixed', agentApiConfigMode: 'native', agentTextProfileId: 'mixed' })
+    expect(config.agentTextProfileId).toBe('mixed')
+    expect(settings.getActiveApiProfile(config).model).toBe(selectedModel)
+    expect(settings.getAgentTextApiProfile(config)).toMatchObject({ id: 'mixed', model: 'text-first', apiMode: 'responses', streamImages: true })
+    expect(settings.getAgentImageApiProfile(config)?.model).toBe('text-first')
+    const selected = settings.normalizeSettings({ ...config, profiles: [{ ...item, selectedModel: 'text-second' }] })
+    expect(settings.getAgentTextApiProfile(selected)?.model).toBe('text-second')
   })
 
   it('跨服务商切换并恢复草稿，按模型解析实际请求配置', () => {
@@ -96,7 +115,7 @@ describe('服务商与设置规整', () => {
     ]) {
       profile = profiles.switchApiProfileProvider(profile, id, id === provider.id ? provider : undefined)
       expect(profile).toMatchObject({ provider: id, model, apiMode: id === 'openai' ? 'responses' : 'images' })
-      expect(profiles.normalizeApiProfile(profile).provider).toBe(id === provider.id ? 'openai' : id)
+      expect(profiles.normalizeApiProfile(profile).provider).toBe(id)
       expect(profiles.validateApiProfile(profile)).toBe('缺少 API Key')
     }
     const saved = settings.normalizeSettings(config)
@@ -211,4 +230,131 @@ it('配置模块可在上层模块不可用时独立加载', async () => {
     for (const id of blocked) vi.doUnmock(id)
     vi.resetModules()
   }
+})
+
+it.each([...profiles.BUILT_IN_PROVIDER_IDS])('拒绝使用内置 ID %s 的单个 Manifest、配置包和部署配置', (id) => {
+  const provider = { ...manifest, id: ` ${id} ` }
+  const wrapped = { customProviders: [provider], profiles: [{ provider: id }] }
+  for (const payload of [provider, wrapped]) {
+    for (const deploymentConfig of [false, true]) {
+      expect(() => merge.importCustomProviderSettingsFromJson(JSON.stringify(payload), [], { deploymentConfig }))
+        .toThrow(`id「${id}」与内置服务商冲突，请修改`)
+    }
+  }
+  expect(() => merge.mergePresetImportedSettings(config, wrapped)).toThrow('与内置服务商冲突')
+})
+
+it('New API 根地址和版本地址在 JSON 与查询参数导入时复用同一配置', () => {
+  const root = 'https://newapi.example.com/'
+  const params = new URLSearchParams({ provider: 'new-api', apiUrl: root, model: 'text-example' })
+  const saved = settings.normalizeSettings(buildSettingsFromUrlParams(settings.DEFAULT_SETTINGS, params))
+  const profile = saved.profiles.find((item) => item.id === saved.activeProfileId)!
+  const local = settings.normalizeSettings({ profiles: [{ ...profile, baseUrl: root }] })
+  params.set('apiUrl', root + 'v1')
+  const query = buildSettingsFromUrlParams(local, params)
+  const json = buildSettingsFromUrlParams(local, new URLSearchParams({ settings: JSON.stringify({ profiles: [{ ...profile, id: undefined }] }) }))
+  for (const result of [query, json]) {
+    expect(result.profiles).toHaveLength(1)
+    expect(result.activeProfileId).toBe(profile.id)
+  }
+  expect(merge.findEquivalentApiProfile(local, { ...profile, id: 'import' })?.id).toBe(profile.id)
+})
+
+it.each([
+  ['openai', 'v1'], ['google', 'v1beta'], ['xai', 'v1'], ['bytedance', 'v3'],
+  ['new-api', ''], ['sb2api-async', 'v1'], ['fal', ''],
+])('部署默认配置采用 %s 的地址、模型和能力', async (provider, version) => {
+  const params = new URLSearchParams({
+    provider, apiUrl: 'https://example.test/relay', apiKey: 'deployment-key',
+    apiMode: 'responses', streamImages: 'true', codexCli: 'true', profileName: '部署配置',
+  })
+  vi.stubEnv('VITE_DEFAULT_API_URL', `https://app.example.test/?${params}`)
+  vi.resetModules()
+  const config = await import('./profileConfig')
+  const responses = provider === 'openai' || provider === 'new-api'
+  const native = provider === 'google' || provider === 'bytedance' || provider === 'xai' ? config.NATIVE_IMAGE_PROVIDERS[provider] : undefined
+  const model = native?.model ?? (provider === 'fal' ? config.DEFAULT_FAL_MODEL_LIST : config.getDefaultModelForMode(responses ? 'responses' : 'images'))
+  expect(config.createDefaultDeploymentProfile()).toMatchObject({
+    provider, id: config.DEFAULT_OPENAI_PROFILE_ID, name: '部署配置', apiKey: 'deployment-key',
+    baseUrl: 'https://example.test/relay' + (version ? '/' + version : ''), model,
+    apiMode: responses ? 'responses' : 'images', streamImages: responses, codexCli: responses || provider === 'sb2api-async',
+  })
+  if (provider !== 'openai') expect(config.createDefaultOpenAIProfile().apiKey).toBe('')
+})
+
+it('本地升级同时迁移多个保留 ID，并保留服务商顺序、草稿、密钥和协议', () => {
+  const ids = [...profiles.BUILT_IN_PROVIDER_IDS]
+  const raw = {
+    customProviders: [...ids, 'custom-openai'].map((id) => ({ id, submit: { path: `legacy/${id}` } })),
+    profiles: ids.map((id) => ({ id, provider: id, apiKey: id, providerDrafts: { [id]: { model: 'example' } } })),
+    providerOrder: ids,
+  }
+  const saved = settings.normalizeSettings(raw)
+  for (const p of saved.profiles) {
+    expect(p.provider).toBe(p.id === 'openai' ? 'custom-openai-2' : `custom-${p.id}`)
+    expect(p.apiKey).toBe(p.id)
+    expect(p.providerDrafts?.[p.provider]?.model).toBe('example')
+    expect(profiles.getCustomProviderDefinition(saved, p.provider)?.submit.path).toBe(`legacy/${p.id}`)
+  }
+  expect(saved.providerOrder?.slice(0, ids.length)).toEqual(saved.profiles.map((p) => p.provider))
+  expect(settings.normalizeSettings(saved)).toEqual(saved)
+})
+
+it('分享链接中的保留 ID 在合并配置前报错', () => {
+  const raw = { customProviders: [{ id: 'fal', submit: {} }], profiles: [{ provider: 'fal', apiKey: 'example' }] }
+  expect(() => buildSettingsFromUrlParams(settings.DEFAULT_SETTINGS, new URLSearchParams({ settings: JSON.stringify(raw) })))
+    .toThrow('id「fal」与内置服务商冲突')
+})
+
+it('恢复缺少或重复 ID 的本地配置时保留显式 ID 和引用', () => {
+  const id = profiles.DEFAULT_OPENAI_PROFILE_ID
+  const saved = settings.normalizeSettings({ profiles: [
+    { provider: 'openai' }, { id, provider: 'fal' }, { id, provider: 'google' },
+  ], activeProfileId: id })
+  expect(new Set(saved.profiles.map((p) => p.id)).size).toBe(3)
+  expect(settings.getActiveApiProfile(saved).provider).toBe('fal')
+  expect(settings.normalizeSettings(saved)).toEqual(saved)
+})
+
+it('预置配置 ID 与本机其他服务商冲突时报错，已发布的配置换服务商时不沿用旧 Key', () => {
+  const id = profiles.DEFAULT_OPENAI_PROFILE_ID
+  const local = { profiles: [{ id, provider: 'openai', apiKey: 'local-key' }] }
+  const deployment = { profiles: [{ id, provider: 'google' }] }
+  expect(() => merge.mergePresetImportedSettings(local, deployment)).toThrow(`ID「${id}」已被本地其他服务商使用`)
+  const previous = merge.mergePresetImportedSettings(settings.DEFAULT_SETTINGS, local)
+  for (const lockPresetParams of [false, true]) {
+    expect(merge.mergePresetImportedSettings(previous.settings, deployment, {
+      previousPresetConfig: previous.presetConfig, lockPresetParams,
+    }).settings.profiles[0]).toMatchObject({ provider: 'google', apiKey: '' })
+  }
+})
+
+it('预置保留用户改过说明的初始配置', () => {
+  const current = { profiles: [profiles.createDefaultOpenAIProfile({ description: '本机配置说明' })] }
+  expect(merge.mergePresetImportedSettings(current, { profiles: [{ provider: 'fal' }] }).settings.profiles[0])
+    .toMatchObject({ description: '本机配置说明', provider: 'openai' })
+})
+
+it('损坏的旧 Manifest 保留配置和密钥，阻止其回退到内置服务商', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const saved = settings.normalizeSettings({
+    customProviders: [{ id: 'openai', submit: {}, capabilityRules: '无效' }],
+    profiles: [{ provider: 'openai', apiKey: 'local-key' }],
+  })
+  expect(saved.customProviders).toEqual([])
+  expect(saved.profiles[0]).toMatchObject({ provider: 'custom-openai', apiKey: 'local-key' })
+  const { getProviderAdapter } = await import('./registry')
+  expect(() => getProviderAdapter(saved, saved.profiles[0].provider)).toThrow('找不到服务商')
+})
+
+it('新预置与本地配置使用相同 ID 时保护已有地址、Key 和 Manifest', () => {
+  const local = settings.normalizeSettings({ customProviders: [manifest], profiles: [
+    { id: 'local', provider: 'openai', baseUrl: 'https://local.example.test', apiKey: 'example' },
+  ] })
+  expect(() => merge.mergePresetImportedSettings(local, { profiles: [
+    { id: 'local', provider: 'openai', baseUrl: 'https://other.example.test' },
+  ] })).toThrow('保存了 API Key 的其他地址')
+  expect(() => merge.mergePresetImportedSettings(local, { customProviders: [{ ...manifest, submit: { path: 'other' } }] }, {
+    previousPresetConfig: { profiles: [], customProviders: [] }, lockPresetParams: true,
+  })).toThrow('已被本地服务商使用')
 })

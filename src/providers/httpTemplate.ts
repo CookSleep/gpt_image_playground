@@ -4,9 +4,10 @@ import type {
 } from '../types'
 import { getByPath, getProviderOutputFormat, resolveCustomProviderModel, type resolveImageSpec } from '../domain/image'
 import type { ProviderApiVersion } from './types'
+import { supportsResponsesApi } from '../domain/image/modelCatalog'
 import { shouldReturnBase64 } from './profileConfig'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from '../lib/canvasImage'
-import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from '../lib/devProxy'
+import { buildProfileApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from '../lib/devProxy'
 import {
   assertImageInputPayloadSize, assertMaskEditFileSize, collectGeneratedImages, createTimedImageRequest,
   getApiErrorMessage, getDataUrlEncodedByteSize, getSvgOptions, isDataUrl, isHttpUrl,
@@ -256,7 +257,7 @@ async function submitCustomRequest(
     }
   }
 
-  const response = await apiFetch(buildApiUrl(profile.baseUrl, path, proxyConfig, useApiProxy), {
+  const response = await apiFetch(buildProfileApiUrl(profile, path, proxyConfig, useApiProxy), {
     method,
     headers,
     cache: 'no-store',
@@ -302,8 +303,8 @@ export async function pollCustomTaskResult(
     const taskPath = appendQuery(path, query)
     let taskPayload: unknown
     try {
-      const useProxy = profile.provider === 'openai' && shouldUseApiProxy(profile.apiProxy, proxyConfig)
-      const taskResponse = await apiFetch(buildApiUrl(profile.baseUrl, taskPath, proxyConfig, useProxy, apiVersion), {
+      const useProxy = supportsResponsesApi(profile.provider) && shouldUseApiProxy(profile.apiProxy, proxyConfig)
+      const taskResponse = await apiFetch(buildProfileApiUrl(profile, taskPath, proxyConfig, useProxy, apiVersion), {
         method: poll.method ?? 'GET',
         headers: requestHeaders,
         cache: 'no-store',

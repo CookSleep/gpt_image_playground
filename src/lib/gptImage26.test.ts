@@ -169,10 +169,10 @@ describe('GPT Image 2.6 requests', () => {
     expect(body).not.toHaveProperty('frame_duration_ms')
   })
 
-  it('sends complexity and the markup layer to the Images edit API', async () => {
+  it.each(['openai', 'new-api'])('%s 向 Images 编辑接口提交复杂度和标注图层', async (provider) => {
     const fetchMock = mockImageResponse()
     await callImageApi({
-      settings: createSettings({ model: 'gpt-image-2.6-sunburst' }),
+      settings: createSettings({ provider, baseUrl: 'https://example.test/gateway/v1', model: 'gpt-image-2.6-sunburst' }),
       prompt: 'prompt',
       params: { ...DEFAULT_PARAMS, complexity: 'low' },
       inputImageDataUrls: ['data:image/png;base64,aW1hZ2U='],
@@ -180,6 +180,7 @@ describe('GPT Image 2.6 requests', () => {
     })
 
     const body = getFormBody(fetchMock)
+    expect(fetchMock.mock.calls.some(([url]) => url === 'https://example.test/gateway/v1/images/edits')).toBe(true)
     expect(body.get('markup')).toBeInstanceOf(Blob)
     expect(body.has('mask')).toBe(false)
     expect(body.get('complexity')).toBe('low')
@@ -335,10 +336,10 @@ describe('moderation details', () => {
 })
 
 describe('SVG editing and GIF masks', () => {
-  it('sends SVG author reasoning in multipart edits', async () => {
+  it.each(['openai', 'new-api'])('%s 通过表单提交 SVG 编写模型和推理强度', async (provider) => {
     const fetchMock = mockImageResponse()
     await callImageApi({
-      settings: createSettings({ model: 'gpt-image-2.6-flare', svgReasoningEffort: 'high' }),
+      settings: createSettings({ provider, baseUrl: 'https://example.test', model: 'gpt-image-2.6-flare', svgReasoningEffort: 'high' }),
       prompt: 'vector', params: { ...DEFAULT_PARAMS, output_format: 'svg' },
       inputImageDataUrls: ['data:image/png;base64,aW1hZ2U='],
     })
@@ -384,14 +385,14 @@ describe('Responses SVG defaults and GIF lifecycle streaming', () => {
     expect(getJsonBodies(fetchMock)[0].tools[0].svg).toEqual(expected)
   })
 
-  it('reads the final GIF from lifecycle events without requesting partial images', async () => {
+  it.each(['openai', 'new-api'])('%s 从 Responses 流读取最终 GIF', async (provider) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
       'data: ' + JSON.stringify({ type: 'response.created', response: { output: [] } }) + '\n\n' +
       'data: ' + JSON.stringify({ type: 'response.completed', response: { output: [{ type: 'image_generation_call', result: 'aW1hZ2U=' }] } }) + '\n\n',
       { headers: { 'Content-Type': 'text/event-stream' } },
     ))
     const result = await callImageApi({
-      settings: createSettings({ apiMode: 'responses', model: 'gpt-6.1-sol', imageGenerationModel: 'gpt-image-2.6-flare', streamImages: true, streamPartialImages: 3 }),
+      settings: createSettings({ provider, baseUrl: 'https://example.test', apiMode: 'responses', model: 'gpt-6.1-sol', imageGenerationModel: 'gpt-image-2.6-flare', streamImages: true, streamPartialImages: 3 }),
       prompt: 'animate', params: { ...DEFAULT_PARAMS, output_format: 'gif' }, inputImageDataUrls: [],
     })
     const body = getJsonBodies(fetchMock)[0]

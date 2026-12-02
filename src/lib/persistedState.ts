@@ -1,6 +1,7 @@
 import { type AgentConversation, type AgentInputDraft, type AppMode, type AppSettings, type FavoriteCollection, type InputImage, type MaskDraft, type PresetConfig, type TaskParams } from '../types'
 import { isPlainRecord } from './isRecord'
-import { normalizePresetAgent } from '../providers/presetMerge'
+import { getStoredProviderIdMap, remapStoredProviderIds } from '../providers/customProviderSchema'
+import { normalizePresetAgent } from '../providers/providerImport'
 import { normalizeSettings } from '../store/settingsSchema'
 import { normalizeAgentConversations } from './agentConversationState'
 import { ensureDefaultFavoriteCollection, normalizeFavoriteCollections, resolveDefaultFavoriteCollectionId } from './favoriteState'
@@ -14,6 +15,7 @@ export interface PersistedAppState {
   previousPresetConfig?: PresetConfig | null
   dismissedPresetProfileIds?: string[]
   dismissedPresetProviderIds?: string[]
+  pendingTaskProviderMigration?: { providers: Record<string, string>; taskIds?: string[] }
   params: TaskParams
   prompt?: string
   inputImages?: InputImage[]
@@ -79,6 +81,7 @@ export function createPersistedState(state: PersistedStateSource, includeLegacyA
     previousPresetConfig: state.previousPresetConfig ?? null,
     dismissedPresetProfileIds: state.dismissedPresetProfileIds ?? [],
     dismissedPresetProviderIds: state.dismissedPresetProviderIds ?? [],
+    ...(state.pendingTaskProviderMigration && { pendingTaskProviderMigration: state.pendingTaskProviderMigration }),
     params: state.params,
     ...(settings.persistInputOnRestart && (state.appMode === 'gallery' || galleryInputDraft)
       ? {
@@ -123,14 +126,28 @@ export function normalizePersistedState(
 ): PersistedStateMergePlan | null {
   if (!isPlainRecord(persistedState)) return null
 
-  const settings = normalizeSettings(persistedState.settings ?? fallback.settings)
-  const previousPresetConfig = isPlainRecord(persistedState.previousPresetConfig) && Array.isArray(persistedState.previousPresetConfig.profiles)
+  const rawSettings = persistedState.settings ?? fallback.settings
+  const previous = persistedState.previousPresetConfig
+  const renamed = getStoredProviderIdMap(rawSettings, previous)
+  const pending = persistedState.pendingTaskProviderMigration
+  const pendingTaskProviderMigration = renamed.size ? { providers: Object.fromEntries(renamed) }
+    : isPlainRecord(pending) && isPlainRecord(pending.providers) ? {
+      providers: Object.fromEntries(Object.entries(pending.providers).filter((entry): entry is [string, string] => typeof entry[1] === 'string')),
+      taskIds: Array.isArray(pending.taskIds) ? normalizeStringArray(pending.taskIds, []) : undefined,
+    } : undefined
+  const settings = normalizeSettings(remapStoredProviderIds(rawSettings, renamed))
+  const previousPresetConfig = isPlainRecord(previous) && Array.isArray(previous.profiles)
     ? (() => {
-        const normalized = normalizeSettings(persistedState.previousPresetConfig)
-        const agent = normalizePresetAgent(persistedState.previousPresetConfig.agent, normalized.profiles)
+        const normalized = normalizeSettings(remapStoredProviderIds(previous, renamed))
+        let agent
+        try {
+          agent = normalizePresetAgent(previous.agent, normalized.profiles)
+        } catch (err) {
+          console.warn('忽略无效的 Agent 预置快照', err)
+        }
         return {
           customProviders: normalized.customProviders,
-          profiles: persistedState.previousPresetConfig.profiles.length ? normalized.profiles : [],
+          profiles: previous.profiles.length ? normalized.profiles : [],
           ...(agent ? { agent } : {}),
         }
       })()
@@ -175,7 +192,9 @@ export function normalizePersistedState(
       settings,
       previousPresetConfig,
       dismissedPresetProfileIds: normalizeStringArray(persistedState.dismissedPresetProfileIds, fallback.dismissedPresetProfileIds ?? []),
-      dismissedPresetProviderIds: normalizeStringArray(persistedState.dismissedPresetProviderIds, fallback.dismissedPresetProviderIds ?? []),
+      dismissedPresetProviderIds: normalizeStringArray(persistedState.dismissedPresetProviderIds, fallback.dismissedPresetProviderIds ?? [])
+        .map((id) => renamed.get(id) ?? id),
+      pendingTaskProviderMigration,
       params: isPlainRecord(persistedState.params) ? normalizeStoredTaskParams(persistedState.params, fallback.params) : fallback.params,
       dismissedCodexCliPrompts: normalizeStringArray(persistedState.dismissedCodexCliPrompts, fallback.dismissedCodexCliPrompts),
       appMode,

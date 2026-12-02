@@ -12,5 +12,18 @@ fi
 API_PROXY_URL=${API_PROXY_URL:-${API_URL:-https://api.openai.com/v1}}
 
 export DEFAULT_API_URL
+proxy_authority=${API_PROXY_URL#*://}
+proxy_authority=${proxy_authority%%/*}
+proxy_origin=${API_PROXY_URL%%://*}://$proxy_authority
+proxy_path=${API_PROXY_URL#"$proxy_origin"}
+while [ "${proxy_path%/}" != "$proxy_path" ]; do
+    proxy_path=${proxy_path%/}
+done
+case "$proxy_path" in
+    */api/v3) proxy_path=${proxy_path%/api/v3} ;;
+    */v1|*/v1beta) proxy_path=${proxy_path%/*} ;;
+esac
+NEW_API_PROXY_ROOT=$proxy_origin$proxy_path
+export NEW_API_PROXY_ROOT
 export API_PROXY_URL
 export DOCKER_LEGACY_API_URL_USED

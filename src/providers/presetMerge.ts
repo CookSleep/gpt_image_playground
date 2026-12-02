@@ -1,42 +1,11 @@
-import type { AgentApiConfigMode, ApiProfile, AppSettings, CustomProviderDefinition, PresetAgentConfig, PresetConfig } from '../types'
+import type { ApiProfile, AppSettings, CustomProviderDefinition, PresetAgentConfig, PresetConfig } from '../types'
 import { isRecord } from '../lib/isRecord'
-import { normalizeDeploymentProfileEntries, normalizeSettings, validateDeploymentProviderIds } from '../store/settingsSchema'
-import {
-  getCustomProviderDedupKey,
-  getCustomProviderIds,
-  mergeImportedCustomProviders,
-  normalizeCustomProviderDefinition,
-  normalizeCustomProviderDefinitions,
-  validateCustomProviderTaskMappings,
-} from './customProviderSchema'
-import {
-  createImportedProfileId,
-  getApiProfileConnectionKey,
-  getApiProfileContentKey,
-  getApiProfileDedupKey,
-  hasOnlyDefaultProfiles,
-  isAgentTextApiProfile,
-} from './profileConfig'
+import { normalizeSettings } from '../store/settingsSchema'
+import { getCustomProviderDedupKey, getCustomProviderIds, mergeImportedCustomProviders, validateCustomProviderIds } from './customProviderSchema'
+import { normalizeDeploymentProfileEntries, normalizePresetAgent, validateDeploymentProviderIds } from './providerImport'
+import { createImportedProfileId, getApiProfileConnectionKey, getApiProfileContentKey, getApiProfileDedupKey, hasOnlyDefaultProfiles } from './profileConfig'
 
-export interface ImportedProviderSettings extends PresetConfig {
-  presetProfileFields?: Record<string, string[]>
-}
-
-export function normalizePresetAgent(value: unknown, profiles: ApiProfile[]): PresetAgentConfig | undefined {
-  if (value === undefined) return undefined
-  if (!isRecord(value)
-    || (value.apiConfigMode !== undefined && value.apiConfigMode !== 'off' && value.apiConfigMode !== 'native' && value.apiConfigMode !== 'hybrid')
-    || (value.textProfileId !== undefined && !profiles.some((profile) => profile.id === value.textProfileId && isAgentTextApiProfile(profile)))
-    || (value.imageProfileId !== undefined && !profiles.some((profile) => profile.id === value.imageProfileId))) {
-    console.warn('忽略无效的 Agent 预置配置：请检查模式及引用的配置 ID（文本配置必须使用 Responses API）')
-    return undefined
-  }
-  return {
-    ...(value.apiConfigMode !== undefined ? { apiConfigMode: value.apiConfigMode as AgentApiConfigMode } : {}),
-    ...(value.textProfileId !== undefined ? { textProfileId: value.textProfileId as string } : {}),
-    ...(value.imageProfileId !== undefined ? { imageProfileId: value.imageProfileId as string } : {}),
-  }
-}
+export { importCustomProviderSettingsFromJson, normalizePresetAgent, type ImportedProviderSettings } from './providerImport'
 
 export function getPresetAgentSettings(agent: PresetAgentConfig | undefined): Partial<AppSettings> {
   return {
@@ -44,66 +13,6 @@ export function getPresetAgentSettings(agent: PresetAgentConfig | undefined): Pa
     ...(agent?.textProfileId !== undefined ? { agentTextProfileId: agent.textProfileId } : {}),
     ...(agent?.imageProfileId !== undefined ? { agentImageProfileId: agent.imageProfileId } : {}),
   }
-}
-
-function stripMarkdownCodeFence(text: string): string {
-  const trimmed = text.trim()
-  const match = trimmed.match(/^```[^\r\n]*\r?\n([\s\S]*?)\r?\n```$/)
-  return match ? match[1].trim() : trimmed
-}
-
-export function importCustomProviderSettingsFromJson(
-  jsonText: string,
-  existingProviders: CustomProviderDefinition[] = [],
-  options: { deploymentConfig?: boolean } = {},
-): ImportedProviderSettings {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(stripMarkdownCodeFence(jsonText))
-  } catch {
-    throw new Error('JSON 格式无效')
-  }
-
-  if (!parsed || typeof parsed !== 'object') {
-    throw new Error('JSON 根节点必须是对象')
-  }
-
-  const record = parsed as Record<string, unknown>
-
-  // 包裹结构：profiles 可独立于自定义服务商配置导入。
-  if (Array.isArray(record.profiles) || Array.isArray(record.customProviders)) {
-    if (options.deploymentConfig) validateDeploymentProviderIds(record.customProviders)
-    const customProviders = normalizeCustomProviderDefinitions(record.customProviders)
-    if (!options.deploymentConfig && Array.isArray(record.customProviders) && record.customProviders.length > 0 && !customProviders.length) {
-      throw new Error('customProviders 数组中没有有效的服务商配置')
-    }
-    validateCustomProviderTaskMappings(customProviders)
-    const { customProviderIds, nativeTransparentProviderIds } = getCustomProviderIds(customProviders)
-    const profileEntries = normalizeDeploymentProfileEntries(record.profiles, customProviderIds, nativeTransparentProviderIds, options.deploymentConfig)
-    const profiles = profileEntries.map((entry) => entry.profile)
-    if (!options.deploymentConfig) return { customProviders, profiles }
-
-    const agent = normalizePresetAgent(record.agent, profiles)
-    return {
-      customProviders,
-      profiles,
-      ...(agent ? { agent } : {}),
-      ...(profileEntries.length
-        ? { presetProfileFields: Object.fromEntries(profileEntries.map((entry) => [entry.profile.id, Object.keys(entry.source)])) }
-        : {}),
-    }
-  }
-
-  // 单个 Manifest 对象：{name, submit, ...}
-  if (options.deploymentConfig) validateDeploymentProviderIds([parsed])
-  const usedIds = new Set(existingProviders.map((provider) => provider.id))
-  const direct = normalizeCustomProviderDefinition(parsed, usedIds)
-  if (direct) {
-    validateCustomProviderTaskMappings([direct])
-    return { customProviders: [direct], profiles: [] }
-  }
-
-  throw new Error('无法识别该 JSON。请粘贴自定义服务商配置。')
 }
 
 export function findEquivalentApiProfile(
@@ -131,49 +40,29 @@ export function findEquivalentApiProfile(
 export function mergeImportedSettings(
   currentSettings: Partial<AppSettings> | unknown,
   importedSettings: Partial<AppSettings> | unknown,
-  options: { preserveInternalIds?: boolean } = {},
+  options: { preserveInternalIds?: boolean, keepInitialProfile?: boolean } = {},
 ): AppSettings {
   const current = normalizeSettings(currentSettings)
+  if (isRecord(importedSettings)) validateCustomProviderIds(importedSettings.customProviders)
   const normalizedImported = normalizeSettings(importedSettings)
   const imported = normalizeSettings({
     ...normalizedImported,
-    customProviders: normalizedImported.customProviders,
     profiles: normalizedImported.profiles.map((profile) => ({
       ...profile,
       isDefault: undefined,
     })),
   })
 
-  if (options.preserveInternalIds) {
-    if (hasOnlyDefaultProfiles(current)) return imported
-
-    const customProviders = [...current.customProviders]
-    for (const provider of imported.customProviders) {
-      const idx = customProviders.findIndex((item) => item.id === provider.id)
-      if (idx >= 0) customProviders[idx] = provider
-      else customProviders.push(provider)
-    }
-    const profiles = [...current.profiles]
-    for (const profile of imported.profiles) {
-      const idx = profiles.findIndex((item) => item.id === profile.id)
-      if (idx >= 0) profiles[idx] = profile
-      else profiles.push(profile)
-    }
-    return normalizeSettings({ ...current, customProviders, profiles, activeProfileId: current.activeProfileId })
-  }
-
-  if (hasOnlyDefaultProfiles(current)) {
-    return imported
-  }
+  if (!options.keepInitialProfile && hasOnlyDefaultProfiles(current)) return imported
 
   const { providers: customProviders, providerIdMap } = mergeImportedCustomProviders(current.customProviders, imported.customProviders)
   const profiles = [...current.profiles]
-  const hasProfileArray = isRecord(importedSettings) && Array.isArray(importedSettings.profiles)
+  const hasProfileArray = isRecord(importedSettings) && Array.isArray(importedSettings.profiles) && importedSettings.profiles.length > 0
   for (const importedProfile of imported.profiles) {
     const mappedProfile = providerIdMap.has(importedProfile.provider)
       ? { ...importedProfile, provider: providerIdMap.get(importedProfile.provider) ?? importedProfile.provider }
       : importedProfile
-    const profile = hasProfileArray
+    const profile = hasProfileArray || (options.preserveInternalIds && !profiles.some((p) => p.id === mappedProfile.id))
       ? mappedProfile
       : { ...mappedProfile, id: createImportedProfileId(mappedProfile.provider, new Set(profiles.map((item) => item.id))) }
     const sameIdIdx = profiles.findIndex((item) => item.id === profile.id)
@@ -240,11 +129,10 @@ export function mergePresetImportedSettings(
     usedPresetProfileIds?: string[]
   } = {},
 ): { settings: AppSettings; presetConfig: PresetConfig } {
-  const importedRecord = isRecord(importedSettings) ? importedSettings : {}
-  validateDeploymentProviderIds(importedRecord.customProviders)
-  const normalizedImported = normalizeSettings(importedSettings)
   const current = normalizeSettings(currentSettings)
-  const { customProviderIds, nativeTransparentProviderIds } = getCustomProviderIds(normalizedImported.customProviders)
+  const importedRecord = isRecord(importedSettings) ? importedSettings : {}
+  const providers = validateDeploymentProviderIds(importedRecord.customProviders)
+  const { customProviderIds, nativeTransparentProviderIds } = getCustomProviderIds(providers)
   const allSourceProfileEntries = normalizeDeploymentProfileEntries(importedRecord.profiles, customProviderIds, nativeTransparentProviderIds, true).map((entry) => ({
     profile: entry.profile,
     source: entry.source,
@@ -262,14 +150,17 @@ export function mergePresetImportedSettings(
   const currentProvidersById = new Map(current.customProviders.map((provider) => [provider.id, provider]))
   const previousProfilesById = new Map(options.previousPresetConfig?.profiles.map((profile) => [profile.id, profile]) ?? [])
   const previousProvidersById = new Map(options.previousPresetConfig?.customProviders.map((provider) => [provider.id, provider]) ?? [])
-  const nextProviders = normalizedImported.customProviders.filter((provider) => !dismissedProviderIds.has(provider.id)).map((provider) => {
+  const nextProviders = providers.filter((provider) => !dismissedProviderIds.has(provider.id)).map((provider) => {
     const matched = currentProvidersById.get(provider.id)
     const previous = previousProvidersById.get(provider.id)
+    if (matched && !previous && options.previousPresetConfig && JSON.stringify(matched) !== JSON.stringify(provider)) {
+      throw new Error(`预置服务商 ID「${provider.id}」已被本地服务商使用，请修改预置服务商 ID 及其引用`)
+    }
     if (!matched || options.lockPresetParams) return provider
     if (!previous || JSON.stringify(provider) === JSON.stringify(previous)) return matched
     return provider
   })
-  const sourceProviderIds = new Set(normalizedImported.customProviders.map((provider) => provider.id))
+  const sourceProviderIds = new Set(providers.map((provider) => provider.id))
   const usedPresetProfileIds = new Set(options.usedPresetProfileIds ?? [])
   const modifiedProviderIds = new Set(current.customProviders
     .filter((provider) => {
@@ -298,10 +189,21 @@ export function mergePresetImportedSettings(
       ? mergePresetProfileSnapshot(previous, normalizedProfile, fields)
       : normalizedProfile
     if (!matched) return importedProfile
+    if (matched.provider !== importedProfile.provider) {
+      if (!previous && !matched.isDefault && !dismissedProviderIds.has(importedProfile.provider)) {
+        throw new Error(`预置配置 ID「${entry.profile.id}」已被本地其他服务商使用，请修改预置配置 ID 及其引用`)
+      }
+      if (options.lockPresetParams || (previous && previous.provider !== importedProfile.provider)) return importedProfile
+      return { ...matched, isDefault: importedProfile.isDefault }
+    }
+    if (!previous && !matched.isDefault && matched.apiKey && matched.baseUrl !== importedProfile.baseUrl
+      && (fields.has('baseUrl') || options.lockPresetParams)) {
+      throw new Error(`预置配置 ID「${entry.profile.id}」已用于保存了 API Key 的其他地址，请修改预置配置 ID 及其引用`)
+    }
     if (options.lockPresetParams) return { ...importedProfile, apiKey: matched.apiKey }
     if (!previous) return {
       ...matched,
-      baseUrl: importedProfile.baseUrl,
+      ...(fields.has('baseUrl') ? { baseUrl: importedProfile.baseUrl } : {}),
       isDefault: importedProfile.isDefault,
       ...(fields.has('showInModelList') ? { showInModelList: importedProfile.showInModelList } : {}),
     }
@@ -331,7 +233,7 @@ export function mergePresetImportedSettings(
       return !unchangedRemovedPreset || profiles.some((profile) => profile.provider === provider.id)
     })
   const customProviders = [...nextProviders, ...retainedProviders]
-  const presetProviders = [...normalizedImported.customProviders]
+  const presetProviders = [...providers]
   for (const provider of options.previousPresetConfig?.customProviders ?? []) {
     if (!sourceProviderIds.has(provider.id) && customProviders.some((item) => item.id === provider.id)) presetProviders.push(provider)
   }

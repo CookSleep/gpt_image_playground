@@ -1089,3 +1089,98 @@ describe('additional profile URL parameters', () => {
     expect(params.toString()).toBe('keep=1')
   })
 })
+
+it.each([false, true])('预置配置拒绝 provider 不匹配的链接，参数锁定 %s', async (locked) => {
+  const { buildSettingsFromUrlParams } = await importPresetConfigOnlyUrlSettings({ locked, multiple: true })
+  const current = normalizeSettings({ profiles: [{ id: 'preset-a' }, { id: 'preset-b', apiKey: 'saved' }] })
+  const params = new URLSearchParams({ profileId: 'preset-b', provider: 'new-api', apiKey: 'example', model: 'example',
+    settings: JSON.stringify({ profiles: [{ id: 'preset-b', provider: 'openai', apiKey: 'json-key' }] }) })
+  expect(buildSettingsFromUrlParams(current, params)).toEqual({})
+})
+
+it.each([true, false])('同 ID 配置切换到显式指定的 New API，链接包含地址 %s', (includeUrl) => {
+  const current = normalizeSettings({ profiles: [{ id: 'saved', provider: 'openai', baseUrl: 'https://example.test/v1/tenant/v1beta/' }] })
+  const params = new URLSearchParams({ profileId: 'saved', provider: 'new-api' })
+  if (includeUrl) params.set('apiUrl', 'https://example.test/v1/other/v1beta')
+  const next = buildSettingsFromUrlParams(current, params)
+  expect(next.profiles).toHaveLength(1)
+  expect(next.profiles?.[0]).toMatchObject({
+    id: 'saved', provider: 'new-api', baseUrl: includeUrl ? 'https://example.test/v1/other' : '',
+  })
+})
+
+it('忽略无效的显式 provider，且 ?settings= 混用平铺 apiKey 不新建多余配置', () => {
+  const current = normalizeSettings({ profiles: [{ id: 'saved', provider: 'openai', baseUrl: 'https://a.example.test/v1' }] })
+  expect(buildSettingsFromUrlParams(current, new URLSearchParams({ provider: 'googel', model: 'example' }))).toEqual({})
+
+  const mixed = new URLSearchParams({
+    settings: JSON.stringify({ profiles: [{ name: 'Google', provider: 'google', baseUrl: 'https://g.example.test/v1beta', model: 'gemini-nano-banana-2.1' }] }),
+    apiKey: 'AIza-test',
+  })
+  const next = buildSettingsFromUrlParams(current, mixed)
+  expect(next.profiles).toHaveLength(2)
+  expect(next.profiles?.find((p) => p.id === next.activeProfileId)).toMatchObject({ provider: 'google', apiKey: 'AIza-test' })
+})
+
+it('锁定预置配置拒绝不同服务商的显式更新，避免写入错误凭据', async () => {
+  vi.resetModules()
+  vi.stubEnv('VITE_LOCK_PRESET_CONFIG_PARAMS', 'true')
+  const presetConfig = await import('./presetConfig')
+  const settingsSchema = await import('../store/settingsSchema')
+  const urlSettings = await import('./urlSettings')
+  const preset = settingsSchema.normalizeSettings({ profiles: [{ id: 'preset-g', name: 'Google', provider: 'google', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-nano-banana-2.1' }] }).profiles[0]
+  presetConfig.setPresetConfig({ customProviders: [], profiles: [preset] })
+  try {
+    const current = settingsSchema.normalizeSettings({ profiles: [{ ...preset, apiKey: 'keep-me' }] })
+    const params = new URLSearchParams({ profileId: 'preset-g', provider: 'openai', apiKey: 'wrong-key' })
+    expect(urlSettings.buildSettingsFromUrlParams(current, params)).toEqual({})
+  } finally {
+    presetConfig.setPresetConfig(null)
+    vi.unstubAllEnvs()
+  }
+})
+
+describe('全部内置服务商的 URL 配置', () => {
+  it.each([
+    ['openai', 'relay', 'relay/v1'], ['google', 'relay', 'relay/v1beta'], ['xai', 'relay', 'relay/v1'],
+    ['bytedance', 'relay', 'relay/v3'], ['new-api', 'relay/api/v3/', 'relay'],
+    ['sb2api-async', 'relay', 'relay/v1'], ['fal', 'relay///', 'relay'],
+  ])('按 %s 的地址规则定向更新、导入并清理查询参数', (provider, path, expected) => {
+    const base = 'https://example.test/'
+    const initial = normalizeSettings({ profiles: [{ id: 'target', provider: provider === 'openai' ? 'fal' : 'openai', baseUrl: base + path, apiKey: 'saved' }] })
+    const params = new URLSearchParams({ profileId: 'target', provider, keep: '1', apiUrl: base + path })
+    expect(buildSettingsFromUrlParams(initial, params).profiles).toEqual([
+      expect.objectContaining({ id: 'target', provider, baseUrl: base + expected, apiKey: '' }),
+    ])
+    params.delete('profileId')
+    const created = normalizeSettings(buildSettingsFromUrlParams(initial, params))
+    expect(created.profiles.find((item) => item.id === created.activeProfileId)).toMatchObject({ provider, baseUrl: base + expected })
+    clearUrlSettingParams(params)
+    expect(params.toString()).toBe('keep=1')
+  })
+
+  it('显式指定同一服务商时规整已有地址，并保留链接省略的字段', () => {
+    const current = normalizeSettings({ profiles: [{ id: 'existing', provider: 'new-api', baseUrl: 'https://example.test/relay/v1', model: 'saved' }] })
+    const next = buildSettingsFromUrlParams(current, new URLSearchParams('profileId=existing&provider=new-api&apiKey=example'))
+    expect(next.profiles?.[0]).toMatchObject({ provider: 'new-api', baseUrl: 'https://example.test/relay', model: 'saved', apiKey: 'example' })
+  })
+
+  it('仅通过 profileId 更新非 Responses 配置的可选项', () => {
+    const current = normalizeSettings({ profiles: [{ id: 'saved', provider: 'fal', model: 'example', apiKey: 'saved-key' }] })
+    const next = buildSettingsFromUrlParams(current, new URLSearchParams('profileId=saved&timeout=42&showInModelList=true&transparentBackgroundMethod=local'))
+    expect(next.profiles).toEqual([{ ...current.profiles[0], timeout: 42, showInModelList: true, transparentBackgroundMethod: 'local' }])
+  })
+
+  it.each([false, true])('仅预置模式按目标服务商和参数锁定状态更新，锁定 %s', async (locked) => {
+    const urls = await importPresetConfigOnlyUrlSettings({ locked, multiple: true })
+    for (const provider of ['openai', 'google', 'xai', 'bytedance', 'new-api', 'sb2api-async', 'fal']) {
+      const current = normalizeSettings({ profiles: [{ id: 'preset-a' }, { id: 'preset-b', provider, apiKey: 'saved', timeout: 120 }] })
+      const params = new URLSearchParams({ provider, profileId: 'preset-b', apiKey: 'replacement', timeout: '42' })
+      const patched = urls.buildSettingsFromUrlParams(current, params)
+      expect(patched.activeProfileId).toBe('preset-b')
+      expect(patched.profiles?.[1]).toMatchObject({ provider, apiKey: 'replacement', timeout: locked ? 120 : 42 })
+      params.set('provider', provider === 'fal' ? 'openai' : 'fal')
+      expect(urls.buildSettingsFromUrlParams(current, params)).toEqual({})
+    }
+  })
+})

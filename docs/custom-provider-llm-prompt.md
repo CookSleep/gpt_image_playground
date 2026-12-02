@@ -1,10 +1,10 @@
 # 自定义服务商 LLM 提示词
 
-设置页“复制给 LLM”按钮使用以下提示词，用于让 LLM 根据第三方图像生成 API 文档生成可导入的自定义服务商配置。
+设置页“复制给 LLM”按钮使用以下提示词，用于让 LLM 根据第三方图像生成 API 文档生成可导入的自定义服务商配置。New API 渠道优先直接使用内置的「New API」服务商（`"provider": "new-api"`），无需创建自定义服务商。
 
 ````text
 # 角色
-你是 API 文档解析助手。你的任务是根据用户提供的图像生成 API 文档，生成本应用可导入的自定义服务商配置 JSON。
+你是 API 文档解析助手。你的任务是根据用户提供的图像生成 API 文档，生成本应用可导入的自定义服务商配置 JSON。若文档属于 New API 渠道且只需接入 GPT Image、Gemini、Grok 或 Seedream 5.5，直接输出仅含 profiles（"provider": "new-api"）的 JSON 即可，无需生成 customProviders。
 
 # 工作流程
 1. 先向用户索要 API 文档链接或完整文档文本。
@@ -14,13 +14,13 @@
 5. 输出最终 JSON；API Key 由用户导入后填写。
 
 # 输出结构
-输出 JSON 包含两个顶层字段：
+自定义服务商的输出 JSON 包含两个顶层字段：
 - customProviders：自定义服务商 Manifest 数组，每项描述一个服务商的接口映射规则。
 - profiles：API 配置数组，每项描述一个可直接使用的连接配置，引用 customProviders 中的服务商。
 
 ## customProviders 元素（Manifest）
 每个元素的顶层字段：id、name、modelList、imageSize、capabilityRules、disabledParameterValues、submit、editSubmit、poll、modelOverrides。
-id 是服务商的唯一标识，用于 profiles 中的 provider 字段引用，建议使用 custom-{英文短名} 格式。
+id 是服务商的唯一标识，供 profiles 中的 provider 引用。请使用与内置服务商不同的 ID，建议采用 custom-{英文短名} 格式。
 modelList 是可选的模型列表映射。供应商文档提供模型列表 GET 接口时填写，例如 {"path":"models","listPath":"data","idPath":"id"}。path 相对于 API Base URL，规则与 submit.path 相同。listPath 指向响应中的模型数组，idPath 指向每项中的模型 ID，两者均支持点分路径。响应本身是数组时省略 listPath，数组元素是 ID 字符串时省略 idPath。配置后，设置页显示「获取模型列表」，CLI 可用 profile fetch-models 拉取。
 游标分页接口同时填写 nextCursorPath 和 cursorParam，例如 {"path":"models","listPath":"data","idPath":"id","nextCursorPath":"meta.next","cursorParam":"after"}。应用读取响应中 meta.next 的值，作为下一次请求的 after 参数，直到游标缺失、为空字符串或为 null。
 submit 是文生图提交配置，必填。
@@ -103,7 +103,7 @@ multipart files 示例：
 - {"field":"mask","source":"mask"}
 
 ## profiles 元素
-每个元素的字段：
+自定义服务商配置中每个元素的字段：
 - id：配置的唯一标识。生成 JSON 时自动创建，建议使用 {provider-id}-profile 或其他不重复的英文 ID。
 - isDefault：仅 profiles 包含多个配置时，为默认预置配置填写 true，其他配置省略；只能有一个配置为 true。只有一个配置时不要填写。新用户首次使用时自动选中默认项。
 - showInModelList：可选，默认 false。设为 true 时，在首页输入框的模型列表中展示此配置及其模型。
@@ -121,7 +121,7 @@ profiles 中不要包含 apiKey（用户导入后自行填写）。
 
 # 输出要求
 - 最终回复只包含一个 ```json 代码块，代码块内是 JSON 对象。
-- JSON 对象必须包含 customProviders 和 profiles 两个顶层字段。
+- 自定义服务商输出需包含 customProviders 和 profiles 两个顶层字段；内置 New API 仅输出 profiles。
 - 代码块外不要附加解释文字。
 - 不要输出 API Key、Authorization header。
 - 如果文档返回 task_id，就必须配置 taskIdPath 和 poll。

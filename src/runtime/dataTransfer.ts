@@ -1,6 +1,7 @@
 import type { InputImage } from '../types'
 import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SETTINGS } from '../store/settingsSchema'
+import { validateCustomProviderIds } from '../providers/customProviderSchema'
 import { mergeImportedSettings } from '../providers/presetMerge'
 import { getPresetConfig, getPresetProfileIds, getPresetProviderIds } from '../lib/presetConfig'
 import {
@@ -58,7 +59,16 @@ export async function initStore() {
   let loadedAgentConversations = mergePersistedAgentConversations(storedAgentConversations, legacyAgentConversations)
   const currentAgentConversations = normalizeAgentConversations(useStore.getState().agentConversations)
   loadedAgentConversations = mergePersistedAgentConversations(loadedAgentConversations, currentAgentConversations)
-  const { tasks: markedTasks } = markInterruptedRunningTasks(storedTasks, Date.now())
+  const migration = useStore.getState().pendingTaskProviderMigration
+  const renamed = new Map(Object.entries(migration?.providers ?? {}))
+  // 配置与任务分库存储，写回中断时只重试本次启动前的任务。
+  const taskIds = new Set(migration?.taskIds ?? storedTasks.filter((task) => task.apiProvider && renamed.has(task.apiProvider)).map((task) => task.id))
+  if (migration && !migration.taskIds) useStore.setState({ pendingTaskProviderMigration: { ...migration, taskIds: [...taskIds] } })
+  const migratedTasks = migration ? storedTasks.map((task) => {
+    const provider = task.apiProvider && renamed.get(task.apiProvider)
+    return provider && taskIds.has(task.id) ? { ...task, apiProvider: provider } : task
+  }) : storedTasks
+  const { tasks: markedTasks } = markInterruptedRunningTasks(migratedTasks, Date.now())
   const favoriteState = useStore.getState()
   const normalizedFavorites = normalizeLoadedFavoriteState(markedTasks.map(getPersistableTask), favoriteState.favoriteCollections, favoriteState.defaultFavoriteCollectionId)
   const tasks = normalizedFavorites.tasks
@@ -103,7 +113,9 @@ export async function initStore() {
     useStore.setState({ agentConversationsLoaded: true })
   }
   migrationWrites.push(initAgentConversationPersistence())
-  for (const result of await Promise.allSettled(migrationWrites)) {
+  const results = await Promise.allSettled(migrationWrites)
+  if (migration && results.every((result) => result.status === 'fulfilled')) useStore.setState({ pendingTaskProviderMigration: undefined })
+  for (const result of results) {
     if (result.status === 'rejected') console.warn('启动时保存迁移数据失败', result.reason)
   }
   showSupportPromptForExistingLocalData(tasks)
@@ -385,6 +397,7 @@ export async function importData(
 
     const settingsManifests = selected.filter((part) => part.manifest.settings)
     if (options.importConfig && !options.importTasks && !settingsManifests.length) throw new Error('这份备份里没有配置。')
+    for (const { manifest } of settingsManifests) validateCustomProviderIds(manifest.settings?.customProviders)
     const importedTasks = selected.flatMap((part) => part.manifest.tasks ?? [])
     const importedAgentConversations = selected.flatMap((part) => part.manifest.agentConversations ?? [])
     const hasTaskData = selected.some((part) => part.manifest.tasks != null || part.manifest.imageFiles != null)
@@ -456,7 +469,7 @@ export async function importData(
       const favoriteCollections = mergedFavorites.collections
       const importedDefaultFavoriteCollectionId = selected
         .map((part) => part.manifest.defaultFavoriteCollectionId)
-        .find((id) => id != null && favoriteCollections.some((collection) => collection.id === id))
+        .find((id) => id === null || favoriteCollections.some((collection) => collection.id === id))
       const defaultFavoriteCollectionId = mergedFavorites.importedCollections.length
         ? resolveDefaultFavoriteCollectionId(favoriteCollections, importedDefaultFavoriteCollectionId)
         : state.defaultFavoriteCollectionId
@@ -500,7 +513,7 @@ export async function importData(
         part.manifest.settings?.customProviders?.map((provider) => provider.id) ?? [],
       ))
       const profileIds = new Set(settingsManifests.flatMap((part) =>
-        part.manifest.settings?.profiles.map((profile) => profile.id) ?? [],
+        part.manifest.settings?.profiles?.map((profile) => profile.id) ?? [],
       ))
       const presetProviderIds = getPresetProviderIds()
       const presetProfileIds = getPresetProfileIds()

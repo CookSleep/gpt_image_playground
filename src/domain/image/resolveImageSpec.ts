@@ -11,7 +11,7 @@ import { customProviderSupportsNativeTransparentBackground, getCustomRequestCapa
 import { evaluateImageCapabilities, type CapabilityEvaluation, type ImageModelRule } from './capabilityRules'
 import {
   DEFAULT_FAL_IMAGE_SIZE, getImageModelFamily, getImageModelFields, getSeedreamSize,
-  resolveModelSpec, resolveSizePolicy, type ImageModelFamily,
+  resolveModelSpec, resolveSizePolicy, supportsResponsesApi, usesResponsesApi, type ImageModelFamily,
 } from './modelCatalog'
 import {
   formatParameterOptionLabel, getImageSearchPreferences, GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_BACKGROUNDS,
@@ -65,6 +65,7 @@ export function canSplitImageRequest(profile: ApiProfile, format: TaskParams['ou
     ? output.maxOutputImages === undefined && !output.request.submit.taskIdPath && (profile.codexCli || format === 'svg')
     : profile.provider !== 'fal' && (
       profile.provider === 'google' || profile.provider === 'bytedance'
+      || (profile.provider === 'new-api' && (family === 'gemini' || family === 'seedream'))
       || (!family && (profile.apiMode === 'responses' || profile.codexCli || format === 'svg'
         || (profile.streamImages === true && format !== 'gif')))
     )
@@ -87,11 +88,11 @@ function getImageModelRules(profile: ApiProfile, request: CustomRequestCapabilit
   const canSetPixels = !request || (profile.codexCli ? request.maps('$prompt') : request.pixelSize)
   const sizePolicy = resolveSizePolicy(profile, sizeMode, {
     ...modelOptions, ratios, resolutions, hasCustomImageSize: Boolean(request?.imageSize),
-    codexCliSize: profile.codexCli && (profile.provider === 'openai' || Boolean(request)),
+    codexCliSize: profile.codexCli && (supportsResponsesApi(profile.provider) || Boolean(request)),
   })
   const isFal = profile.provider === 'fal'
   const codexCli = profile.codexCli && !isFal && !family
-  const isResponses = profile.provider === 'openai' && profile.apiMode === 'responses'
+  const isResponses = usesResponsesApi(profile)
   const providerFormat = spec.fixedProviderOutputFormat
   const fixedOutputFormat: TaskParams['output_format'] | undefined = providerFormat && !transparent ? providerFormat : codexCli || !fields.output_format ? 'png' : undefined
   const outputFormat = codexCli ? 'Codex CLI 的输出格式固定为 PNG' : providerFormat ? '输出格式由接口决定'

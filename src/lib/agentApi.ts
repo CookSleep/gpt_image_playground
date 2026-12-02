@@ -1,7 +1,7 @@
 import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, type ApiProfile, type AppSettings, type ImageSearchGrounding, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
 import { isRecord } from './isRecord'
 import { DEFAULT_SETTINGS } from '../store/settingsSchema'
-import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
+import { buildProfileApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import { pickActualParams } from '../domain/image'
 import { type CallApiResult, createResponsesImageTool, prepareImageApiRequest, appendStreamingFormatHint, collectGeneratedImages, createRequestTimeoutError, getApiErrorMessage, getResponsesImageResult, isHttpUrl, maybeAppendImageToolDroppedHint, maybeAppendStreamingHint, MIME_MAP, normalizeBase64Image, PROMPT_REWRITE_GUARD_PREFIX } from '../providers/imagePipeline'
 import { apiFetch } from './platform'
@@ -626,7 +626,7 @@ export async function callAgentResponsesApi(opts: {
       body.stream = true
     }
 
-    const response = await apiFetch(buildApiUrl(profile.baseUrl, 'responses', proxyConfig, useApiProxy), {
+    const response = await apiFetch(buildProfileApiUrl(profile, 'responses', proxyConfig, useApiProxy), {
       method: 'POST',
       headers: createHeaders(profile),
       cache: 'no-store',
@@ -692,7 +692,7 @@ export async function callAgentConversationTitleApi(opts: {
     }
     if (profile.reasoningEffort) body.reasoning = { effort: profile.reasoningEffort }
 
-    const response = await apiFetch(buildApiUrl(profile.baseUrl, 'responses', proxyConfig, useApiProxy), {
+    const response = await apiFetch(buildProfileApiUrl(profile, 'responses', proxyConfig, useApiProxy), {
       method: 'POST',
       headers: createHeaders(profile),
       cache: 'no-store',
@@ -792,7 +792,7 @@ export async function callBatchImageSingle(opts: {
       body.stream = true
     }
 
-    const response = await apiFetch(buildApiUrl(profile.baseUrl, 'responses', proxyConfig, useApiProxy), {
+    const response = await apiFetch(buildProfileApiUrl(profile, 'responses', proxyConfig, useApiProxy), {
       method: 'POST',
       headers: createHeaders(profile),
       cache: 'no-store',

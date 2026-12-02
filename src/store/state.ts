@@ -3,17 +3,17 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, BatchProgress, PresetConfig, AppMode, TaskParams, InputImage, MaskDraft, LightboxContext, SketchBoardRequest, TaskRecord, FavoriteCollection } from '../types'
 import { DEFAULT_PARAMS } from '../types'
-import { DEFAULT_SETTINGS, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile, normalizeSettings } from './settingsSchema'
-import { validateApiProfile } from '../providers/profileConfig'
+import { DEFAULT_SETTINGS, getAgentImageApiProfile, getAgentTextApiProfile, normalizeSettings } from './settingsSchema'
+import { isAgentTextApiProfile, validateApiProfile } from '../providers/profileConfig'
 import { mergePresetImportedSettings } from '../providers/presetMerge'
 import { enforcePresetConfigPolicy, getPresetConfig, getPresetProfileIds, getPresetProviderIds, isPresetConfigDeletionPrevented, isPresetConfigParamsLocked, isPresetProviderDeletionPrevented } from '../lib/presetConfig'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { remapImageMentionsForOrder } from '../lib/promptImageMentions'
-import { getInputImageProfile, getImageEditSupport } from '../domain/image'
+import { getInputImageProfile, getImageEditSupport, isAgentTextModel, supportsResponsesApi } from '../domain/image'
 import { getAgentConversationTaskIds, isEmptyAgentConversation, selectAgentBranch } from '../lib/agentConversationState'
 import { agentDraftKey, getAgentDraftOwner, removeConversationInputDrafts, clearInputDraftState, restoreAgentInputDraftState, restoreGalleryInputDraftState, saveActiveAgentInputDrafts, saveGalleryInputDraft, syncActiveInputDraft, updateInputDraftImages } from '../lib/inputDraftState'
 import { DEFAULT_FAVORITE_COLLECTION_ID, createDefaultFavoriteCollection, ensureDefaultFavoriteCollection, normalizeFavoriteCollections, resolveDefaultFavoriteCollectionId } from '../lib/favoriteState'
-import { createPersistedState, migratePersistedState, normalizePersistedState } from '../lib/persistedState'
+import { type PersistedAppState, createPersistedState, migratePersistedState, normalizePersistedState } from '../lib/persistedState'
 import { getGeneratedImageCount } from '../lib/taskState'
 import { isTauri } from '../lib/platform'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
@@ -77,8 +77,11 @@ export function countSuccessfulOutputImages(tasks: TaskRecord[]) {
 }
 
 export function getAgentProfileValidationError(settings: AppSettings, textProfile = getAgentTextApiProfile(settings), imageProfile = getAgentImageApiProfile(settings)): { profile: ApiProfile | null; message: string } | null {
-  if (!textProfile || textProfile.provider !== 'openai' || textProfile.apiMode !== 'responses') {
-    return { profile: textProfile, message: 'Agent 模式需要使用支持 Responses API 的 OpenAI 兼容文本模型配置。' }
+  if (textProfile && !isAgentTextModel(textProfile.model) && settings.profiles.some((item) => item.id === textProfile.id && isAgentTextApiProfile(item))) {
+    return { profile: textProfile, message: `「${textProfile.name}」当前使用图像模型。请选择文本模型，或在「设置 → API 配置」中添加文本模型。` }
+  }
+  if (!textProfile || !isAgentTextApiProfile(textProfile)) {
+    return { profile: textProfile, message: 'Agent 模式需要使用支持 Responses API 的文本模型配置。' }
   }
   const textProfileError = validateApiProfile(textProfile)
   if (textProfileError) return { profile: textProfile, message: `文本模型 API 配置不完整：${textProfileError}` }
@@ -178,6 +181,7 @@ export interface AppState {
   // 设置
   settings: AppSettings
   previousPresetConfig: PresetConfig | null
+  pendingTaskProviderMigration?: PersistedAppState['pendingTaskProviderMigration']
   setSettings: (s: Partial<AppSettings>) => void
   setPresetImportedSettings: (
     importedSettings: Partial<AppSettings> | unknown,
@@ -415,7 +419,7 @@ export const useStore = create<AppState>()(
 
         const state = get()
         const settings = normalizeSettings(state.settings)
-        const activeProfile = getActiveApiProfile(settings)
+        const activeProfile = settings.profiles.find((item) => item.id === settings.activeProfileId)!
         const agentValidationError = getAgentProfileValidationError(settings)
 
         if (!agentValidationError) {
@@ -433,7 +437,7 @@ export const useStore = create<AppState>()(
           return
         }
 
-        if (settings.agentApiConfigMode === 'off' && activeProfile.provider === 'openai' && activeProfile.apiMode !== 'responses') {
+        if (settings.agentApiConfigMode === 'off' && supportsResponsesApi(activeProfile.provider) && activeProfile.apiMode !== 'responses') {
           state.setConfirmDialog({
             title: '需要 Responses API 配置',
             message: `当前配置「${activeProfile.name}」使用的是 Images API，仅支持生成图片，无 Agent 模式需要的对话能力。\n\n请在「设置 → API 配置」中将当前配置调整为 Responses API，或切换/新建一个支持 Responses API 的配置。`,
@@ -460,8 +464,8 @@ export const useStore = create<AppState>()(
         }
 
         state.setConfirmDialog({
-          title: '配置不支持 Agent 模式',
-          message: `当前配置「${activeProfile.name}」所属的服务商暂不支持 Agent 模式。Agent 模式需要使用支持 Responses API 的 OpenAI 配置。\n\n请在「设置 → API 配置」中切换或新建一个支持 Responses API 的配置。`,
+          title: supportsResponsesApi(activeProfile.provider) ? 'Agent API 配置不完整' : '配置不支持 Agent 模式',
+          message: supportsResponsesApi(activeProfile.provider) ? agentValidationError.message : `当前配置「${activeProfile.name}」所属的服务商暂不支持 Agent 模式。Agent 模式需要使用支持 Responses API 的文本模型配置。\n\n请在「设置 → API 配置」中切换或新建一个支持 Responses API 的配置。`,
           confirmText: '去设置',
           cancelText: '取消',
           action: () => {

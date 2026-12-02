@@ -1,25 +1,25 @@
 import type { AgentApiConfigMode, ApiProfile, AppSettings, CustomProviderDefinition, ReferenceImageEditAction, RetryMode } from '../types'
 import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_ZIP_DOWNLOAD_ROUTES, ZIP_DOWNLOAD_ROUTE_VALUES } from '../types'
+import { isAgentTextModel, supportsResponsesApi } from '../domain/image/modelCatalog'
 import { normalizeBatchPromptConcurrency } from '../lib/batchPrompts'
 import { normalizeStreamPartialImages } from '../lib/defaultApiUrl'
 import { normalizeFontMode } from '../lib/fonts'
 import { isRecord } from '../lib/isRecord'
 import { DEFAULT_PRIVACY_MODE_SHORTCUT, normalizeShortcutSetting } from '../lib/keyboardShortcut'
-import { normalizeCustomProviderDefinition } from '../providers/customProviderSchema'
 import {
   BUILT_IN_PROVIDER_IDS,
+  createDefaultDeploymentProfile,
   createDefaultOpenAIProfile,
-  createImportedProfileId,
-  createPresetProfileId,
   getCustomProviderDefinition,
   isAgentTextApiProfile,
-  normalizeApiProfile,
   normalizeProfileCollection,
   resolveApiProfileModel,
+  splitModelList,
 } from '../providers/profileConfig'
 
 export { normalizeReasoningEffort, normalizeStreamPartialImages } from '../lib/defaultApiUrl'
 export { getDefaultApiProfileId } from '../providers/profileConfig'
+export { normalizeDeploymentProfileEntries, validateDeploymentProviderIds } from '../providers/providerImport'
 
 export function normalizeAgentMaxToolRounds(value: unknown, fallback: number | undefined = DEFAULT_AGENT_MAX_TOOL_ROUNDS): number {
   const fallbackValue = fallback ?? DEFAULT_AGENT_MAX_TOOL_ROUNDS
@@ -59,85 +59,9 @@ function normalizeAgentApiConfigMode(value: unknown): AgentApiConfigMode {
   return value === 'native' || value === 'hybrid' ? value : 'off'
 }
 
-function validateImportedProfileRecord(input: unknown) {
-  if (!isRecord(input)) return
-
-  const baseUrl = typeof input.baseUrl === 'string' ? input.baseUrl.trim() : ''
-  if (baseUrl && (baseUrl.startsWith('[') || baseUrl.includes(']('))) {
-    throw new Error('JSON 包含 Markdown 链接，请粘贴纯文本')
-  }
-
-  if (typeof input.apiMode === 'string' && input.apiMode !== 'images' && input.apiMode !== 'responses') {
-    throw new Error('apiMode 格式无效，应为 images 或 responses')
-  }
-}
-
-export function validateDeploymentProviderIds(input: unknown) {
-  if (!Array.isArray(input)) return
-  const usedIds = new Set<string>()
-
-  for (const item of input) {
-    if (!isRecord(item)) throw new Error('部署文件中的服务商配置必须是对象')
-    const name = typeof item.name === 'string' ? item.name.trim() : ''
-    const label = name ? `「${name}」` : ''
-    const id = typeof item.id === 'string' ? item.id.trim() : ''
-    if (!id) throw new Error(`部署服务商${label}缺少 id`)
-    if (BUILT_IN_PROVIDER_IDS.has(id)) throw new Error(`部署服务商${label}的 id「${id}」与内置服务商冲突`)
-    if (usedIds.has(id)) throw new Error(`部署服务商${label}的 id「${id}」重复`)
-    if (!normalizeCustomProviderDefinition(item)) throw new Error(`部署服务商${label}的 Manifest 无效`)
-    usedIds.add(id)
-  }
-}
-
-export function normalizeDeploymentProfileEntries(input: unknown, customProviderIds: Set<string>, nativeTransparentProviderIds = new Set<string>(), deploymentConfig = false) {
-  const records = Array.isArray(input)
-    ? input.flatMap((item) => {
-        validateImportedProfileRecord(item)
-        if (!isRecord(item)) throw new Error('API 配置必须是对象')
-        if (typeof item.provider !== 'string' || (!BUILT_IN_PROVIDER_IDS.has(item.provider) && !customProviderIds.has(item.provider))) {
-          const name = typeof item.name === 'string' ? item.name.trim() : ''
-          const id = typeof item.id === 'string' ? item.id.trim() : ''
-          const label = name || id ? `「${name || id}」` : ''
-          throw new Error(`API 配置${label}引用了不存在的自定义服务商`)
-        }
-        return [item]
-      })
-    : []
-  const usedIds = new Set<string>()
-  if (deploymentConfig && records.length > 1) {
-    const defaultCount = records.filter((record) => record.isDefault === true).length
-    if (defaultCount !== 1) throw new Error('部署文件包含多个 API 配置时，必须且只能有一项设置 isDefault: true')
-  }
-
-  for (const record of records) {
-    const id = typeof record.id === 'string' ? record.id.trim() : ''
-    if (id) {
-      if (usedIds.has(id)) {
-        const name = typeof record.name === 'string' ? record.name.trim() : ''
-        const label = name ? `「${name}」` : ''
-        throw new Error(`API 配置${label}的 id「${id}」重复`)
-      }
-      usedIds.add(id)
-      continue
-    }
-  }
-
-  return records.map((record) => {
-    const rawId = typeof record.id === 'string' ? record.id.trim() : ''
-    const fallback = nativeTransparentProviderIds.has(record.provider as string) ? { transparentBackgroundMethod: 'api' as const } : undefined
-    if (rawId) return { source: record, profile: normalizeApiProfile({ ...record, id: rawId }, fallback, customProviderIds, nativeTransparentProviderIds) }
-
-    const provider = record.provider as string
-    const id = deploymentConfig
-      ? createPresetProfileId(provider, record, usedIds)
-      : createImportedProfileId(provider, usedIds)
-    return { source: record, profile: normalizeApiProfile({ ...record, id }, fallback, customProviderIds, nativeTransparentProviderIds) }
-  })
-}
-
 export function normalizeSettings(input: Partial<AppSettings> | unknown): AppSettings {
-  const record = input && typeof input === 'object' ? input as Record<string, unknown> : {}
-  const { customProviders, profiles, activeProfileId } = normalizeProfileCollection(record)
+  const record = isRecord(input) ? input : {}
+  const { customProviders, profiles, activeProfileId, providerOrder } = normalizeProfileCollection(record)
   const active = profiles.find((p) => p.id === activeProfileId) ?? profiles[0]
   const agentApiConfigMode = normalizeAgentApiConfigMode(record.agentApiConfigMode)
   const firstAgentTextProfile = profiles.find(isAgentTextApiProfile)
@@ -159,7 +83,7 @@ export function normalizeSettings(input: Partial<AppSettings> | unknown): AppSet
     streamImages: active.streamImages,
     streamPartialImages: active.streamPartialImages,
     customProviders,
-    providerOrder: normalizeProviderOrder(record.providerOrder, customProviders),
+    providerOrder: normalizeProviderOrder(providerOrder, customProviders),
     clearInputAfterSubmit: typeof record.clearInputAfterSubmit === 'boolean' ? record.clearInputAfterSubmit : false,
     persistInputOnRestart: typeof record.persistInputOnRestart === 'boolean' ? record.persistInputOnRestart : true,
     reuseTaskApiProfileTemporarily: typeof record.reuseTaskApiProfileTemporarily === 'boolean' ? record.reuseTaskApiProfileTemporarily : false,
@@ -202,7 +126,14 @@ function getAgentApiProfile(settings: AppSettings, kind: 'text' | 'image'): ApiP
   const id = settings.agentApiConfigMode === 'off' ? settings.activeProfileId
     : kind === 'image' && settings.agentApiConfigMode === 'hybrid' ? settings.agentImageProfileId : settings.agentTextProfileId
   const profile = settings.profiles.find((item) => item.id === id)
-  return profile ? resolveApiProfileModel(profile, undefined, getCustomProviderDefinition(settings, profile.provider)) : null
+  if (!profile) return null
+  const resolved = resolveApiProfileModel(profile, undefined, getCustomProviderDefinition(settings, profile.provider))
+  if (settings.agentApiConfigMode !== 'off' && (kind === 'text' || settings.agentApiConfigMode === 'native')
+    && isAgentTextApiProfile(profile) && !isAgentTextModel(resolved.model)) {
+    const textModel = splitModelList(profile.model).find(isAgentTextModel)
+    if (textModel) return resolveApiProfileModel(profile, textModel)
+  }
+  return resolved
 }
 
 export function getAgentTextApiProfile(settings: Partial<AppSettings> | unknown): ApiProfile | null {
@@ -216,7 +147,7 @@ export function getAgentImageApiProfile(settings: Partial<AppSettings> | unknown
 export function getActiveApiProfile(settings: Partial<AppSettings> | unknown, normalized = normalizeSettings(settings)): ApiProfile {
   const record = settings && typeof settings === 'object' ? settings as Record<string, unknown> : {}
   const profile = normalized.profiles.find((p) => p.id === normalized.activeProfileId) ?? normalized.profiles[0] ?? createDefaultOpenAIProfile()
-  const apiMode = profile.provider === 'openai' && (record.apiMode === 'images' || record.apiMode === 'responses')
+  const apiMode = supportsResponsesApi(profile.provider) && (record.apiMode === 'images' || record.apiMode === 'responses')
     ? record.apiMode
     : profile.apiMode
 
@@ -229,7 +160,7 @@ export function getActiveApiProfile(settings: Partial<AppSettings> | unknown, no
     apiMode,
     codexCli: typeof record.codexCli === 'boolean' ? record.codexCli : profile.codexCli,
     apiProxy: typeof record.apiProxy === 'boolean' ? record.apiProxy : profile.apiProxy,
-    streamImages: profile.provider === 'openai' && typeof record.streamImages === 'boolean' ? record.streamImages : profile.streamImages,
+    streamImages: supportsResponsesApi(profile.provider) && typeof record.streamImages === 'boolean' ? record.streamImages : profile.streamImages,
     streamPartialImages: normalizeStreamPartialImages(record.streamPartialImages, profile.streamPartialImages),
   }, undefined, getCustomProviderDefinition(normalized, profile.provider))
 }
@@ -251,5 +182,5 @@ export function createSettingsForApiProfile(settings: AppSettings, profile: ApiP
 }
 
 export const DEFAULT_SETTINGS: AppSettings = normalizeSettings({
-  profiles: [createDefaultOpenAIProfile()],
+  profiles: [createDefaultDeploymentProfile()],
 })

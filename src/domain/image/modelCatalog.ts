@@ -73,15 +73,35 @@ export function getImageModelFamily(profile: Pick<ApiProfile, 'provider' | 'apiM
   if (profile.provider === 'google') return 'gemini'
   if (profile.provider === 'xai') return 'grok'
   if (profile.provider === 'bytedance') return 'seedream'
-  const model = profile.model.trim().toLowerCase()
+  return getImageModelFamilyById(profile.model)
+}
+
+function getImageModelFamilyById(id: string): ImageModelFamily {
+  const model = id.trim().toLowerCase()
   if (/(?:^|\/)(?:doubao-)?seedream[-_/ ]*v?5[._-]5(?:$|[-_/ ])/.test(model)) return 'seedream'
   if (/(?:^|\/)gemini-[^/]*image|(?:^|\/)(?:gemini-)?nano[-_]?banana/.test(model)) return 'gemini'
   if (/(?:^|\/)grok-[^/]*image|(?:^|\/)grok-imagine-\d/.test(model)) return 'grok'
   return null
 }
 
+export function isAgentTextModel(model: string) {
+  return !getImageModelFamilyById(model) && !/(?:^|\/)gpt-image-/i.test(model)
+}
+
+export function supportsResponsesApi(provider: string) {
+  return provider === 'openai' || provider === 'new-api'
+}
+
+export function usesNativeGeminiApi(profile: Pick<ApiProfile, 'provider' | 'apiMode' | 'model'>) {
+  return profile.provider === 'google' || profile.provider === 'new-api' && getImageModelFamily(profile) === 'gemini'
+}
+
+export function usesResponsesApi(profile: Pick<ApiProfile, 'provider' | 'apiMode' | 'model'>) {
+  return supportsResponsesApi(profile.provider) && profile.apiMode === 'responses' && !getImageModelFamily(profile)
+}
+
 export function getProviderOutputFormat(profile: ApiProfile): 'jpeg' | undefined {
-  if ((profile.provider === 'openai' || profile.provider === 'xai') && getImageModelFamily(profile) === 'grok') return 'jpeg'
+  if ((supportsResponsesApi(profile.provider) || profile.provider === 'xai') && getImageModelFamily(profile) === 'grok') return 'jpeg'
 }
 
 export function supportsGrokQuality(model: string) {
@@ -89,14 +109,14 @@ export function supportsGrokQuality(model: string) {
 }
 
 export function getImageGenerationModel(profile: ApiProfile) {
-  return profile.provider === 'openai' && profile.apiMode === 'responses'
+  return usesResponsesApi(profile)
     ? profile.imageGenerationModel?.trim() ?? ''
     : profile.model
 }
 
 /** 能力判断用：Responses 未填图像模型时按官方默认模型计，与实际不发送 model 的行为区分 */
 export function getEffectiveImageGenerationModel(profile: ApiProfile) {
-  return getImageGenerationModel(profile) || (profile.provider === 'openai' && profile.apiMode === 'responses' ? DEFAULT_IMAGES_MODEL : '')
+  return getImageGenerationModel(profile) || (usesResponsesApi(profile) ? DEFAULT_IMAGES_MODEL : '')
 }
 
 /** 从 `gpt-image-2.6-flare`、`openai/gpt-image-2.5/sunburst` 等 ID 中解析主次版本号，无法识别时返回 null */
@@ -136,7 +156,7 @@ export function supportsGptImage26Params(profile: ApiProfile) {
 /** markup：OpenAI 只有 Images API 的编辑接口支持，Responses 图像工具不接受；fal.ai 从 2.6 端点开始提供 */
 export function supportsImageMarkup(profile: ApiProfile) {
   if (profile.provider === 'fal') return isGptImage26PlusModel(profile.model)
-  return profile.provider === 'openai' && profile.apiMode === 'images' && !profile.codexCli && isGptImage25PlusModel(profile.model)
+  return supportsResponsesApi(profile.provider) && profile.apiMode === 'images' && !profile.codexCli && isGptImage25PlusModel(profile.model)
 }
 
 const GROK_RESOLUTIONS = ['1K', '2K']
@@ -194,9 +214,9 @@ export function getImageModelOptions(profile: ApiProfile, imageSize?: CustomProv
   const firstGeneration = /gemini-2\.5-|(?:^|\/)nano[-_]?banana(?:$|\/|-(?:image|preview))/.test(model)
   const flashLite = /flash-lite-image/.test(model)
   const flash31 = /gemini-3\.1-.*image|nano[-_]?banana-2(?:$|[^.])/.test(model)
-  const resolutions = (profile.provider === 'google' && /gemini-2\.5-/.test(model)) || (profile.provider === 'fal' && firstGeneration) ? []
+  const resolutions = (usesNativeGeminiApi(profile) && /gemini-2\.5-/.test(model)) || (profile.provider === 'fal' && firstGeneration) ? []
     : profile.provider === 'fal' && FAL_NANO_BANANA_2.test(model) ? GEMINI_RESOLUTIONS
-    : firstGeneration || flashLite ? ['1K'] : flash31 && profile.provider === 'google' ? GEMINI_RESOLUTIONS : ['1K', '2K', '4K']
+    : firstGeneration || flashLite ? ['1K'] : flash31 && usesNativeGeminiApi(profile) ? GEMINI_RESOLUTIONS : ['1K', '2K', '4K']
   return {
     ratios: firstGeneration || flashLite || /gemini-3-pro/.test(model) ? [...BASE_RATIOS] : [...BASE_RATIOS, '1:4', '4:1', '1:8', '8:1'],
     resolutions, resolutionChoices: family === 'gemini' ? GEMINI_RESOLUTIONS : resolutions,
@@ -214,7 +234,7 @@ export function getImageSearchSupport(profile: ApiProfile, maps?: (param: string
       if (key === 'image_search') return FAL_NANO_BANANA_2.test(profile.model) ? undefined : '当前接口不支持 Image Search'
       return /nano-banana-(?:pro|2)(?:$|[./])/.test(profile.model) ? undefined : unsupported
     }
-    if (profile.provider !== 'google') return '当前接口不支持搜索参数'
+    if (!usesNativeGeminiApi(profile)) return '当前接口不支持搜索参数'
     const flash = /gemini-3\.1-flash-image|nano[-_]?banana-2(?:$|[-.])/i.test(profile.model)
     return flash || key === 'google_search' && /gemini-3-pro-image|nano[-_]?banana-pro/i.test(profile.model) ? undefined : unsupported
   }
@@ -236,7 +256,7 @@ export function getImageThinkingSupport(profile: ApiProfile, maps?: (param: stri
     }
     return { levels: [], reason: '当前服务商未映射思考等级参数' }
   }
-  if (profile.provider !== 'google') return { levels: [], reason: '当前接口不支持思考等级参数' }
+  if (!usesNativeGeminiApi(profile)) return { levels: [], reason: '当前接口不支持思考等级参数' }
   if (!levels.length) return { levels, reason: '当前模型不支持调整思考等级' }
   return { levels }
 }

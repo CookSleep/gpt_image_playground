@@ -70,6 +70,15 @@ export default defineConfig(async ({ command, mode }) => {
       proxy:
         devProxyConfig?.enabled
           ? {
+              ...Object.fromEntries(['v1/', 'v1beta/models/'].map((path) => [
+                `${devProxyConfig.prefix}/new-api/${path}`,
+                {
+                  target: devProxyConfig.newApiRoot,
+                  changeOrigin: devProxyConfig.changeOrigin,
+                  secure: devProxyConfig.secure,
+                  rewrite: (url: string) => url.slice(`${devProxyConfig.prefix}/new-api`.length),
+                },
+              ])),
               [devProxyConfig.prefix]: {
                 target: devProxyConfig.target,
                 changeOrigin: devProxyConfig.changeOrigin,
