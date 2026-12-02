@@ -1,27 +1,19 @@
 import {
   DEFAULT_AGENT_MAX_TOOL_ROUNDS,
   type AgentApiConfigMode,
-  type ApiProfile,
   type AppSettings,
 } from '../../types'
+import { isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from '../../lib/devProxy'
+import { getPresetProfileIds, isPresetConfigOnlyEnabled, isPresetAgentFieldLocked } from '../../lib/presetConfig'
+import { DEFAULT_RESPONSES_MODEL, getApiProviderLabel, isAgentTextApiProfile } from '../../providers/profileConfig'
+import { findProviderAdapter } from '../../providers/registry'
 import { normalizeAgentMaxToolRounds } from '../../store/settingsSchema'
-import { isPresetAgentFieldLocked } from '../../lib/presetConfig'
 import Select from '../Select'
-
-interface SelectOption {
-  label: string
-  value: string
-}
 
 interface AgentSettingsTabProps {
   draft: AppSettings
   agentMaxToolRoundsInput: string
-  agentTextProfileOptions: SelectOption[]
-  agentImageProfileOptions: SelectOption[]
-  selectedAgentTextProfile: ApiProfile | null
-  selectedAgentImageProfile: ApiProfile | null
   setAgentMaxToolRoundsInput: (value: string) => void
-  updateAgentApiConfigMode: (mode: AgentApiConfigMode) => void
   commitSettings: (nextDraft: AppSettings) => void
   commitAgentMaxToolRounds: () => void
 }
@@ -29,15 +21,56 @@ interface AgentSettingsTabProps {
 export default function AgentSettingsTab({
   draft,
   agentMaxToolRoundsInput,
-  agentTextProfileOptions,
-  agentImageProfileOptions,
-  selectedAgentTextProfile,
-  selectedAgentImageProfile,
   setAgentMaxToolRoundsInput,
-  updateAgentApiConfigMode,
   commitSettings,
   commitAgentMaxToolRounds,
 }: AgentSettingsTabProps) {
+  const apiProxyConfig = readClientDevProxyConfig()
+  const apiProxyAvailable = isApiProxyAvailable(apiProxyConfig)
+  const apiProxyLocked = isApiProxyLocked(apiProxyConfig)
+  const presetConfigOnly = isPresetConfigOnlyEnabled()
+  const presetProfileIds = getPresetProfileIds()
+  const agentProfiles = draft.profiles
+    .filter((profile) => {
+      if (presetConfigOnly && !presetProfileIds.has(profile.id)) return false
+      if (!profile.apiKey.trim()) return false
+      const features = findProviderAdapter(draft, profile.provider)?.features
+      if (profile.baseUrl.trim() || features?.optionalBaseUrl) return true
+      return apiProxyAvailable && features?.apiProxy && (apiProxyLocked || profile.apiProxy)
+    })
+  const agentTextProfiles = agentProfiles.filter(isAgentTextApiProfile)
+  const selectedAgentTextProfile = agentTextProfiles.find((profile) => profile.id === draft.agentTextProfileId)
+    ?? null
+  const selectedAgentImageProfile = agentProfiles.find((profile) => profile.id === draft.agentImageProfileId)
+    ?? null
+  const agentTextProfileOptions = agentTextProfiles.map((profile) => ({
+    label: `${profile.name} · ${profile.model || DEFAULT_RESPONSES_MODEL}`,
+    value: profile.id,
+  }))
+  const agentImageProfileOptions = agentProfiles.map((profile) => ({
+    label: `${profile.name} · ${getApiProviderLabel(draft, profile.provider)} · ${profile.model}`,
+    value: profile.id,
+  }))
+
+  const updateAgentApiConfigMode = (mode: AgentApiConfigMode) => {
+    commitSettings({
+      ...draft,
+      agentApiConfigMode: mode,
+      agentTextProfileId: mode !== 'off'
+        ? selectedAgentTextProfile?.id
+          ?? agentTextProfiles.find((profile) => profile.id === draft.activeProfileId)?.id
+          ?? agentTextProfiles[0]?.id
+          ?? draft.agentTextProfileId
+        : draft.agentTextProfileId,
+      agentImageProfileId: mode === 'hybrid'
+        ? selectedAgentImageProfile?.id
+          ?? agentProfiles.find((profile) => profile.id === draft.activeProfileId)?.id
+          ?? agentProfiles[0]?.id
+          ?? draft.agentImageProfileId
+        : draft.agentImageProfileId,
+    })
+  }
+
   return (
     <div className="space-y-4">
       <div className="block">

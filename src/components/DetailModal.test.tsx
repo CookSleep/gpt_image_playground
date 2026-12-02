@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PARAMS, type TaskRecord } from '../types'
@@ -190,6 +192,24 @@ describe('任务详情参数', () => {
     expect(text.includes('每帧时长')).toBe(output_format === 'gif')
   })
 
+  it('逐图质量取当前结果快照，数量始终取整项任务的实际值', () => {
+    const task = {
+      params: { ...DEFAULT_PARAMS, n: 3, quality: 'low' as const },
+      actualParams: { n: 2, quality: 'high' as const },
+    }
+    const local = renderTask({ ...task, outputImages: ['a'], actualParamsByImage: { a: { quality: 'medium', n: 1 } } })
+    expect(local).toContain('质量low|medium')
+    expect(local).toContain('数量3|2')
+
+    const link = { requestIndex: 0, url: 'https://example.com/image.png' }
+    const remote = renderTask({ ...task, remoteOutputs: [{ ...link, actualParams: { quality: 'medium', n: 1 } }] })
+    expect(remote).toContain('质量low|medium')
+    expect(remote).toContain('数量3|2')
+    const noSnapshot = renderTask({ ...task, remoteOutputs: [link] })
+    expect(noSnapshot).toContain('质量low')
+    expect(noSnapshot).not.toContain('质量low|high')
+  })
+
   it('接口返回压缩率时，只对用户明确填写的压缩率显示差异', () => {
     const task = { params: { ...DEFAULT_PARAMS, output_format: 'webp' as const }, actualParams: { output_compression: 80 } }
     expect(renderTask(task)).toContain('压缩率80')
@@ -216,5 +236,40 @@ describe('任务详情参数', () => {
   it.each([{}, { apiProvider: 'openai', apiMode: 'responses', apiModel: 'gemini-example-image' }] as Partial<TaskRecord>[])('旧任务和 Responses 图像工具保留通用参数：%j', (source) => {
     const text = renderTask({ ...source, params: { ...DEFAULT_PARAMS, output_format: 'jpeg', output_compression: 80, complexity: 'high' } })
     for (const label of ['尺寸', '质量', '复杂度', '格式jpeg', '压缩率80', '审核', '数量']) expect(text).toContain(label)
+  })
+})
+
+describe('任务原始数据弹窗', () => {
+  it('响应预览折叠图片数据，复制保留完整内容，链接列表按原顺序复制', async () => {
+    const urls = ['https://example.com/a.png', 'https://example.com/b.png']
+    const payload = JSON.stringify({ data: 'ZXhhbXBsZQ==' })
+    renderTask({ status: 'error', rawResponsePayload: payload, rawImageUrls: urls })
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+    const el = document.createElement('div')
+    const root = createRoot(el)
+    onTestFinished(async () => {
+      await act(async () => root.unmount())
+      vi.unstubAllGlobals()
+    })
+
+    await act(async () => root.render(<DetailModal />))
+    await act(async () => el.querySelector<HTMLButtonElement>('[aria-label="查看原始响应"]')!.click())
+    expect(el.querySelector('pre')?.textContent).toBe('{"data": "<base64_data>"}')
+    const response = el.querySelector('pre')!.closest('.max-w-3xl')!
+    const [copy, close] = response.querySelectorAll('button')
+    await act(async () => copy.click())
+    expect(writeText).toHaveBeenLastCalledWith(payload)
+    await act(async () => close.click())
+    expect(el.querySelector('pre')).toBeNull()
+
+    await act(async () => el.querySelector<HTMLButtonElement>('[aria-label="复制图片链接"]')!.click())
+    const links = el.querySelector('.max-w-2xl')!
+    expect(links.querySelector('h3')?.textContent).toBe('原始图片链接 (2)')
+    await act(async () => links.querySelector('button')!.click())
+    expect(writeText).toHaveBeenLastCalledWith(urls.join('\n'))
+    await act(async () => links.querySelector<HTMLButtonElement>('button[aria-label="复制第 2 张图片链接"]')!.click())
+    expect(writeText).toHaveBeenLastCalledWith(urls[1])
   })
 })

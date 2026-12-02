@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AppSettings } from '../../types'
 import { markSaveLocationAsked } from '../../hooks/useSaveLocationPrompt'
+import { requestBrowserNotificationPermission, type BrowserNotificationPermissionResult } from '../../lib/browserNotification'
 import { DEFAULT_PRIVACY_MODE_SHORTCUT } from '../../lib/keyboardShortcut'
 import { isTauri } from '../../lib/platform'
 import { getDefaultSaveDir, openDefaultSaveDir } from '../../lib/saveFile'
@@ -9,25 +10,57 @@ import { useStore } from '../../store'
 import Select from '../Select'
 import ProxySettingsSection from './ProxySettingsSection'
 import ShortcutRecorder from './ShortcutRecorder'
+import { ZIP_DOWNLOAD_ROUTE_OPTIONS } from './ZipDownloadRouteModal'
 import { changeSaveDirWithMigration } from './saveDirMigration'
 
 interface GeneralSettingsTabProps {
   draft: AppSettings
-  zipDownloadRouteSummary: string
   commitSettings: (nextDraft: AppSettings) => void
   onOpenZipDownloadRouteManager: () => void
-  toggleTaskCompletionNotification: () => Promise<void>
 }
 
 export default function GeneralSettingsTab({
   draft,
-  zipDownloadRouteSummary,
   commitSettings,
   onOpenZipDownloadRouteManager,
-  toggleTaskCompletionNotification,
 }: GeneralSettingsTabProps) {
   const showToast = useStore((s) => s.showToast)
   const [defaultSaveDir, setDefaultSaveDir] = useState('')
+
+  const enabledZipDownloadRouteCount = ZIP_DOWNLOAD_ROUTE_OPTIONS
+    .filter((option) => draft.zipDownloadRoutes.includes(option.route))
+    .length
+
+  const zipDownloadRouteSummary = enabledZipDownloadRouteCount
+    ? `已开启 ${enabledZipDownloadRouteCount} 项使用压缩包进行批量下载的途径`
+    : '未开启任何使用压缩包进行批量下载的途径'
+
+  const showNotificationPermissionMessage = (result: Exclude<BrowserNotificationPermissionResult, { ok: true }>) => {
+    if (result.reason === 'unsupported') {
+      showToast(isTauri ? '当前环境不支持系统通知' : '当前浏览器不支持系统通知', 'error')
+    } else if (result.reason === 'insecure') {
+      showToast('系统通知需要 HTTPS 或 localhost 安全上下文', 'error')
+    } else if (result.reason === 'denied') {
+      showToast(isTauri ? '通知权限已被拒绝，请在 Windows 设置的「通知」中允许本应用发送通知' : '通知权限已被浏览器拒绝，请在地址栏左侧的网站设置中手动开启', 'error')
+    } else {
+      showToast('没有开启系统通知', 'info')
+    }
+  }
+
+  const toggleTaskCompletionNotification = async () => {
+    if (draft.taskCompletionNotification) {
+      commitSettings({ ...draft, taskCompletionNotification: false })
+      return
+    }
+
+    const result = await requestBrowserNotificationPermission()
+    if (result.ok) {
+      commitSettings({ ...draft, taskCompletionNotification: true })
+      showToast('任务通知已开启', 'success')
+    } else {
+      showNotificationPermissionMessage(result)
+    }
+  }
 
   useEffect(() => {
     if (!isTauri) return

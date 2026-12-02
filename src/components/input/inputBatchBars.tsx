@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-import type { TaskRecord } from '../../types'
+import { useGalleryBatchSelection } from './useGalleryBatchSelection'
 import { useTooltip } from '../../hooks/useTooltip'
 import ViewportTooltip from '../ViewportTooltip'
 
@@ -37,40 +37,25 @@ function BatchActionButton({
   )
 }
 
-export default function InputBatchBars({
-  showFavoriteCollectionBatchBar,
-  showTaskBatchBar,
-  selectedTaskIds,
-  tasks,
-  clearFavoriteCollectionSelection,
-  onSelectAllVisibleFavoriteCollections,
-  onInvertVisibleFavoriteCollections,
-  onDownloadSelectedFavoriteCollections,
-  onDeleteSelectedFavoriteCollections,
-  clearSelection,
-  onSelectAllVisibleTasks,
-  onInvertVisibleTasks,
-  onToggleFavorite,
-  onDownloadSelected,
-  onDeleteSelected,
-}: {
-  showFavoriteCollectionBatchBar: boolean
-  showTaskBatchBar: boolean
-  selectedTaskIds: string[]
-  tasks: TaskRecord[]
-  clearFavoriteCollectionSelection: () => void
-  onSelectAllVisibleFavoriteCollections: () => void
-  onInvertVisibleFavoriteCollections: () => void
-  onDownloadSelectedFavoriteCollections: () => void | Promise<void>
-  onDeleteSelectedFavoriteCollections: () => void
-  clearSelection: () => void
-  onSelectAllVisibleTasks: () => void
-  onInvertVisibleTasks: () => void
-  /** 隐私模式中不传，隐藏收藏按钮 */
-  onToggleFavorite?: () => void
-  onDownloadSelected: () => void | Promise<void>
-  onDeleteSelected: () => void
-}) {
+export default function InputBatchBars() {
+  const {
+    showFavoriteCollectionBatchBar,
+    showTaskBatchBar,
+    selectedTaskIds,
+    tasks,
+    clearFavoriteCollectionSelection,
+    onSelectAllVisibleFavoriteCollections,
+    onInvertVisibleFavoriteCollections,
+    onDownloadSelectedFavoriteCollections,
+    onDeleteSelectedFavoriteCollections,
+    clearSelection,
+    onSelectAllVisibleTasks,
+    onInvertVisibleTasks,
+    onToggleFavorite,
+    onDownloadSelected,
+    onDeleteSelected,
+  } = useGalleryBatchSelection()
+
   if (showFavoriteCollectionBatchBar) {
     return (
       <div className="flex justify-center mb-3">

@@ -1,30 +1,86 @@
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
+import type { ApiProfile, CustomProviderDefinition } from '../../types'
 import { useDialogLayer } from '../../hooks/useDialogLayer'
-import type { ApiProfile } from '../../types'
+import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
+import { getProfileImportBaseUrl, handledImportLinks } from '../../lib/importLink'
+import { isTauri } from '../../lib/platform'
+import { createCustomProfileImportUrl, createOpenAIProfileImportUrl } from '../../lib/profileImportUrl'
+import { useStore } from '../../store'
 import { Checkbox } from '../Checkbox'
 import { CloseIcon, CopyIcon } from '../icons'
 
-export interface CopyImportUrlOptions {
+interface CopyImportUrlOptions {
   useNewApiAddress: boolean
   useNewApiKey: boolean
   useNewApiModel: boolean
 }
 
+const COPY_IMPORT_URL_OPTIONS_STORAGE_KEY = 'gpt-image-playground.copy-import-url-options'
+
+const DEFAULT_COPY_IMPORT_URL_OPTIONS = {
+  useNewApiAddress: false,
+  useNewApiKey: true,
+  useNewApiModel: false,
+}
+
+function readCopyImportUrlOptions(): CopyImportUrlOptions {
+  if (typeof window === 'undefined') return DEFAULT_COPY_IMPORT_URL_OPTIONS
+
+  try {
+    const saved = window.localStorage.getItem(COPY_IMPORT_URL_OPTIONS_STORAGE_KEY)
+    if (!saved) return DEFAULT_COPY_IMPORT_URL_OPTIONS
+
+    const parsed = JSON.parse(saved) as Partial<CopyImportUrlOptions> | null
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_COPY_IMPORT_URL_OPTIONS
+
+    return {
+      useNewApiAddress: Boolean(parsed.useNewApiAddress),
+      useNewApiKey: parsed.useNewApiKey === undefined ? true : Boolean(parsed.useNewApiKey),
+      useNewApiModel: Boolean(parsed.useNewApiModel),
+    }
+  } catch {
+    return DEFAULT_COPY_IMPORT_URL_OPTIONS
+  }
+}
+
 interface ProfileImportUrlModalProps {
   profile: ApiProfile
-  options: CopyImportUrlOptions
-  onOptionsChange: (patch: Partial<CopyImportUrlOptions>) => void
-  onCopy: (includeApiKey: boolean) => void
+  customProvider?: CustomProviderDefinition
   onClose: () => void
 }
 
-export default function ProfileImportUrlModal({
-  profile,
-  options,
-  onOptionsChange,
-  onCopy,
-  onClose,
-}: ProfileImportUrlModalProps) {
+export default function ProfileImportUrlModal({ profile, customProvider, onClose }: ProfileImportUrlModalProps) {
+  const showToast = useStore((s) => s.showToast)
+  const [options, setOptions] = useState<CopyImportUrlOptions>(readCopyImportUrlOptions)
+  const onOptionsChange = (patch: Partial<CopyImportUrlOptions>) => {
+    const next = { ...options, ...patch }
+    setOptions(next)
+    try {
+      window.localStorage.setItem(COPY_IMPORT_URL_OPTIONS_STORAGE_KEY, JSON.stringify(next))
+    } catch {
+      // localStorage 不可用时只保留当前会话状态。
+    }
+  }
+
+  const onCopy = async (includeApiKey: boolean) => {
+    try {
+      const pageUrl = getProfileImportBaseUrl(isTauri, window.location.href)
+      const urlOptions = { ...options, includeApiKey }
+      const url = profile.provider === 'openai'
+        ? createOpenAIProfileImportUrl(pageUrl, profile, urlOptions)
+        : createCustomProfileImportUrl(pageUrl, profile, customProvider, urlOptions)
+      await copyTextToClipboard(url)
+      // 客户端切回窗口时会检查剪贴板，本机刚复制的链接不再提示导入
+      handledImportLinks.add(url)
+      const message = includeApiKey ? '导入 URL 已复制（包含 API Key）' : '导入 URL 已复制'
+      showToast(isTauri ? `${message}，在其他设备的客户端中复制此链接后切回客户端即可导入` : message, 'success')
+      onClose()
+    } catch (err) {
+      showToast(getClipboardFailureMessage('复制导入 URL 失败', err), 'error')
+    }
+  }
+
   const layer = useDialogLayer(onClose)
   return createPortal(
     <div

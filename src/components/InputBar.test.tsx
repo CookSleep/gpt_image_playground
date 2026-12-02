@@ -160,7 +160,7 @@ describe('参考图超限提示', () => {
     act(() => useStore.getState().setSettings({ profiles: [{ ...useStore.getState().settings.profiles[0], model: 'multiple' }] }))
     expect(input.max).toBe('4')
     act(() => useStore.getState().setParams({ n: 2 }))
-    for (const [invalid, hint] of [['9', '最大请求数量为 4'], ['0', '最小请求数量为 1']]) {
+    for (const [invalid, hint] of [['9', '最大请求数量为 4'], ['0', '最小请求数量为 1'], ['1.5', '请求数量须为整数']]) {
       act(() => {
         input.focus()
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, invalid)
@@ -170,6 +170,51 @@ describe('参考图超限提示', () => {
       act(() => input.blur())
       expect(input.value).toBe('2')
       expect(useStore.getState().params.n).toBe(2)
+    }
+  })
+
+  it('切换屏幕宽度时保留数量草稿，触顶时提示并拦截加号和上箭头', () => {
+    const input = container.querySelector<HTMLInputElement>('label input[type="number"]')!
+    act(() => {
+      input.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, input.max)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      vi.stubGlobal('innerWidth', 1024)
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe(input.max)
+    for (const key of ['+', 'ArrowUp']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      act(() => { input.dispatchEvent(event) })
+      expect(event.defaultPrevented).toBe(true)
+      expect(input.parentElement?.textContent).toContain(`最大请求数量为 ${input.max}`)
+    }
+    act(() => input.blur())
+    expect(useStore.getState().params.n).toBe(Number(input.max))
+  })
+
+  it.each([
+    ['压缩率', 'output_compression', 'webp', 75],
+    ['帧数', 'frame_count', 'gif', 12],
+    ['每帧时长（ms）', 'frame_duration_ms', 'gif', 300],
+  ] as const)('直接关闭更多面板时保存有效的%s，丢弃越界输入', (label, field, output_format, value) => {
+    act(() => useStore.setState({
+      settings: normalizeSettings({ profiles: [{ id: 'example', provider: 'openai', model: 'gpt-image-2.6-example' }], activeProfileId: 'example' }),
+      inputImages: [], params: { ...DEFAULT_PARAMS, output_format },
+    }))
+    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    for (const valid of [true, false]) {
+      act(() => more.click())
+      const input = container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!
+      act(() => {
+        input.focus()
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, String(valid ? value : Number(input.max) + 1))
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+      expect(container.contains(input)).toBe(false)
+      expect(useStore.getState().params[field]).toBe(value)
     }
   })
 
@@ -229,7 +274,7 @@ describe('参考图超限提示', () => {
     act(() => more.click())
     const input = container.querySelector<HTMLInputElement>('[aria-label="压缩率"]')!
     expect(input.value).toBe('65')
-    for (const [draft, reason] of [['101', '压缩率须为'], ['', '当前接口需要参数 output_compression']]) {
+    for (const [draft, reason] of [['101', '压缩率须为'], ['65.5', '压缩率须为整数'], ['', '当前接口需要参数 output_compression']]) {
       act(() => {
         input.focus()
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, draft)
