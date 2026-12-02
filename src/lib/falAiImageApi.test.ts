@@ -1,25 +1,15 @@
-import { fal } from '@fal-ai/client'
-import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { createFalClient } from '@fal-ai/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
 import { createDefaultFalProfile, DEFAULT_FAL_BASE_URL, DEFAULT_SETTINGS } from './apiProfiles'
 import { callFalAiImageApi, getFalQueuedImageResult } from './falAiImageApi'
 import { apiFetch } from './platform'
 
-vi.mock('@fal-ai/client', () => ({
-  fal: {
-    config: vi.fn(),
-    subscribe: vi.fn(),
-    queue: {
-      subscribeToStatus: vi.fn(),
-      result: vi.fn(),
-    },
-  },
+const falMock = vi.hoisted(() => ({
+  subscribe: vi.fn(),
+  queue: { subscribeToStatus: vi.fn(), result: vi.fn() },
 }))
-
-const falMock = fal as unknown as {
-  config: Mock
-  subscribe: Mock
-}
+vi.mock('@fal-ai/client', () => ({ createFalClient: vi.fn(() => falMock) }))
 
 describe('callFalAiImageApi', () => {
   it('Grok 2.0 接受 5 张参考图，6 张在请求前被拒绝', async () => {
@@ -37,6 +27,35 @@ describe('callFalAiImageApi', () => {
     vi.clearAllMocks()
   })
 
+  it('并发生成与恢复任务的提交、轮询和结果请求各自使用所属配置的密钥', async ({ onTestFinished }) => {
+    const sdk = await vi.importActual<typeof import('@fal-ai/client')>('@fal-ai/client')
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (init?.body) return Response.json({ request_id: JSON.parse(String(init.body)).prompt })
+      if (new URL(String(url)).pathname.endsWith('/status')) return Response.json({ status: 'COMPLETED' })
+      return Response.json({ images: [{ b64_json: 'aW1hZ2U=' }] })
+    })
+    onTestFinished(() => fetch.mockRestore())
+    const a = createDefaultFalProfile({ model: 'example/image', apiKey: 'example-a' })
+    const b = createDefaultFalProfile({ ...a, apiKey: 'example-b' })
+    const opts = { settings: DEFAULT_SETTINGS, params: DEFAULT_PARAMS, inputImageDataUrls: [] }
+    await vi.mocked(createFalClient).withImplementation(sdk.createFalClient, async () => {
+      await Promise.all([
+        callFalAiImageApi({ ...opts, prompt: 'first' }, a),
+        getFalQueuedImageResult(a, a.model, 'saved', DEFAULT_PARAMS),
+        callFalAiImageApi({ ...opts, prompt: 'second' }, b),
+      ])
+    })
+    const calls = fetch.mock.calls.map(([url, init]) => [
+      init?.body ? `submit/${JSON.parse(String(init.body)).prompt}` : new URL(String(url)).pathname.split('/requests/')[1],
+      new Headers(init?.headers).get('authorization'),
+    ])
+    expect(calls.sort()).toEqual([
+      ['submit/first', 'Key example-a'], ['first/status', 'Key example-a'], ['first', 'Key example-a'],
+      ['saved/status', 'Key example-a'], ['saved', 'Key example-a'],
+      ['submit/second', 'Key example-b'], ['second/status', 'Key example-b'], ['second', 'Key example-b'],
+    ].sort())
+  })
+
   it.each([false, true])('preserves and sanitizes search sources, queue recovery=%s', async (recovery) => {
     const payload = { requestId: 'req-1', data: {
       images: [{ b64_json: 'aW1hZ2U=' }],
@@ -52,7 +71,7 @@ describe('callFalAiImageApi', () => {
       }],
     } }
     falMock.subscribe.mockResolvedValue(payload)
-    vi.mocked(fal.queue.result).mockResolvedValue(payload)
+    falMock.queue.result.mockResolvedValue(payload)
     const profile = createDefaultFalProfile({ model: 'fal-ai/nano-banana-2' })
     const result = recovery
       ? await getFalQueuedImageResult(profile, profile.model, 'req-1', DEFAULT_PARAMS)
@@ -137,7 +156,7 @@ describe('callFalAiImageApi', () => {
       inputImageDataUrls: [],
     }, createDefaultFalProfile({ apiKey: 'fal-key', baseUrl: DEFAULT_FAL_BASE_URL }))
 
-    expect(falMock.config).toHaveBeenCalledWith({
+    expect(createFalClient).toHaveBeenCalledWith({
       credentials: 'fal-key',
       suppressLocalCredentialsWarning: true,
       fetch: apiFetch,
@@ -160,7 +179,7 @@ describe('callFalAiImageApi', () => {
       baseUrl: 'https://fal-proxy.example.com/api/fal/',
     }))
 
-    expect(falMock.config).toHaveBeenCalledWith({
+    expect(createFalClient).toHaveBeenCalledWith({
       credentials: 'fal-key',
       suppressLocalCredentialsWarning: true,
       fetch: apiFetch,

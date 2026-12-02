@@ -1,4 +1,4 @@
-import { fal } from '@fal-ai/client'
+import { createFalClient } from '@fal-ai/client'
 import type { ApiProfile, FalApiResponse, TaskParams } from '../types'
 import { assertInputImageLimit } from './inputImageLimits'
 import { DEFAULT_FAL_BASE_URL } from './apiProfiles'
@@ -50,16 +50,15 @@ function mapFalQuality(quality: TaskParams['quality'], model: string): 'low' | '
   return quality === 'low' || quality === 'medium' ? quality : 'high'
 }
 
-function configureFal(profile: ApiProfile) {
+function createProfileFalClient(profile: ApiProfile) {
   const baseUrl = profile.baseUrl.trim().replace(/\/+$/, '') || DEFAULT_FAL_BASE_URL
-  const config: Parameters<typeof fal.config>[0] = {
+  return createFalClient({
     credentials: profile.apiKey,
     suppressLocalCredentialsWarning: true,
     // fal 的类型要求接受 RequestInfo，但 SDK 内部只传字符串 URL
     fetch: apiFetch as typeof fetch,
-  }
-  if (baseUrl !== DEFAULT_FAL_BASE_URL) config.proxyUrl = baseUrl
-  fal.config(config)
+    ...(baseUrl !== DEFAULT_FAL_BASE_URL ? { proxyUrl: baseUrl } : {}),
+  })
 }
 
 async function createFalRequestInput(opts: CallApiOptions, profile: ApiProfile): Promise<Record<string, unknown>> {
@@ -250,9 +249,9 @@ export async function getFalQueuedImageResult(
   requestId: string,
   params: TaskParams,
 ): Promise<CallApiResult> {
-  configureFal(profile)
-  await fal.queue.subscribeToStatus(endpoint, { requestId, logs: true })
-  const result = await fal.queue.result(endpoint, { requestId })
+  const client = createProfileFalClient(profile)
+  await client.queue.subscribeToStatus(endpoint, { requestId, logs: true })
+  const result = await client.queue.result(endpoint, { requestId })
   return parseFalResult(result.data as FalApiResponse, params, getFalCustomBaseUrlLabel(profile))
 }
 
@@ -270,12 +269,12 @@ export async function callFalAiImageApi(opts: CallApiOptions, profile: ApiProfil
     )
 
     // 使用当前配置保存的 API Key，避免 fal SDK 额外输出前端凭据警告。
-    configureFal(profile)
+    const client = createProfileFalClient(profile)
 
     const isEdit = opts.inputImageDataUrls.length > 0
     const endpoint = mapFalEndpoint(profile.model, isEdit)
     const input = await createFalRequestInput(opts, profile)
-    const result = await fal.subscribe(endpoint, {
+    const result = await client.subscribe(endpoint, {
       input,
       logs: true,
       onEnqueue: (requestId) => {
