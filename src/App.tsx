@@ -4,10 +4,9 @@ import { invoke } from '@tauri-apps/api/core'
 import type { SkillInfo } from './types'
 import { initStore, useStore } from './store'
 import { clearUrlSettingParams, hasUrlSettingParams } from './lib/urlSettings'
-import { createDefaultDeploymentProfile, hasDefaultPresetConfig, isAgentTextApiProfile } from './providers/profileConfig'
-import { normalizeSettings } from './store/settingsSchema'
+import { createDefaultDeploymentProfile, hasDefaultPresetConfig } from './providers/profileConfig'
 import { getCustomProviderConfigUrl, hasEmbeddedDefaultConfig, loadCustomProviderSettingsFromUrl, loadEmbeddedDefaultConfig } from './lib/customProviderConfigUrl'
-import { getDefaultPresetProfileId, getPresetProfileIds, isPresetConfigOnlyEnabled, setPresetConfig } from './lib/presetConfig'
+import { setPresetConfig } from './lib/presetConfig'
 import { useDockerApiUrlMigrationNotice } from './hooks/useDockerApiUrlMigrationNotice'
 import { useAppFonts } from './hooks/useAppFonts'
 import { useColorMode } from './hooks/useColorMode'
@@ -171,57 +170,37 @@ export default function App() {
 
     const customProviderConfigUrl = getCustomProviderConfigUrl()
     const embeddedDefaultConfig = hasEmbeddedDefaultConfig()
-    void initStore()
-      .then(async () => {
-        const state = useStore.getState()
-        const importedSettings = embeddedDefaultConfig
-          ? loadEmbeddedDefaultConfig()
-          : customProviderConfigUrl
-            ? await loadCustomProviderSettingsFromUrl(customProviderConfigUrl)
-            : hasDefaultPresetConfig()
-              ? { customProviders: [], profiles: [{ ...createDefaultDeploymentProfile(), isDefault: true }] }
-              : null
-        setPresetConfig(importedSettings)
+    void initStore(async () => {
+      const state = useStore.getState()
+      const importedSettings = embeddedDefaultConfig
+        ? loadEmbeddedDefaultConfig()
+        : customProviderConfigUrl
+          ? await loadCustomProviderSettingsFromUrl(customProviderConfigUrl)
+          : hasDefaultPresetConfig()
+            ? { customProviders: [], profiles: [{ ...createDefaultDeploymentProfile(), isDefault: true }] }
+            : null
+      setPresetConfig(importedSettings)
 
-        if (importedSettings) {
-          await state.setPresetImportedSettings(importedSettings)
-        } else if (state.previousPresetConfig) {
-          await state.setPresetImportedSettings({ customProviders: [], profiles: [] })
+      if (importedSettings) {
+        await state.setPresetImportedSettings(importedSettings)
+      } else if (state.previousPresetConfig) {
+        await state.setPresetImportedSettings({ customProviders: [], profiles: [] })
+      }
+
+      const syncedState = useStore.getState()
+      if (!importedSettings) {
+        useStore.setState({ dismissedPresetProfileIds: [], dismissedPresetProviderIds: [] })
+        if (syncedState.settings.profiles.some((profile) => profile.isDefault)) {
+          syncedState.setSettings({
+            profiles: syncedState.settings.profiles.map((profile) => profile.isDefault ? { ...profile, isDefault: undefined } : profile),
+          })
         }
-
-        const syncedState = useStore.getState()
-        if (!importedSettings) {
-          useStore.setState({ dismissedPresetProfileIds: [], dismissedPresetProviderIds: [] })
-          if (syncedState.settings.profiles.some((profile) => profile.isDefault)) {
-            syncedState.setSettings({
-              profiles: syncedState.settings.profiles.map((profile) => profile.isDefault ? { ...profile, isDefault: undefined } : profile),
-            })
-          }
-        }
-
-        const current = useStore.getState()
-        const presetIds = getPresetProfileIds()
-        const defaultPresetId = getDefaultPresetProfileId()
-        const settings = isPresetConfigOnlyEnabled()
-          ? normalizeSettings({
-              ...current.settings,
-              activeProfileId: presetIds.has(current.settings.activeProfileId)
-                ? current.settings.activeProfileId
-                : defaultPresetId ?? [...presetIds][0],
-              agentTextProfileId: current.settings.agentTextProfileId && presetIds.has(current.settings.agentTextProfileId)
-                ? current.settings.agentTextProfileId
-                : current.settings.profiles.find((profile) => presetIds.has(profile.id) && isAgentTextApiProfile(profile))?.id ?? null,
-              agentImageProfileId: current.settings.agentImageProfileId && presetIds.has(current.settings.agentImageProfileId)
-                ? current.settings.agentImageProfileId
-                : defaultPresetId ?? [...presetIds][0],
-            })
-          : current.settings
-        current.setSettings(settings)
-      })
+      }
+    })
       .catch((error) => {
         console.warn('启动时加载配置失败', error)
         useStore.getState().showToast(error instanceof Error ? error.message : '启动时加载配置失败', 'error')
-        setPresetConfig(null)
+        setPresetConfig(useStore.getState().previousPresetConfig)
       })
       .finally(() => {
         // 不等待用户确认，客户端的剪贴板和 deep link 监听依赖它

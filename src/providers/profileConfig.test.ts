@@ -316,11 +316,44 @@ it('恢复缺少或重复 ID 的本地配置时保留显式 ID 和引用', () =>
   expect(settings.normalizeSettings(saved)).toEqual(saved)
 })
 
-it('预置配置 ID 与本机其他服务商冲突时报错，已发布的配置换服务商时不沿用旧 Key', () => {
+it.each([
+  ['new-api', false, false], ['new-api', false, true], ['new-api', true, true], ['openai', true, true],
+] as const)('首次下发 %s 迁移本地配置和 Agent 引用，仅预置 %s，参数锁定 %s', async (provider, only, locked) => {
+  vi.resetModules()
+  vi.stubEnv('VITE_DEFAULT_API_URL', `https://preset.example.test/v1?provider=${provider}`)
+  vi.stubEnv('VITE_SHOW_PRESET_CONFIG_ONLY', String(only))
+  vi.stubEnv('VITE_LOCK_PRESET_CONFIG_PARAMS', String(locked))
+  const api = await import('./index')
+  const policy = await import('../lib/presetConfig')
+  const local = api.createDefaultOpenAIProfile({ apiKey: 'local-key', apiMode: 'responses', name: '本机', baseUrl: 'https://local.example.test' })
+  const preset = { ...api.createDefaultDeploymentProfile(), isDefault: true }
+  const deployment = { profiles: [preset], customProviders: [] }
+  policy.setPresetConfig(deployment)
+  const current = api.normalizeSettings({ profiles: [local], activeProfileId: local.id, agentApiConfigMode: 'hybrid' })
+  const merged = api.mergePresetImportedSettings(current, deployment, { lockPresetParams: locked })
+  const next = api.normalizeSettings(policy.enforcePresetConfigPolicy(merged.settings))
+  const migrated = next.profiles.find((p) => p.id === merged.migratedProfileIds.get(local.id))!
+  expect(migrated).toEqual({ ...current.profiles[0], id: expect.any(String) })
+  expect(migrated.id).not.toBe(local.id)
+  expect(next.profiles).toHaveLength(2)
+  expect(merged.presetConfig.profiles).toEqual([expect.objectContaining({ id: local.id, provider, apiKey: '' })])
+  expect(next.profiles.find((p) => p.id === local.id)).toMatchObject({ ...preset, apiKey: '' })
+  expect(next.activeProfileId).toBe(only ? preset.id : migrated.id)
+  expect(next.agentImageProfileId).toBe(only ? preset.id : migrated.id)
+  expect(next.agentTextProfileId).toBe(only ? null : migrated.id)
+  expect(policy.isPresetProfileLocked(preset.id)).toBe(locked)
+  expect(api.mergePresetImportedSettings(next, deployment, { previousPresetConfig: merged.presetConfig }).settings.profiles).toEqual(next.profiles)
+})
+
+it('已有预置快照时迁走新 ID 对应的本地配置，已发布的配置换服务商时清除旧 Key', () => {
   const id = profiles.DEFAULT_OPENAI_PROFILE_ID
   const local = { profiles: [{ id, provider: 'openai', apiKey: 'local-key' }] }
   const deployment = { profiles: [{ id, provider: 'google' }] }
-  expect(() => merge.mergePresetImportedSettings(local, deployment)).toThrow(`ID「${id}」已被本地其他服务商使用`)
+  const first = merge.mergePresetImportedSettings(local, deployment, { previousPresetConfig: { profiles: [], customProviders: [] } })
+  expect(first.settings.profiles).toMatchObject([
+    { id: first.migratedProfileIds.get(id), provider: 'openai', apiKey: 'local-key' },
+    { id, provider: 'google', apiKey: '' },
+  ])
   const previous = merge.mergePresetImportedSettings(settings.DEFAULT_SETTINGS, local)
   for (const lockPresetParams of [false, true]) {
     expect(merge.mergePresetImportedSettings(previous.settings, deployment, {
@@ -351,10 +384,62 @@ it('新预置与本地配置使用相同 ID 时保护已有地址、Key 和 Mani
   const local = settings.normalizeSettings({ customProviders: [manifest], profiles: [
     { id: 'local', provider: 'openai', baseUrl: 'https://local.example.test', apiKey: 'example' },
   ] })
-  expect(() => merge.mergePresetImportedSettings(local, { profiles: [
+  const migrated = merge.mergePresetImportedSettings(local, { profiles: [
     { id: 'local', provider: 'openai', baseUrl: 'https://other.example.test' },
-  ] })).toThrow('保存了 API Key 的其他地址')
+  ] })
+  expect(migrated.settings.profiles).toMatchObject([
+    { id: migrated.migratedProfileIds.get('local'), baseUrl: 'https://local.example.test', apiKey: 'example' },
+    { id: 'local', baseUrl: 'https://other.example.test', apiKey: '' },
+  ])
   expect(() => merge.mergePresetImportedSettings(local, { customProviders: [{ ...manifest, submit: { path: 'other' } }] }, {
     previousPresetConfig: { profiles: [], customProviders: [] }, lockPresetParams: true,
   })).toThrow('已被本地服务商使用')
+})
+
+it.each([true, false])('首次部署同服务商时按实际端点决定是否迁走 default-openai，锁定 %s', (lockPresetParams) => {
+  const baseUrl = 'https://api.example.test/custom'
+  const id = profiles.DEFAULT_OPENAI_PROFILE_ID
+  for (const apiKey of ['saved', '']) {
+    const current = settings.normalizeSettings({ profiles: [{ id, provider: 'openai', baseUrl, apiKey, name: '本机配置' }] })
+    const deployment = { profiles: [{ id, provider: 'openai', baseUrl: baseUrl + '/', name: '部署配置', isDefault: true }] }
+    const result = merge.mergePresetImportedSettings(current, deployment, { lockPresetParams })
+    const moved = result.migratedProfileIds.get(id)
+    expect(moved).toBeTruthy()
+    expect(result.settings.profiles).toEqual([
+      { ...current.profiles[0], id: moved },
+      result.presetConfig.profiles[0],
+    ])
+    expect(result.settings.profiles[1]).toMatchObject({ id, name: '部署配置', baseUrl: baseUrl + '/', apiKey: '', isDefault: true })
+    const equivalent = merge.mergePresetImportedSettings(current, { profiles: [{ ...deployment.profiles[0], baseUrl: baseUrl + '/v1/' }] }, { lockPresetParams })
+    expect(equivalent.migratedProfileIds.size).toBe(0)
+    expect(equivalent.settings.profiles).toMatchObject([{ id, apiKey }])
+  }
+})
+
+it.each([true, false])('首次部署代理与直连冲突时迁走本地配置，锁定 %s', (lockPresetParams) => {
+  vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+  for (const apiProxy of [false, true]) {
+    const profile = { id: 'target', provider: 'openai', baseUrl: 'https://example.test/v1', apiProxy }
+    const local = { profiles: [{ ...profile, apiKey: 'saved' }] }
+    const preset = { profiles: [{ ...profile, apiProxy: !apiProxy }] }
+    const result = merge.mergePresetImportedSettings(local, preset, { lockPresetParams })
+    expect(result.settings.profiles).toMatchObject([
+      { id: result.migratedProfileIds.get(profile.id), apiProxy, apiKey: 'saved' },
+      { id: profile.id, apiProxy: !apiProxy, apiKey: '' },
+    ])
+    vi.stubEnv('VITE_API_PROXY_LOCKED', 'true')
+    const lockedProxy = merge.mergePresetImportedSettings(local, preset, { lockPresetParams })
+    expect(lockedProxy.settings.profiles).toMatchObject([{ id: profile.id, apiKey: 'saved' }])
+    vi.stubEnv('VITE_API_PROXY_LOCKED', 'false')
+  }
+})
+
+it.each([false, true])('首次部署同代理预置时忽略闲置地址并保留本地 Key，锁定 %s', (lockPresetParams) => {
+  vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+  const profile = { id: 'target', provider: 'openai', apiProxy: true }
+  const local = { profiles: [{ ...profile, baseUrl: 'https://local.example.test/v1', apiKey: 'saved' }] }
+  const baseUrl = 'https://preset.example.test/v1'
+  const result = merge.mergePresetImportedSettings(local, { profiles: [{ ...profile, baseUrl }] }, { lockPresetParams })
+  expect(result.migratedProfileIds.size).toBe(0)
+  expect(result.settings.profiles).toMatchObject([{ ...profile, baseUrl, apiKey: 'saved' }])
 })

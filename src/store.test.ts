@@ -1336,6 +1336,90 @@ describe('agent conversation persistence', () => {
     }
   })
 
+  it.each([false, true])('首次部署迁移任务和 Agent 回合的配置引用，历史写回中断 %s', async (interrupted) => {
+    await clearTasks()
+    const local = createDefaultOpenAIProfile({ apiKey: 'saved', baseUrl: 'https://local.example.test/v1', apiMode: 'responses', model: 'text-example' })
+    const deployment = { profiles: [{ ...local, baseUrl: 'https://preset.example.test/v1', apiKey: '', isDefault: true }], customProviders: [] }
+    const original = task({ id: 'old-task', apiProfileId: local.id, apiProvider: local.provider })
+    const conversation = agentConversation({ rounds: [{
+      id: 'round', index: 1, userMessageId: 'message', prompt: '示例', inputImageIds: [], outputTaskIds: [original.id],
+      textProfile: { id: local.id, model: local.model }, status: 'done', error: null, createdAt: 1, finishedAt: 2,
+    }] })
+    await putDbTask(original)
+    if (interrupted) await putDbTask({ ...original, id: 'retried-task' })
+    await putAgentConversation(conversation)
+    useStore.setState({ settings: normalizeSettings({ profiles: [local, { ...local, id: 'other-profile' }] }), previousPresetConfig: null, agentConversations: [] })
+    const write = vi.mocked(commitTaskDeletion)
+    write.mockClear()
+    if (interrupted) write.mockRejectedValueOnce(new Error('写入中断'))
+    try {
+      await initStore(async () => {
+        setPresetConfig(deployment)
+        await useStore.getState().setPresetImportedSettings(deployment)
+      })
+      const state = useStore.getState()
+      const moved = state.tasks[0].apiProfileId!
+      expect(moved).not.toBe(local.id)
+      expect(getTaskApiProfile(state.settings, state.tasks[0])).toMatchObject({ id: moved, apiKey: 'saved', baseUrl: local.baseUrl })
+      expect(state.agentConversations[0].rounds[0].textProfile).toEqual({ id: moved, model: local.model })
+      expect(write).toHaveBeenCalledTimes(1)
+      if (interrupted) {
+        expect((await getAllTasks())[0].apiProfileId).toBe(local.id)
+        const persisted = getPersistedState(state)
+        const retried = JSON.stringify(['retried-task'])
+        expect(persisted.pendingProfileReferences?.[retried]).toEqual({ from: local.id, to: moved })
+        useStore.setState(normalizePersistedState(persisted, state)!.state)
+        await putDbTask({ ...original, id: 'retried-task', apiProfileId: 'other-profile' })
+        await putDbTask(task({ id: 'new-task', apiProfileId: local.id }))
+        const save = vi.spyOn(await import('./lib/db'), 'putTask').mockRejectedValueOnce(new Error('写入中断'))
+        try {
+          await initStore()
+          expect(useStore.getState().pendingProfileReferences?.[JSON.stringify([original.id])]).toEqual({ from: local.id, to: moved })
+          expect(useStore.getState().pendingProfileReferences?.[retried]).toBeUndefined()
+        } finally {
+          save.mockRestore()
+        }
+        await initStore()
+        expect(useStore.getState().tasks.find((item) => item.id === 'new-task')?.apiProfileId).toBe(local.id)
+        expect(useStore.getState().tasks.find((item) => item.id === 'retried-task')?.apiProfileId).toBe('other-profile')
+        expect((await getAllTasks()).find((item) => item.id === 'retried-task')?.apiProfileId).toBe('other-profile')
+      }
+      expect((await getAllTasks()).find((item) => item.id === original.id)?.apiProfileId).toBe(moved)
+      expect((await getAllAgentConversations())[0].rounds[0].textProfile?.id).toBe(moved)
+      expect(useStore.getState().pendingProfileReferences).toBeUndefined()
+      await useStore.getState().setPresetImportedSettings(deployment)
+      expect(write).toHaveBeenCalledTimes(1)
+    } finally {
+      setPresetConfig(null)
+    }
+  })
+
+  it('异步任务等部署预置就绪后才用迁移后的配置恢复', async () => {
+    await clearTasks()
+    const local = createDefaultFalProfile({ id: 'default-openai', apiKey: 'saved', baseUrl: 'https://local.example.test' })
+    const preset = { profiles: [createDefaultOpenAIProfile({ isDefault: true })], customProviders: [] }
+    useStore.setState({ settings: normalizeSettings({ profiles: [local] }), previousPresetConfig: null })
+    await putDbTask(task({ apiProvider: 'fal', apiProfileId: local.id, status: 'running',
+      asyncJob: { kind: 'fal', jobId: 'job', endpoint: 'example/image', recoverable: true } }))
+    const poll = vi.mocked(getFalQueuedImageResult)
+    poll.mockClear()
+    try {
+      await initStore(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        expect(poll).not.toHaveBeenCalled()
+        setPresetConfig(preset)
+        await useStore.getState().setPresetImportedSettings(preset)
+      })
+      await vi.waitFor(() => expect(poll).toHaveBeenCalledTimes(1))
+      const [profile] = poll.mock.calls[0]
+      expect(profile.id).toBe(useStore.getState().tasks[0].apiProfileId)
+      expect(profile).toMatchObject({ provider: 'fal', apiKey: 'saved', baseUrl: local.baseUrl })
+      expect(profile.id).not.toBe(local.id)
+    } finally {
+      setPresetConfig(null)
+    }
+  })
+
   it('重试迁移时只写回待处理的旧任务', async () => {
     await clearTasks()
     useStore.setState({ pendingTaskProviderMigration: { providers: { 'new-api': 'custom-new-api' }, taskIds: ['legacy'] } })
@@ -3864,15 +3948,20 @@ describe('data import', () => {
     expect(getTaskApiProfile(state.settings, state.tasks.find((item) => item.id === importedTask.id)!)).toMatchObject({ id: profile.id, provider: provider.id })
   })
 
-  it.each([true, false])('发现冲突时在写入历史备份前退出，导入配置 %s', async (importConfig) => {
+  it.each([true, false])('旧备份仅在导入配置时校验服务商冲突，导入配置 %s', async (importConfig) => {
+    await clearTasks()
+    await clearImages()
     const local = normalizeSettings({ profiles: [createDefaultOpenAIProfile({ apiKey: '本机' })] })
     useStore.setState({ settings: local, tasks: [] })
+    const history = task({ id: 'backup-conflict', apiProvider: 'google', outputImages: ['backup-image'] })
     const file = importFile({ version: 3, exportedAt: new Date(0).toISOString(),
       settings: { ...local, customProviders: [{ id: 'google', name: '旧服务商', submit: { path: 'example' } }] },
-      tasks: [task({ id: 'backup-conflict', apiProvider: 'google' })] })
-    expect(await importData(file, { importTasks: true, importConfig })).toBe(false)
+      tasks: [history], imageFiles: { 'backup-image': { path: 'images/backup.png' } },
+    }, { 'images/backup.png': new Uint8Array([65]) })
+    expect(await importData(file, { importTasks: true, importConfig })).toBe(!importConfig)
     expect(useStore.getState().settings).toEqual(local)
-    expect((await getAllTasks()).some((item) => item.id === 'backup-conflict')).toBe(false)
+    expect(await getAllTasks()).toEqual(importConfig ? [] : [history])
+    expect((await getImage('backup-image'))?.dataUrl).toBe(importConfig ? undefined : 'data:image/png;base64,QQ==')
   })
 
   it('rejects an incomplete multipart backup before importing data', async () => {
@@ -7192,7 +7281,7 @@ describe('reused task API profile', () => {
     })
   })
 
-  it('does not change an unlocked preset provider on refresh', async () => {
+  it('preserves the history of a local profile when a deployment claims its ID', async () => {
     const oldProvider = { id: 'provider-old', name: 'Old Provider', submit: { path: 'old' } }
     const profile = createDefaultOpenAIProfile({ id: 'stable-profile', isDefault: true, provider: oldProvider.id })
     const sourceTask = task({ apiProvider: oldProvider.id, apiProfileId: profile.id })
@@ -7206,8 +7295,10 @@ describe('reused task API profile', () => {
       profiles: [{ ...profile, provider: 'provider-new', model: 'model-new' }],
     })
 
-    expect(getTaskApiProfile(useStore.getState().settings, sourceTask)).toMatchObject({
-      id: profile.id,
+    const state = useStore.getState()
+    expect(state.tasks[0].apiProfileId).not.toBe(profile.id)
+    expect(getTaskApiProfile(state.settings, state.tasks[0])).toMatchObject({
+      id: state.tasks[0].apiProfileId,
       provider: 'provider-old',
       model: DEFAULT_IMAGES_MODEL,
     })

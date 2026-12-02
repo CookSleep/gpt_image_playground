@@ -77,7 +77,9 @@ describe('URL settings params', () => {
     })
   })
 
-  it('creates and activates a new OpenAI profile for legacy URL params', () => {
+  it.each([false, true])('creates and activates a new OpenAI profile for legacy URL params (proxy locked: %s)', (locked) => {
+    vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+    vi.stubEnv('VITE_API_PROXY_LOCKED', String(locked))
     const current = normalizeSettings(DEFAULT_SETTINGS)
     const next = normalizeSettings({
       ...current,
@@ -113,7 +115,9 @@ describe('URL settings params', () => {
     })
   })
 
-  it('preserves fields omitted from a same-ID OpenAI share URL', () => {
+  it('switches an existing proxy profile to direct access when a same-ID share URL includes apiUrl', () => {
+    vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+    vi.stubEnv('VITE_API_PROXY_LOCKED', 'false')
     const existingProfile = createDefaultOpenAIProfile({
       id: 'shared-openai',
       name: 'Existing OpenAI',
@@ -143,7 +147,7 @@ describe('URL settings params', () => {
       model: 'existing-responses-model',
       timeout: 900,
       apiMode: 'responses',
-      apiProxy: true,
+      apiProxy: false,
       responseFormatB64Json: true,
     })
   })
@@ -408,18 +412,19 @@ describe('URL settings params', () => {
       profiles: [{
         ...createDefaultOpenAIProfile({ id: 'custom-profile' }),
         provider: 'custom-provider',
+        apiProxy: true,
         codexCli: false,
       }],
       activeProfileId: 'custom-profile',
     })
     const next = normalizeSettings({
       ...current,
-      ...buildSettingsFromUrlParams(current, new URLSearchParams('profileId=custom-profile&codexCli=true')),
+      ...buildSettingsFromUrlParams(current, new URLSearchParams('profileId=custom-profile&codexCli=true&apiUrl=https://example.test')),
     })
 
     expect(next.profiles).toHaveLength(1)
     expect(next.activeProfileId).toBe('custom-profile')
-    expect(next.profiles[0]).toMatchObject({ provider: 'custom-provider', codexCli: true })
+    expect(next.profiles[0]).toEqual({ ...current.profiles[0], apiProxy: true, codexCli: true })
   })
 
   it('applies the transparent background method to the active fal profile', () => {
@@ -697,7 +702,6 @@ describe('URL settings params', () => {
         },
       }],
       profiles: [{
-        id: 'custom-profile',
         name: 'Custom Profile',
         provider: 'custom-json',
         baseUrl: 'https://custom.example.com/v1',
@@ -708,7 +712,6 @@ describe('URL settings params', () => {
         codexCli: false,
         apiProxy: false,
       }, {
-        id: 'openai-profile',
         name: 'OpenAI Profile',
         provider: 'openai',
         baseUrl: 'https://openai.example.com/v1',
@@ -772,6 +775,8 @@ describe('URL settings params', () => {
       }],
       activeProfileId: 'custom-default-profile',
     })
+    const policy = await import('./presetConfig')
+    policy.setPresetConfig({ customProviders: current.customProviders, profiles: current.profiles })
     const params = new URLSearchParams()
     params.set('settings', JSON.stringify({
       customProviders: [{
@@ -780,7 +785,6 @@ describe('URL settings params', () => {
         submit: customProvider.submit,
       }],
       profiles: [{
-        id: 'openai-profile',
         name: 'Ignored OpenAI',
         provider: 'openai',
         baseUrl: 'https://openai.example.com/v1',
@@ -791,7 +795,6 @@ describe('URL settings params', () => {
         codexCli: true,
         apiProxy: true,
       }, {
-        id: 'matching-custom-profile',
         name: 'Patched Custom Default',
         provider: customProvider.id,
         baseUrl: 'https://patched-custom.example.com/v1',
@@ -872,7 +875,7 @@ describe('URL settings params', () => {
     expect(next.profiles.find((profile) => profile.id === profileB.id)).toMatchObject({
       name: 'Preset B',
       baseUrl: 'https://preset-b.example.com/v1',
-      apiKey: 'key-b',
+      apiKey: '',
       model: 'patched-model-b',
       timeout: 240,
       transparentBackgroundMethod: 'local',
@@ -968,17 +971,7 @@ describe('URL settings params', () => {
       }],
     }))
 
-    const next = normalizeSettings({
-      ...current,
-      ...buildSettingsFromUrlParams(current, params),
-    })
-
-    expect(next.activeProfileId).toBe('preset-b')
-    expect(next.profiles.find((profile) => profile.id === 'preset-b')).toMatchObject({
-      provider: 'openai',
-      apiKey: 'query-key',
-      model: 'original-model',
-    })
+    expect(buildSettingsFromUrlParams(current, params)).toEqual({})
   })
 
   it('does not fall back to another settings profile when the requested preset ID is missing', async () => {
@@ -1001,34 +994,7 @@ describe('URL settings params', () => {
       }],
     }))
 
-    const next = normalizeSettings({
-      ...current,
-      ...buildSettingsFromUrlParams(current, params),
-    })
-
-    expect(next.activeProfileId).toBe('preset-b')
-    expect(next.profiles.find((profile) => profile.id === 'preset-b')).toMatchObject({
-      apiKey: 'query-key',
-      model: 'original-model',
-    })
-  })
-
-  it('only applies the API key from URL parameters when preset parameters are locked', async () => {
-    const { buildSettingsFromUrlParams } = await importPresetConfigOnlyUrlSettings({ locked: true })
-    const current = normalizeSettings(DEFAULT_SETTINGS)
-    const next = normalizeSettings({
-      ...current,
-      ...buildSettingsFromUrlParams(current, new URLSearchParams(
-        'apiUrl=https://changed.example.com/v1&apiKey=changed-key&model=changed-model&transparentBackgroundMethod=local',
-      )),
-    })
-
-    expect(next.profiles[0]).toMatchObject({
-      baseUrl: current.profiles[0].baseUrl,
-      apiKey: 'changed-key',
-      model: current.profiles[0].model,
-      transparentBackgroundMethod: 'api',
-    })
+    expect(buildSettingsFromUrlParams(current, params)).toEqual({})
   })
 
   it('ignores an invalid explicit profileId in preset-only mode', async () => {
@@ -1122,6 +1088,47 @@ it('忽略无效的显式 provider，且 ?settings= 混用平铺 apiKey 不新�
   expect(next.profiles?.find((p) => p.id === next.activeProfileId)).toMatchObject({ provider: 'google', apiKey: 'AIza-test' })
 })
 
+it.each([false, true])('锁定预置仅接受同一连接目标的 Key，仅预置 %s', async (only) => {
+  vi.resetModules()
+  vi.stubEnv('VITE_LOCK_PRESET_CONFIG_PARAMS', 'true')
+  vi.stubEnv('VITE_SHOW_PRESET_CONFIG_ONLY', String(only))
+  const policy = await import('./presetConfig')
+  const urls = await import('./urlSettings')
+  const { describeImportLink } = await import('./importLink')
+  const same = 'https://preset.example.test/gateway/v1'
+  const other = 'https://other.example.test/gateway/v1'
+  const current = normalizeSettings({ profiles: [{ id: 'target', provider: 'new-api', baseUrl: same, apiKey: 'saved' }] })
+  policy.setPresetConfig({ customProviders: [], profiles: current.profiles })
+  for (const address of [undefined, 'https://preset.example.test/gateway', other, 'https://preset.example.test/other']) {
+    const accepted = address === undefined || address === 'https://preset.example.test/gateway'
+    const target = { id: 'target', provider: 'new-api', baseUrl: address, apiKey: 'replacement' }
+    const settings = JSON.stringify({ profiles: [target] })
+    for (const params of [
+      new URLSearchParams({ profileId: 'target', provider: 'new-api', apiKey: 'replacement', ...(address !== undefined && { apiUrl: address }) }),
+      new URLSearchParams({ settings }),
+      new URLSearchParams({ settings, profileId: 'target' }),
+      new URLSearchParams({ profileId: 'target', apiKey: 'replacement', settings: JSON.stringify({ profiles: [{ baseUrl: address }] }) }),
+      new URLSearchParams({ settings: JSON.stringify({ profiles: [{ id: 'target', baseUrl: address, apiKey: 'replacement' }] }) }),
+    ]) {
+      const patch = urls.buildSettingsFromUrlParams(current, params)
+      if (accepted) expect(patch.profiles?.[0]).toMatchObject({ provider: 'new-api', baseUrl: same, apiKey: 'replacement' })
+      else {
+        expect(patch).toEqual({})
+        expect(describeImportLink(params, current).hasConfigChanges).toBe(false)
+      }
+    }
+  }
+  for (const [json, flat] of [[same, other], [other, same]]) {
+    const params = new URLSearchParams({ apiKey: 'replacement', apiUrl: flat,
+      settings: JSON.stringify({ profiles: [{ id: 'target', provider: 'new-api', baseUrl: json }] }) })
+    expect(urls.buildSettingsFromUrlParams(current, params)).toEqual({})
+  }
+  for (const query of ['apiKey=replacement', 'profileId=target&apiKey=replacement']) {
+    expect(urls.buildSettingsFromUrlParams(current, new URLSearchParams(query)).profiles?.[0])
+      .toMatchObject({ provider: 'new-api', apiKey: 'replacement' })
+  }
+})
+
 it('锁定预置配置拒绝不同服务商的显式更新，避免写入错误凭据', async () => {
   vi.resetModules()
   vi.stubEnv('VITE_LOCK_PRESET_CONFIG_PARAMS', 'true')
@@ -1175,6 +1182,8 @@ describe('全部内置服务商的 URL 配置', () => {
     const urls = await importPresetConfigOnlyUrlSettings({ locked, multiple: true })
     for (const provider of ['openai', 'google', 'xai', 'bytedance', 'new-api', 'sb2api-async', 'fal']) {
       const current = normalizeSettings({ profiles: [{ id: 'preset-a' }, { id: 'preset-b', provider, apiKey: 'saved', timeout: 120 }] })
+      const policy = await import('./presetConfig')
+      policy.setPresetConfig({ profiles: current.profiles, customProviders: [] })
       const params = new URLSearchParams({ provider, profileId: 'preset-b', apiKey: 'replacement', timeout: '42' })
       const patched = urls.buildSettingsFromUrlParams(current, params)
       expect(patched.activeProfileId).toBe('preset-b')
@@ -1183,4 +1192,174 @@ describe('全部内置服务商的 URL 配置', () => {
       expect(urls.buildSettingsFromUrlParams(current, params)).toEqual({})
     }
   })
+})
+
+it.each([false, true])('锁定配置按各服务商的实际端点接受 Key，仅预置 %s', async (only) => {
+  vi.resetModules()
+  vi.stubEnv('VITE_LOCK_PRESET_CONFIG_PARAMS', 'true')
+  vi.stubEnv('VITE_SHOW_PRESET_CONFIG_ONLY', String(only))
+  const policy = await import('./presetConfig')
+  const urls = await import('./urlSettings')
+  const host = 'https://api.example.test'
+  for (const [provider, path, equivalent, different] of [
+    ['openai', '/v1', '/v1/', '/custom/'],
+    ['openai', '/custom', '/custom/v1/', '/custom/'],
+    ['new-api', '/custom/v1', '/custom/api/v3/', '/other/'],
+    ['google', '/custom', '/custom/v1beta/', '/custom/v1/'],
+    ['xai', '/custom', '/custom/v1/', '/custom/'],
+    ['bytedance', '/custom', '/custom/v3/', '/custom/v1/'],
+    ['sb2api-async', '/custom', '/custom/v1/', '/custom/'],
+    ['fal', '/custom', '/custom///', '/custom/v1'],
+  ]) {
+    const current = normalizeSettings({ profiles: [{ id: 'target', provider, baseUrl: host + path, apiKey: 'saved' }] })
+    policy.setPresetConfig({ profiles: current.profiles, customProviders: [] })
+    for (const address of [equivalent, different]) {
+      const params = new URLSearchParams({ profileId: 'target', apiUrl: host + address, apiKey: 'replacement' })
+      const patch = urls.buildSettingsFromUrlParams(current, params)
+      if (address === equivalent) expect(patch.profiles?.[0]).toMatchObject({ baseUrl: host + path, apiKey: 'replacement' })
+      else expect(patch).toEqual({})
+    }
+  }
+})
+
+it.each([true, false])('仅预置模式用 JSON 的显式 ID 选择唯一目标，锁定 %s', async (locked) => {
+  const urls = await importPresetConfigOnlyUrlSettings({ locked, multiple: true })
+  const policy = await import('./presetConfig')
+  const current = normalizeSettings({ activeProfileId: 'a', profiles: [
+    { id: 'a', provider: 'openai', baseUrl: 'https://a.example.test/v1', apiKey: 'key-a' },
+    { id: 'b', provider: 'openai', baseUrl: 'https://b.example.test/v1', apiKey: 'key-b' },
+  ] })
+  policy.setPresetConfig({ profiles: current.profiles, customProviders: [] })
+  const target = { id: 'b', provider: 'openai', baseUrl: 'https://b.example.test/v1/', apiKey: 'json-key' }
+  const params = new URLSearchParams({ settings: JSON.stringify({ profiles: [{ provider: 'openai', apiKey: 'anonymous' }, target] }) })
+  expect(urls.buildSettingsFromUrlParams(current, params)).toMatchObject({
+    activeProfileId: 'b', profiles: [current.profiles[0], { id: 'b', apiKey: 'json-key' }],
+  })
+  params.set('apiKey', 'flat-key')
+  expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[1].apiKey).toBe('flat-key')
+  for (const profiles of [[{ ...target, id: 'local' }], [target, { id: 'a' }], [target, { id: 'local' }], [{ ...target, provider: 'fal' }]]) {
+    params.set('settings', JSON.stringify({ profiles }))
+    expect(urls.buildSettingsFromUrlParams(current, params)).toEqual({})
+  }
+  params.set('settings', JSON.stringify({ profiles: [target] }))
+  params.set('profileId', 'a')
+  expect(urls.buildSettingsFromUrlParams(current, params)).toEqual({})
+  params.delete('profileId')
+  params.set('provider', 'google')
+  expect(urls.buildSettingsFromUrlParams(current, params)).toEqual({})
+  if (locked) {
+    params.delete('provider')
+    params.set('apiUrl', current.profiles[0].baseUrl)
+    expect(urls.buildSettingsFromUrlParams(current, params)).toEqual({})
+  }
+})
+
+it('仅预置模式合并 JSON 和平铺参数后按最终端点保留或清除 Key', async () => {
+  const urls = await importPresetConfigOnlyUrlSettings()
+  const profile = createDefaultOpenAIProfile({ baseUrl: 'https://api.example.test/custom', apiKey: 'saved' })
+  const current = normalizeSettings({ profiles: [profile] })
+  const other = profile.baseUrl + '/'
+  const same = profile.baseUrl + '/v1/'
+  const params = new URLSearchParams({ settings: JSON.stringify({ profiles: [{ id: profile.id, baseUrl: other }] }) })
+  expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[0].apiKey).toBe('')
+  params.set('apiUrl', same)
+  expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[0].apiKey).toBe('saved')
+  params.set('apiUrl', other)
+  params.set('settings', JSON.stringify({ profiles: [{ id: profile.id, apiKey: 'json-key' }] }))
+  expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[0]).toMatchObject({ baseUrl: other, apiKey: 'json-key' })
+  params.set('apiKey', '')
+  expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[0].apiKey).toBe('')
+})
+
+it.each([true, false])('仅预置模式按实际代理状态处理已保存的 Key，原代理开关 %s', async (apiProxy) => {
+  const urls = await importPresetConfigOnlyUrlSettings()
+  const profile = createDefaultOpenAIProfile({ apiProxy, apiKey: 'saved' })
+  const current = normalizeSettings({ profiles: [profile] })
+  const params = new URLSearchParams({ settings: JSON.stringify({ profiles: [{ id: profile.id, apiProxy: !apiProxy }] }) })
+  vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+  expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[0]).toMatchObject({ apiProxy: !apiProxy, apiKey: '' })
+  params.set('apiKey', 'replacement')
+  expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[0].apiKey).toBe('replacement')
+  params.delete('apiKey')
+  vi.stubEnv('VITE_API_PROXY_LOCKED', 'true')
+  expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[0].apiKey).toBe('saved')
+  vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'false')
+  expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[0].apiKey).toBe('saved')
+})
+
+it.each([false, true])('常规模式区分 JSON 中缺省和显式传入的 Key，锁定预置 %s', async (locked) => {
+  vi.resetModules()
+  vi.stubEnv('VITE_LOCK_PRESET_CONFIG_PARAMS', String(locked))
+  const policy = await import('./presetConfig')
+  const urls = await import('./urlSettings')
+  const baseUrl = 'https://example.test/relay/v1'
+  const profile = { id: 'target', provider: 'new-api', baseUrl, apiProxy: false }
+  const current = normalizeSettings({ profiles: [{ ...profile, apiKey: 'saved' }] })
+  policy.setPresetConfig({ customProviders: [], profiles: current.profiles })
+  try {
+    for (const apiKey of [undefined, '', 'replacement']) {
+      const params = new URLSearchParams({ settings: JSON.stringify({ profiles: [{ ...profile, baseUrl: 'https://example.test/relay', apiKey }] }) })
+      expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[0].apiKey).toBe(apiKey ?? 'saved')
+      params.set('apiKey', '')
+      expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[0].apiKey).toBe('')
+    }
+    if (locked) {
+      const params = new URLSearchParams({ settings: JSON.stringify({ profiles: [{ id: profile.id }] }) })
+      expect(urls.buildSettingsFromUrlParams(current, params).profiles?.[0].apiKey).toBe('saved')
+    }
+  } finally {
+    policy.setPresetConfig(null)
+  }
+})
+
+it('常规模式导入无 Key 的 JSON 时按最终服务商、端点和代理状态匹配', () => {
+  vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+  const profile = createDefaultOpenAIProfile({ id: 'target', baseUrl: 'https://example.test/v1', apiProxy: false })
+  const current = normalizeSettings({ profiles: [{ ...profile, apiKey: 'saved' }] })
+  for (const change of [{ provider: 'new-api' }, { baseUrl: 'https://other.example.test' }, { apiProxy: true }]) {
+    const params = new URLSearchParams({ settings: JSON.stringify({ profiles: [{ ...profile, apiKey: undefined, ...change }] }) })
+    expect(buildSettingsFromUrlParams(current, params).profiles?.[0].apiKey).toBe('')
+  }
+  const params = new URLSearchParams({ settings: JSON.stringify({ profiles: [{ ...profile, apiKey: undefined }] }), apiUrl: 'https://other.example.test' })
+  expect(buildSettingsFromUrlParams(current, params).profiles?.[0].apiKey).toBe('')
+})
+
+it.each([false, true])('锁定代理预置拒绝直连分享的 Key，仅预置 %s', async (only) => {
+  vi.resetModules()
+  vi.stubEnv('VITE_LOCK_PRESET_CONFIG_PARAMS', 'true')
+  vi.stubEnv('VITE_SHOW_PRESET_CONFIG_ONLY', String(only))
+  vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+  const policy = await import('./presetConfig')
+  const urls = await import('./urlSettings')
+  const profile = createDefaultOpenAIProfile({ id: 'target', apiProxy: true, baseUrl: 'https://example.test/v1', apiKey: 'saved' })
+  const current = normalizeSettings({ profiles: [profile] })
+  policy.setPresetConfig({ customProviders: [], profiles: current.profiles })
+  for (const locked of [false, true]) {
+    vi.stubEnv('VITE_API_PROXY_LOCKED', String(locked))
+    const direct = { id: profile.id, baseUrl: profile.baseUrl, apiProxy: false, apiKey: 'replacement' }
+    for (const params of [
+      new URLSearchParams({ profileId: profile.id, apiUrl: profile.baseUrl, apiKey: 'replacement' }),
+      new URLSearchParams({ settings: JSON.stringify({ profiles: [direct] }) }),
+      new URLSearchParams({ settings: JSON.stringify({ profiles: [{ ...direct, apiProxy: undefined }] }) }),
+    ]) {
+      expect(urls.buildSettingsFromUrlParams(current, params)).toEqual({})
+    }
+    for (const params of [
+      new URLSearchParams({ apiKey: 'replacement' }),
+      new URLSearchParams({ profileId: profile.id, apiKey: 'replacement' }),
+      new URLSearchParams({ settings: JSON.stringify({ profiles: [{ id: profile.id, apiKey: 'replacement' }] }) }),
+      new URLSearchParams({ settings: JSON.stringify({ profiles: [{ ...direct, apiProxy: true, baseUrl: 'https://other.example.test/v1' }] }) }),
+    ]) {
+      expect(urls.buildSettingsFromUrlParams(current, params).profiles).toEqual([{ ...current.profiles[0], apiKey: 'replacement' }])
+    }
+  }
+})
+
+it('常规模式导入同代理配置时保留省略的 Key', () => {
+  vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+  const profile = createDefaultOpenAIProfile({ id: 'target', apiProxy: true, baseUrl: 'https://example.test/v1', apiKey: 'saved' })
+  const current = normalizeSettings({ profiles: [profile] })
+  const baseUrl = 'https://other.example.test/v1'
+  const params = new URLSearchParams({ settings: JSON.stringify({ profiles: [{ ...profile, baseUrl, apiKey: undefined }] }) })
+  expect(buildSettingsFromUrlParams(current, params).profiles).toMatchObject([{ id: profile.id, baseUrl, apiProxy: true, apiKey: 'saved' }])
 })

@@ -5,6 +5,7 @@ import { normalizeBatchPromptConcurrency } from '../lib/batchPrompts'
 import { normalizeStreamPartialImages } from '../lib/defaultApiUrl'
 import { normalizeFontMode } from '../lib/fonts'
 import { isRecord } from '../lib/isRecord'
+import { isPresetConfigOnlyEnabled, isPresetProfile } from '../lib/presetRegistry'
 import { DEFAULT_PRIVACY_MODE_SHORTCUT, normalizeShortcutSetting } from '../lib/keyboardShortcut'
 import {
   BUILT_IN_PROVIDER_IDS,
@@ -64,10 +65,10 @@ export function normalizeSettings(input: Partial<AppSettings> | unknown): AppSet
   const { customProviders, profiles, activeProfileId, providerOrder } = normalizeProfileCollection(record)
   const active = profiles.find((p) => p.id === activeProfileId) ?? profiles[0]
   const agentApiConfigMode = normalizeAgentApiConfigMode(record.agentApiConfigMode)
-  const firstAgentTextProfile = profiles.find(isAgentTextApiProfile)
-  const agentTextProfileId = typeof record.agentTextProfileId === 'string' && profiles.some((p) => p.id === record.agentTextProfileId && isAgentTextApiProfile(p))
-    ? record.agentTextProfileId
-    : (isAgentTextApiProfile(active) ? active.id : firstAgentTextProfile?.id ?? null)
+  const presetOnly = isPresetConfigOnlyEnabled()
+  const textProfiles = profiles.filter((profile) => isAgentTextApiProfile(profile) && (!presetOnly || isPresetProfile(profile.id)))
+  const agentTextProfileId = textProfiles.find((profile) => profile.id === record.agentTextProfileId)?.id
+    ?? textProfiles.find((profile) => profile.id === active.id)?.id ?? textProfiles[0]?.id ?? null
   const agentImageProfileId = typeof record.agentImageProfileId === 'string' && profiles.some((p) => p.id === record.agentImageProfileId)
     ? record.agentImageProfileId
     : active.id

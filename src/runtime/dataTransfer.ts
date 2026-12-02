@@ -13,6 +13,7 @@ import { toApiInputImageDataUrl } from '../lib/canvasImage'
 import { blobToDataUrl, fileToDataUrl } from '../lib/dataUrl'
 import { cacheImage, cacheThumbnail, clearImageCaches, scheduleMissingThumbnailBackfill } from '../lib/imageCache'
 import { migrateImagesToBlob } from '../lib/imageBlob'
+import { remapProfileHistory } from '../lib/profileHistory'
 import { hasActiveDataOperations } from '../lib/dataOperations'
 import { formatExportFileTime } from '../lib/exportFileName'
 import {
@@ -45,7 +46,7 @@ import { getAgentRoundControllerKey } from './agentHelpers'
 import { clearAllTaskRecoveries, scheduleTaskRecovery } from './asyncRecovery'
 
 /** 初始化：从 IndexedDB 加载任务，按需恢复输入图片，并清理孤立图片 */
-export async function initStore() {
+export async function initStore(applyPresetSettings?: () => Promise<void>) {
   const legacyAgentConversations = normalizeAgentConversations(useStore.getState().agentConversations)
   const [storedTasks, conversations, imageIds] = await Promise.all([
     getAllTasks(),
@@ -64,11 +65,21 @@ export async function initStore() {
   // 配置与任务分库存储，写回中断时只重试本次启动前的任务。
   const taskIds = new Set(migration?.taskIds ?? storedTasks.filter((task) => task.apiProvider && renamed.has(task.apiProvider)).map((task) => task.id))
   if (migration && !migration.taskIds) useStore.setState({ pendingTaskProviderMigration: { ...migration, taskIds: [...taskIds] } })
+  const references = useStore.getState().pendingProfileReferences
+  const retryReferences: NonNullable<typeof references> = {}
   const migratedTasks = migration ? storedTasks.map((task) => {
     const provider = task.apiProvider && renamed.get(task.apiProvider)
     return provider && taskIds.has(task.id) ? { ...task, apiProvider: provider } : task
   }) : storedTasks
-  const { tasks: markedTasks } = markInterruptedRunningTasks(migratedTasks, Date.now())
+  const history = references ? remapProfileHistory(migratedTasks, loadedAgentConversations, (id, ...recordIds) => {
+    const key = JSON.stringify(recordIds)
+    const ref = references[key]
+    if (ref?.from !== id) return
+    retryReferences[key] = ref
+    return ref.to
+  }) : null
+  if (history) loadedAgentConversations = history.agentConversations
+  const { tasks: markedTasks } = markInterruptedRunningTasks(history?.tasks ?? migratedTasks, Date.now())
   const favoriteState = useStore.getState()
   const normalizedFavorites = normalizeLoadedFavoriteState(markedTasks.map(getPersistableTask), favoriteState.favoriteCollections, favoriteState.defaultFavoriteCollectionId)
   const tasks = normalizedFavorites.tasks
@@ -114,7 +125,13 @@ export async function initStore() {
   }
   migrationWrites.push(initAgentConversationPersistence())
   const results = await Promise.allSettled(migrationWrites)
-  if (migration && results.every((result) => result.status === 'fulfilled')) useStore.setState({ pendingTaskProviderMigration: undefined })
+  if (migration || references) {
+    const saved = results.every((result) => result.status === 'fulfilled')
+    useStore.setState({
+      ...(saved && { pendingTaskProviderMigration: undefined }),
+      pendingProfileReferences: !saved && Object.keys(retryReferences).length ? retryReferences : undefined,
+    })
+  }
   for (const result of results) {
     if (result.status === 'rejected') console.warn('启动时保存迁移数据失败', result.reason)
   }
@@ -181,9 +198,13 @@ export async function initStore() {
   // 网页版旧数据在首屏恢复后逐条转换，避免与输入图片读取争用资源。
   if (!isTauri) setTimeout(() => void migrateImagesToBlob(), 2_000)
 
-  // 客户端关闭确认用同样的判断跳过这些任务，它们重启后会继续查询结果
-  for (const task of useStore.getState().tasks) {
-    if (getTaskRecoveryKind(task)) scheduleTaskRecovery(task.id, 0)
+  // 历史任务和 Agent 回合须先绑定到迁移后的配置，再开始轮询。
+  try {
+    await applyPresetSettings?.()
+  } finally {
+    for (const task of useStore.getState().tasks) {
+      if (getTaskRecoveryKind(task)) scheduleTaskRecovery(task.id, 0)
+    }
   }
 }
 
@@ -395,7 +416,7 @@ export async function importData(
       selected.sort((a, b) => a.manifest.backupPart!.index - b.manifest.backupPart!.index)
     }
 
-    const settingsManifests = selected.filter((part) => part.manifest.settings)
+    const settingsManifests = options.importConfig ? selected.filter((part) => part.manifest.settings) : []
     if (options.importConfig && !options.importTasks && !settingsManifests.length) throw new Error('这份备份里没有配置。')
     for (const { manifest } of settingsManifests) validateCustomProviderIds(manifest.settings?.customProviders)
     const importedTasks = selected.flatMap((part) => part.manifest.tasks ?? [])
@@ -507,7 +528,7 @@ export async function importData(
       void scheduleMissingThumbnailBackfill(importedImageIds)
     }
 
-    if (options.importConfig && settingsManifests.length) {
+    if (settingsManifests.length) {
       const state = useStore.getState()
       const providerIds = new Set(settingsManifests.flatMap((part) =>
         part.manifest.settings?.customProviders?.map((provider) => provider.id) ?? [],
@@ -534,7 +555,7 @@ export async function importData(
     let msg = '导入完成'
     if (options.importTasks && hasTaskData) {
       msg = `已导入 ${importedTasks.length} 个任务`
-    } else if (options.importConfig && settingsManifests.length) {
+    } else if (settingsManifests.length) {
       msg = '配置已导入'
     }
 

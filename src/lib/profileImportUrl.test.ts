@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, DEFAULT_FAL_BASE_URL, normalizeApiProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { importCustomProviderSettingsFromJson } from '../providers/presetMerge'
@@ -8,6 +8,10 @@ import { parseDefaultApiUrl } from './defaultApiUrl'
 import { describeImportLink, parseImportLink } from './importLink'
 
 const SHARE_OPTIONS = { includeApiKey: true, useNewApiAddress: false, useNewApiKey: false, useNewApiModel: false }
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 describe('New API 配置导入', () => {
   it('通过聊天系统变量导入，可定向更新同一配置', () => {
@@ -289,4 +293,31 @@ describe('内置服务商分享链接', () => {
     const next = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, params))
     expect(next.profiles.find((item) => item.id === next.activeProfileId)).toMatchObject(patch)
   })
+})
+
+it('部署 Key 仅用于初始配置，无 Key 的分享链接预览和导入均为空', async () => {
+  vi.resetModules()
+  vi.stubEnv('VITE_DEFAULT_API_URL', 'https://deployment.example.test/v1?apiKey=deployment-key')
+  const { DEFAULT_SETTINGS, createDefaultOpenAIProfile, normalizeSettings } = await import('../providers')
+  const { describeImportLink } = await import('./importLink')
+  const { buildSettingsFromUrlParams } = await import('./urlSettings')
+  const { createProfileImportUrl } = await import('./profileImportUrl')
+  expect(DEFAULT_SETTINGS.profiles[0].apiKey).toBe('deployment-key')
+  expect(createDefaultOpenAIProfile().apiKey).toBe('')
+
+  for (const provider of ['openai', 'custom-example']) {
+    const source = normalizeSettings({
+      customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'image' } }],
+      profiles: [{ provider, description: '分享配置', baseUrl: 'https://other.example.test', apiKey: 'sender-key' }],
+    })
+    const link = createProfileImportUrl('https://example.test', source.profiles[0], source.customProviders.find((p) => p.id === provider), {
+      includeApiKey: false, useNewApiAddress: false, useNewApiKey: false, useNewApiModel: false,
+    })
+    const params = new URL(link).searchParams
+    expect(JSON.parse(params.get('settings')!).profiles[0]).not.toHaveProperty('apiKey')
+    const preview = describeImportLink(params, DEFAULT_SETTINGS)
+    expect(preview.groups[0].rows).toContainEqual({ label: 'API Key', note: '链接中未包含 API Key' })
+    const next = buildSettingsFromUrlParams(DEFAULT_SETTINGS, params)
+    expect(next.profiles?.find((p) => p.id === next.activeProfileId)).toMatchObject({ provider, apiKey: '' })
+  }
 })

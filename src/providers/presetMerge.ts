@@ -1,4 +1,5 @@
 import type { ApiProfile, AppSettings, CustomProviderDefinition, PresetAgentConfig, PresetConfig } from '../types'
+import { hasSameProfileTarget } from '../lib/defaultApiUrl'
 import { isRecord } from '../lib/isRecord'
 import { normalizeSettings } from '../store/settingsSchema'
 import { getCustomProviderDedupKey, getCustomProviderIds, mergeImportedCustomProviders, validateCustomProviderIds } from './customProviderSchema'
@@ -128,7 +129,7 @@ export function mergePresetImportedSettings(
     previousPresetConfig?: PresetConfig | null
     usedPresetProfileIds?: string[]
   } = {},
-): { settings: AppSettings; presetConfig: PresetConfig } {
+): { settings: AppSettings; presetConfig: PresetConfig; migratedProfileIds: Map<string, string> } {
   const current = normalizeSettings(currentSettings)
   const importedRecord = isRecord(importedSettings) ? importedSettings : {}
   const providers = validateDeploymentProviderIds(importedRecord.customProviders)
@@ -146,7 +147,9 @@ export function mergePresetImportedSettings(
   const sourceDefaultProfileId = allSourceProfileEntries.length === 1
     ? allSourceProfileEntries[0].profile.id
     : allSourceProfileEntries.find((entry) => entry.isDefault)?.profile.id ?? null
-  const replacingPristineDefault = !options.previousPresetConfig?.profiles.length && sourceProfiles.length > 0 && hasOnlyDefaultProfiles(current)
+  const usedPresetProfileIds = new Set(options.usedPresetProfileIds ?? [])
+  const replacingPristineDefault = !options.previousPresetConfig?.profiles.length && sourceProfiles.length > 0
+    && hasOnlyDefaultProfiles(current) && !usedPresetProfileIds.has(current.activeProfileId)
   const currentProvidersById = new Map(current.customProviders.map((provider) => [provider.id, provider]))
   const previousProfilesById = new Map(options.previousPresetConfig?.profiles.map((profile) => [profile.id, profile]) ?? [])
   const previousProvidersById = new Map(options.previousPresetConfig?.customProviders.map((provider) => [provider.id, provider]) ?? [])
@@ -161,7 +164,6 @@ export function mergePresetImportedSettings(
     return provider
   })
   const sourceProviderIds = new Set(providers.map((provider) => provider.id))
-  const usedPresetProfileIds = new Set(options.usedPresetProfileIds ?? [])
   const modifiedProviderIds = new Set(current.customProviders
     .filter((provider) => {
       const previous = previousProvidersById.get(provider.id)
@@ -177,6 +179,8 @@ export function mergePresetImportedSettings(
     .map((profile) => profile.id))
 
   const currentProfilesById = new Map(current.profiles.map((profile) => [profile.id, profile]))
+  const movedProfiles = new Map<string, ApiProfile>()
+  const usedIds = new Set([...sourceProfileIds, ...currentProfilesById.keys()])
   const nextProfiles = sourceProfileEntries.map((entry) => {
     const matched = replacingPristineDefault ? undefined : currentProfilesById.get(entry.profile.id)
     const normalizedProfile = {
@@ -189,16 +193,26 @@ export function mergePresetImportedSettings(
       ? mergePresetProfileSnapshot(previous, normalizedProfile, fields)
       : normalizedProfile
     if (!matched) return importedProfile
-    if (matched.provider !== importedProfile.provider) {
-      if (!previous && !matched.isDefault && !dismissedProviderIds.has(importedProfile.provider)) {
-        throw new Error(`预置配置 ID「${entry.profile.id}」已被本地其他服务商使用，请修改预置配置 ID 及其引用`)
+    if (!previous) {
+      const conflict = matched.provider !== importedProfile.provider
+        ? !dismissedProviderIds.has(importedProfile.provider)
+        : !hasSameProfileTarget(matched, {
+            baseUrl: fields.has('baseUrl') || options.lockPresetParams ? importedProfile.baseUrl : undefined,
+            apiProxy: fields.has('apiProxy') || options.lockPresetParams ? importedProfile.apiProxy : undefined,
+          })
+      if (conflict) {
+        // 配置与历史分开保存，重启后重试同一迁移时须得到相同 ID。
+        const base = `${matched.provider}-imported-${matched.id}`
+        let id = base
+        for (let suffix = 2; usedIds.has(id); suffix++) id = `${base}-${suffix}`
+        usedIds.add(id)
+        movedProfiles.set(matched.id, { ...matched, id, isDefault: undefined })
+        return importedProfile
       }
+    }
+    if (matched.provider !== importedProfile.provider) {
       if (options.lockPresetParams || (previous && previous.provider !== importedProfile.provider)) return importedProfile
       return { ...matched, isDefault: importedProfile.isDefault }
-    }
-    if (!previous && !matched.isDefault && matched.apiKey && matched.baseUrl !== importedProfile.baseUrl
-      && (fields.has('baseUrl') || options.lockPresetParams)) {
-      throw new Error(`预置配置 ID「${entry.profile.id}」已用于保存了 API Key 的其他地址，请修改预置配置 ID 及其引用`)
     }
     if (options.lockPresetParams) return { ...importedProfile, apiKey: matched.apiKey }
     if (!previous) return {
@@ -222,8 +236,8 @@ export function mergePresetImportedSettings(
     : [
         ...current.profiles
           .filter((profile) => !removableProfileIds.has(profile.id))
-          .map((profile) => nextProfilesById.get(profile.id) ?? (profile.isDefault ? { ...profile, isDefault: undefined } : profile)),
-        ...nextProfiles.filter((profile) => !currentProfilesById.has(profile.id)),
+          .map((profile) => movedProfiles.get(profile.id) ?? nextProfilesById.get(profile.id) ?? (profile.isDefault ? { ...profile, isDefault: undefined } : profile)),
+        ...nextProfiles.filter((profile) => movedProfiles.has(profile.id) || !currentProfilesById.has(profile.id)),
       ]
   const retainedProviders = current.customProviders
     .filter((provider) => !sourceProviderIds.has(provider.id))
@@ -257,12 +271,15 @@ export function mergePresetImportedSettings(
     .filter(([key, value]) => options.lockPresetParams || value !== previousAgentSettings[key as keyof AppSettings]))
 
   return {
+    migratedProfileIds: new Map([...movedProfiles].map(([id, profile]) => [id, profile.id])),
     settings: normalizeSettings({
       ...current,
+      agentTextProfileId: movedProfiles.get(current.agentTextProfileId ?? '')?.id ?? current.agentTextProfileId,
+      agentImageProfileId: movedProfiles.get(current.agentImageProfileId ?? '')?.id ?? current.agentImageProfileId,
       ...agentSettings,
       customProviders,
       profiles,
-      activeProfileId: replacingPristineDefault ? sourceDefaultProfileId ?? nextProfiles[0].id : current.activeProfileId,
+      activeProfileId: replacingPristineDefault ? sourceDefaultProfileId ?? nextProfiles[0].id : movedProfiles.get(current.activeProfileId)?.id ?? current.activeProfileId,
     }),
     presetConfig: {
       customProviders: presetProviders,

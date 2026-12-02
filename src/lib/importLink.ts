@@ -3,7 +3,7 @@ import { isRecord } from './isRecord'
 import { createDefaultOpenAIProfile, DEFAULT_FAL_BASE_URL, getApiProviderLabel, getCustomProviderDefinition, shouldReturnBase64 } from '../providers/profileConfig'
 import { normalizeSettings } from '../store/settingsSchema'
 import { isBuiltInProvider } from '../providers/providerOptions'
-import { normalizeProfileBaseUrl } from './defaultApiUrl'
+import { hasSameProfileEndpoint, normalizeProfileBaseUrl } from './defaultApiUrl'
 import { enforcePresetConfigPolicy, getPresetConfig, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked } from './presetConfig'
 import { readRuntimeEnv } from './runtimeEnv'
 import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds, getUrlSettingsPayload, hasUrlSettingParams } from './urlSettings'
@@ -80,7 +80,8 @@ export function parseImportLink(text: string): URLSearchParams | null {
   const payload = getUrlSettingsPayload(params, false)
   if (isRecord(payload) && Array.isArray(payload.profiles) && payload.profiles.length > 0) return params
   if (isHttpUrl(params.get('apiUrl'))) return params
-  return isBuiltInProvider(params.get('provider')) && ['apiKey', 'profileId'].some((key) => params.get(key)?.trim()) ? params : null
+  if (!isBuiltInProvider(params.get('provider'))) return null
+  return params.get('apiKey')?.trim() || params.get('profileId')?.trim() || (params.has('apiUrl') && params.get('model')?.trim()) ? params : null
 }
 
 /** 生成导入确认对话框的说明。直接比较导入前后的设置，确认框描述的就是导入后的实际变化；所有展示文本都在这里经过安全处理，渲染层只按原样显示 */
@@ -99,8 +100,10 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
         profiles: [...settings.profiles, ...restoredProfiles],
       })
     : settings
-  const rawNext = normalizeSettings({ ...current, ...buildSettingsFromUrlParams(current, params) })
-  const next = isPresetConfigParamsLocked() || isPresetConfigOnlyEnabled() ? enforcePresetConfigPolicy(rawNext) : rawNext
+  const patch = buildSettingsFromUrlParams(current, params)
+  const rawNext = normalizeSettings({ ...current, ...patch })
+  const next = !Object.keys(patch).length ? current
+    : isPresetConfigParamsLocked() || isPresetConfigOnlyEnabled() ? enforcePresetConfigPolicy(rawNext) : rawNext
 
   // 链接内容不可信：先把空白折叠成空格，防止伪造换行；名称等过长时截断，主机名始终完整显示
   const text = (value: string) => value.replace(/\s+/g, ' ').trim()
@@ -179,6 +182,7 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
       const old = oldById.get(profile.id)!
       const urlChanged = old.baseUrl !== profile.baseUrl
       const keyKept = old.apiKey === profile.apiKey && Boolean(profile.apiKey)
+      const keyReuse = keyKept && (old.provider !== profile.provider || !hasSameProfileEndpoint(profile.provider, old.baseUrl, profile.baseUrl))
       const rows: ImportLinkDiffRow[] = []
       if (old.name !== profile.name) rows.push({ label: '名称', before: literal(clip(old.name)), after: literal(clip(profile.name)) })
       if (urlChanged) rows.push({ label: 'API 地址', before: literal(formatUrl(old)), after: literal(formatUrl(profile)) })
@@ -186,12 +190,12 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
       rows.push(...fieldRows(old, profile, true))
       // 只描述 Key 的来源，不显示原文
       if (old.apiKey !== profile.apiKey) rows.push({ label: 'API Key', before: old.apiKey ? { text: '已保存的 Key', hint: true } : empty, after: profile.apiKey ? { text: '链接中的 Key', hint: true } : empty })
-      else if (keyKept) rows.push({ label: 'API Key', note: urlChanged ? '将继续使用该配置已保存的 API Key，并发送到新的 API 地址' : '将继续使用该配置已保存的 API Key' })
+      else if (keyKept) rows.push({ label: 'API Key', note: keyReuse ? '将继续使用该配置已保存的 API Key，并发送到新的 API 地址' : '将继续使用该配置已保存的 API Key' })
       if (hidden(old) !== hidden(profile)) rows.push({ label: '其他设置', note: '将修改该配置的其他内部设置' })
       return {
         title: `修改配置「${name(old.name)}」`,
         // 地址变了而 Key 沿用时，已保存的 Key 会被发往新地址，标题旁显示提示
-        keyReuse: urlChanged && keyKept ? true : undefined,
+        keyReuse: keyReuse || undefined,
         rows,
       }
     }),

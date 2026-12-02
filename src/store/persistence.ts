@@ -1,5 +1,5 @@
 import type { AgentConversation, TaskRecord } from '../types'
-import { putTask as dbPutTask, replaceAgentConversations, updateAgentConversations } from '../lib/db'
+import { commitTaskDeletion, putTask as dbPutTask, replaceAgentConversations, updateAgentConversations } from '../lib/db'
 import { getPersistableAgentConversations, getPersistableRawResponsePayload } from '../lib/agentResponseState'
 import { normalizeTaskImageMetadata } from '../lib/taskState'
 import { getAgentConversationPersistenceState, markAgentConversationMigrationPending, setAgentConversationPersistenceReady, useStore } from './state'
@@ -91,4 +91,11 @@ export function getPersistableTask(task: TaskRecord): TaskRecord {
 
 export function putTask(task: TaskRecord): Promise<IDBValidKey> {
   return dbPutTask(getPersistableTask(task))
+}
+
+export async function persistMigratedProfileHistory(tasks: TaskRecord[]) {
+  await Promise.all([
+    tasks.length ? commitTaskDeletion([], tasks.map(getPersistableTask), []) : undefined,
+    flushAgentConversations(),
+  ])
 }

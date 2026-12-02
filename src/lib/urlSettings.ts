@@ -2,7 +2,7 @@ import type { ApiProfile, AppSettings } from '../types'
 import { supportsResponsesApi } from '../domain/image/modelCatalog'
 import { normalizeCustomProviderDefinitions, validateCustomProviderIds } from '../providers/customProviderSchema'
 import { isBuiltInProvider } from '../providers/providerOptions'
-import { normalizeProfileBaseUrl, normalizeReasoningEffort, normalizeStreamPartialImages, parseProfileQuery } from './defaultApiUrl'
+import { hasSameProfileTarget, normalizeProfileBaseUrl, normalizeReasoningEffort, normalizeStreamPartialImages, parseProfileQuery } from './defaultApiUrl'
 import {
   DEFAULT_IMAGES_MODEL,
   createDefaultOpenAIProfile,
@@ -16,7 +16,7 @@ import {
 import { findEquivalentApiProfile, mergeImportedSettings } from '../providers/presetMerge'
 import { normalizeSettings } from '../store/settingsSchema'
 import { isRecord } from './isRecord'
-import { isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile } from './presetConfig'
+import { getPresetProfile, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile, isPresetProfileLocked } from './presetConfig'
 
 const URL_SETTING_KEYS = ['settings', 'profileId', 'apiUrl', 'apiKey', 'codexCli', 'apiMode', 'model', 'imageGenerationModel', 'profileName', 'reasoningEffort', 'streamImages', 'streamPartialImages', 'transparentBackgroundMethod', 'svgModel', 'svgReasoningEffort', 'responseFormatB64Json', 'showInModelList', 'timeout']
 
@@ -66,8 +66,8 @@ export function getExplicitUrlSettingsIds(searchParams: URLSearchParams) {
   return { providerIds: [...providerIds], profileIds: [...profileIds] }
 }
 
-function ensureUrlSettingsProfileIds(value: unknown, current: AppSettings, query?: Partial<ApiProfile>) {
-  if (!isRecord(value) || !Array.isArray(value.profiles)) return value
+function ensureUrlSettingsProfileIds(value: { profiles?: unknown, customProviders?: unknown } | null, current: AppSettings, query?: Partial<ApiProfile>) {
+  if (!Array.isArray(value?.profiles)) return value
   const usedIds = new Set(current.profiles.map((profile) => profile.id))
   const explicitIds = new Set<string>()
   const emittedIds = new Set<string>()
@@ -123,32 +123,43 @@ export function activateFirstImportedProfile(settings: AppSettings, importedSett
     : settings
 }
 
-/**
- * 仅展示预置配置模式：从 URL 参数中提取可覆盖的字段，patch 到当前活跃配置上。
- * 不新建配置、不导入自定义服务商、不切换 provider。
- */
-function buildPresetConfigOnlySettingsFromUrlParams(currentSettings: Partial<AppSettings> | unknown, searchParams: URLSearchParams, apiKeyOnly = false): Partial<AppSettings> {
-  const settings = normalizeSettings(currentSettings)
-  const requestedProfileId = searchParams.get('profileId')?.trim() ?? ''
-  const requestedProfile = requestedProfileId && isPresetProfile(requestedProfileId)
-    ? settings.profiles.find((profile) => profile.id === requestedProfileId)
-    : undefined
-  if (requestedProfileId && !requestedProfile) return {}
-  const targetProfile = requestedProfile ?? settings.profiles.find((profile) => profile.id === settings.activeProfileId) ?? settings.profiles[0]
+function conflictsWithLockedPreset(id: string, target: Record<string, unknown> | URLSearchParams | undefined) {
+  const preset = isPresetConfigParamsLocked() && getPresetProfile(id)
+  if (!preset || !target) return false
+  const { provider, baseUrl, apiProxy } = target instanceof URLSearchParams
+    ? { provider: target.get('provider'), baseUrl: target.get('apiUrl'), apiProxy: undefined }
+    : target
+  if ((provider != null && typeof provider !== 'string') || (baseUrl != null && typeof baseUrl !== 'string')
+    || (apiProxy != null && typeof apiProxy !== 'boolean')) return true
+  return !hasSameProfileTarget(preset, { provider: provider ?? undefined, baseUrl: baseUrl ?? undefined, apiProxy: apiProxy ?? (baseUrl != null ? false : undefined) }, 'link')
+}
+
+function buildPresetConfigOnlySettingsFromUrlParams(settings: AppSettings, searchParams: URLSearchParams, importedSettings: ReturnType<typeof getUrlSettingsPayload>): Partial<AppSettings> {
+  const apiKeyOnly = isPresetConfigParamsLocked()
+  const profiles = Array.isArray(importedSettings?.profiles) ? importedSettings.profiles.filter(isRecord) : []
+  let id = searchParams.get('profileId')?.trim()
+  let identified: Record<string, unknown> | undefined
+  for (const profile of profiles) {
+    if (profile.id == null || profile.id === '') continue
+    if (typeof profile.id !== 'string') return {}
+    const profileId = profile.id.trim()
+    if (!profileId) continue
+    if (identified || (id && id !== profileId)) return {}
+    id = profileId
+    identified = profile
+  }
+  const targetProfile = settings.profiles.find((profile) => profile.id === (id || settings.activeProfileId))
   const requestedProvider = searchParams.get('provider')
-  if (!targetProfile || (requestedProvider !== null && requestedProvider !== targetProfile.provider)) return {}
+  if (!targetProfile || !isPresetProfile(targetProfile.id) || (requestedProvider !== null && requestedProvider !== targetProfile.provider)) return {}
 
   const supportsResponses = supportsResponsesApi(targetProfile.provider)
-  if (requestedProvider === null && apiKeyOnly && !supportsResponses && searchParams.has('apiUrl') && searchParams.has('apiMode')) return {}
   const patch: Partial<typeof targetProfile> = {}
-
-  // 从 ?settings= JSON 中提取同 provider 的 profile 字段
-  const importedSettings = ensureUrlSettingsProfileIds(getUrlSettingsPayload(searchParams), settings)
-  const matched = isRecord(importedSettings) && Array.isArray(importedSettings.profiles)
-    ? importedSettings.profiles.find((item) => isRecord(item) && (!requestedProfile || item.id === requestedProfile.id)
-        && (item.provider === undefined || item.provider === targetProfile.provider))
-    : undefined
-  if (isRecord(matched)) {
+  const matched = identified ?? profiles.find((item) => item.provider === undefined || item.provider === targetProfile.provider)
+  if (requestedProvider === null && matched?.provider === undefined && apiKeyOnly && !supportsResponses && searchParams.has('apiUrl') && searchParams.has('apiMode')) return {}
+  if ((profiles.length && !matched) || (matched?.provider !== undefined && matched.provider !== targetProfile.provider)
+    || conflictsWithLockedPreset(targetProfile.id, searchParams)
+    || conflictsWithLockedPreset(targetProfile.id, matched)) return {}
+  if (matched) {
     if (typeof matched.apiKey === 'string') patch.apiKey = matched.apiKey
     if (!apiKeyOnly) {
       if (typeof matched.name === 'string' && matched.name.trim()) patch.name = matched.name.trim()
@@ -178,7 +189,8 @@ function buildPresetConfigOnlySettingsFromUrlParams(currentSettings: Partial<App
   if (!apiKeyOnly) Object.assign(patch, query)
   else if (query.apiKey !== undefined) patch.apiKey = query.apiKey
 
-  if (Object.keys(patch).length === 0 && !requestedProfile) return {}
+  if (patch.apiKey === undefined && !hasSameProfileTarget(targetProfile, patch)) patch.apiKey = ''
+  if (Object.keys(patch).length === 0 && !id) return {}
   return updateUrlProfile(settings, targetProfile.id, patch)
 }
 
@@ -199,8 +211,7 @@ export function clearUrlSettingParams(searchParams: URLSearchParams) {
   if (isBuiltInProvider(searchParams.get('provider'))) searchParams.delete('provider')
 }
 
-function mergeUrlSettings(current: AppSettings, payload: unknown, query?: Partial<ApiProfile>) {
-  const imported = ensureUrlSettingsProfileIds(payload, current, query)
+function mergeUrlSettings(current: AppSettings, imported: unknown, query?: Partial<ApiProfile>) {
   const merged = mergeImportedSettings(current, imported, { keepInitialProfile: Boolean(query) })
   // 分享链接只导入 API 配置，复用配置时保留本地默认标记。
   return activateFirstImportedProfile(normalizeSettings({
@@ -208,73 +219,105 @@ function mergeUrlSettings(current: AppSettings, payload: unknown, query?: Partia
     customProviders: merged.customProviders,
     profiles: merged.profiles.map((profile) => {
       const existing = current.profiles.find((item) => item.id === profile.id)
+      if (existing && !query && isPresetProfileLocked(existing.id)) {
+        return { ...existing, apiKey: profile.apiKey, selectedModel: profile.selectedModel }
+      }
       return existing && (query || getApiProfileContentKey(existing) === getApiProfileContentKey(profile)) ? existing : profile
     }),
   }), imported)
 }
 
-function buildRegularSettingsFromUrlParams(currentSettings: Partial<AppSettings> | unknown, searchParams: URLSearchParams): Partial<AppSettings> {
-  const current = normalizeSettings(currentSettings)
-  const importedSettings = getUrlSettingsPayload(searchParams)
+function buildRegularSettingsFromUrlParams(current: AppSettings, searchParams: URLSearchParams, importedSettings: ReturnType<typeof ensureUrlSettingsProfileIds>, missingKeys: Set<string>): Partial<AppSettings> {
+  const importedProfiles = Array.isArray(importedSettings?.profiles) ? importedSettings.profiles : []
+  if (importedProfiles.some((item) => isRecord(item) && typeof item.id === 'string'
+    && conflictsWithLockedPreset(item.id, item))) return {}
   const settings = importedSettings ? mergeUrlSettings(current, importedSettings) : current
+  function updateProfile(id: string, patch: Partial<ApiProfile>) {
+    if (patch.apiKey !== undefined) missingKeys.delete(id)
+    return updateUrlProfile(settings, id, patch)
+  }
   const id = searchParams.get('profileId')?.trim()
   const target = settings.profiles.find((profile) => profile.id === id)
   const requested = searchParams.get('provider')
   const explicit = isBuiltInProvider(requested) ? requested : undefined
+  // JSON 只含一个配置时，附带的平铺参数用于该配置；单独的 Key 可更新当前锁定预置。
+  const keyOnly = !importedSettings && !requested && searchParams.has('apiKey')
+    && URL_SETTING_KEYS.every((key) => key === 'apiKey' || !searchParams.has(key))
+  const queryTargetId = id || (importedProfiles.length === 1 || keyOnly ? settings.activeProfileId : undefined)
+  if (queryTargetId && isPresetProfileLocked(queryTargetId)) {
+    if (conflictsWithLockedPreset(queryTargetId, searchParams)) return {}
+    const apiKey = searchParams.get('apiKey')
+    return updateProfile(queryTargetId, apiKey === null ? {} : { apiKey: apiKey.trim() })
+  }
+
   if (requested !== null && !explicit) return importedSettings == null ? {} : settings
   const legacyTarget = !explicit && target && !supportsResponsesApi(target.provider) ? target : undefined
   const provider = explicit ?? (legacyTarget ? 'openai' : target?.provider ?? 'openai')
   const patch = parseProfileQuery(searchParams, provider)
 
-  // 锁定预置配置不允许通过 URL 切换服务商，避免将错误服务商的凭据写入锁定目标。
-  if (target && isPresetConfigParamsLocked() && isPresetProfile(target.id) && explicit && explicit !== target.provider) {
-    return importedSettings == null ? {} : settings
-  }
-
   // 旧链接仅用 profileId 更新非 Responses 配置的可选项，连接参数仍按 OpenAI 链接解释。
   if (legacyTarget) {
     const optional = parseProfileQuery(searchParams, legacyTarget.provider)
     delete optional.baseUrl
+    delete optional.apiProxy
     delete optional.apiKey
     delete optional.name
     delete optional.model
     if (Object.keys(optional).length || 'responseFormatB64Json' in patch || 'svgReasoningEffort' in patch
       || (legacyTarget.provider !== 'fal' && patch.codexCli !== undefined)) {
-      return updateUrlProfile(settings, legacyTarget.id, optional)
+      return updateProfile(legacyTarget.id, optional)
     }
   }
   if (!explicit && !Object.keys(patch).length) return importedSettings == null ? {} : settings
   // 链接已含 ?settings= 且未指定 profileId 时，不额外新建 OpenAI 配置；仅在目标唯一且服务商匹配时合并平铺参数。
   if (importedSettings && !id) {
-    const importedProfiles = isRecord(importedSettings) && Array.isArray(importedSettings.profiles) ? importedSettings.profiles : []
     const importedTarget = importedProfiles.length === 1 ? settings.profiles.find((item) => item.id === settings.activeProfileId) : undefined
     if (!importedTarget || (explicit && explicit !== importedTarget.provider)) return settings
     const mergedPatch = parseProfileQuery(searchParams, importedTarget.provider)
-    return Object.keys(mergedPatch).length ? updateUrlProfile(settings, importedTarget.id, mergedPatch) : settings
+    return Object.keys(mergedPatch).length ? updateProfile(importedTarget.id, mergedPatch) : settings
   }
   if (!id && !explicit && Object.keys(patch).length === 1 && patch.transparentBackgroundMethod) {
-    return updateUrlProfile(settings, settings.activeProfileId, patch)
+    return updateProfile(settings.activeProfileId, patch)
   }
   if (target && (explicit || target.provider === provider)) {
     if (explicit && explicit !== target.provider) {
-      return updateUrlProfile(settings, target.id, { ...switchApiProfileProvider(target, explicit), apiKey: '', ...patch })
+      return updateProfile(target.id, { ...switchApiProfileProvider(target, explicit), apiKey: '', ...patch })
     }
     if (explicit) patch.baseUrl ??= normalizeProfileBaseUrl(explicit, target.baseUrl)
-    return updateUrlProfile(settings, target.id, patch)
+    return updateProfile(target.id, patch)
   }
 
   const apiMode = patch.apiMode ?? 'images'
-  const directUrl = patch.baseUrl !== undefined ? { apiProxy: false } : {}
   const defaults = provider === 'openai'
-    ? createDefaultOpenAIProfile({ apiMode, model: getDefaultModelForMode(apiMode), ...directUrl })
+    ? createDefaultOpenAIProfile({ apiMode, model: getDefaultModelForMode(apiMode) })
     : { apiKey: '', apiProxy: false, ...(supportsResponsesApi(provider) ? { imageGenerationModel: DEFAULT_IMAGES_MODEL } : {}) }
   const profile = { ...defaults, provider, name: 'URL 参数配置', ...patch, id }
-  if (target) return updateUrlProfile(settings, target.id, { ...normalizeApiProfile(profile), isDefault: target.isDefault })
-  return mergeUrlSettings(settings, { profiles: [profile] }, patch)
+  if (target) return updateProfile(target.id, { ...normalizeApiProfile(profile), isDefault: target.isDefault })
+  return mergeUrlSettings(settings, ensureUrlSettingsProfileIds({ profiles: [profile] }, settings, patch), patch)
 }
 
 export function buildSettingsFromUrlParams(currentSettings: Partial<AppSettings> | unknown, searchParams: URLSearchParams): Partial<AppSettings> {
-  return isPresetConfigOnlyEnabled()
-    ? buildPresetConfigOnlySettingsFromUrlParams(currentSettings, searchParams, isPresetConfigParamsLocked())
-    : buildRegularSettingsFromUrlParams(currentSettings, searchParams)
+  const current = normalizeSettings(currentSettings)
+  const payload = getUrlSettingsPayload(searchParams)
+  if (isPresetConfigOnlyEnabled()) return buildPresetConfigOnlySettingsFromUrlParams(current, searchParams, payload)
+  const id = searchParams.get('profileId')?.trim()
+  if (id && isPresetProfileLocked(id) && Array.isArray(payload?.profiles) && payload.profiles.length === 1) {
+    const profile = payload.profiles[0]
+    if (isRecord(profile) && !(typeof profile.id === 'string' && profile.id.trim())) payload.profiles = [{ ...profile, id }]
+  }
+  const imported = ensureUrlSettingsProfileIds(payload, current)
+  const missingKeys = new Set<string>()
+  if (Array.isArray(imported?.profiles)) {
+    for (const profile of imported.profiles) {
+      if (isRecord(profile) && typeof profile.id === 'string' && profile.apiKey === undefined) missingKeys.add(profile.id)
+    }
+  }
+  const patch = buildRegularSettingsFromUrlParams(current, searchParams, imported, missingKeys)
+  if (!patch.profiles || !missingKeys.size) return patch
+  // JSON 和平铺参数都生效后，才按最终连接目标复用本地 Key。
+  const profiles = patch.profiles.map((profile) => {
+    const saved = missingKeys.has(profile.id) && current.profiles.find((item) => item.id === profile.id)
+    return saved && saved.apiKey && hasSameProfileTarget(saved, profile) ? { ...profile, apiKey: saved.apiKey } : profile
+  })
+  return normalizeSettings({ ...patch, profiles })
 }

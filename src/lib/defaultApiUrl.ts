@@ -1,7 +1,8 @@
 import type { ApiProfile, ReasoningEffort } from '../types'
 import { DEFAULT_STREAM_PARTIAL_IMAGES, REASONING_EFFORT_VALUES } from '../types'
-import { getNativeImageProvider, getProfileOptions, isBuiltInProvider } from '../providers/providerOptions'
-import { normalizeBaseUrl, normalizeNewApiBaseUrl } from './devProxy'
+import { supportsResponsesApi } from '../domain/image/modelCatalog'
+import { DEFAULT_FAL_BASE_URL, getNativeImageProvider, getProfileOptions, isBuiltInProvider } from '../providers/providerOptions'
+import { buildProfileApiUrl, normalizeBaseUrl, normalizeNewApiBaseUrl, shouldUseApiProxy } from './devProxy'
 
 export function normalizeStreamPartialImages(value: unknown, fallback: number | undefined = DEFAULT_STREAM_PARTIAL_IMAGES): number {
   const fallbackValue = fallback ?? DEFAULT_STREAM_PARTIAL_IMAGES
@@ -22,11 +23,48 @@ export function normalizeProfileBaseUrl(provider: string, value: string) {
   return normalizeBaseUrl(value, getNativeImageProvider(provider)?.apiVersion ?? 'v1')
 }
 
+export function getFalProxyUrl(baseUrl: string) {
+  const base = normalizeProfileBaseUrl('fal', baseUrl)
+  return base && base !== DEFAULT_FAL_BASE_URL ? base : undefined
+}
+
+function getProfileEndpoint(provider: string, baseUrl: string) {
+  if (provider !== 'fal') {
+    return buildProfileApiUrl({ provider, baseUrl }, 'models', null, false, getNativeImageProvider(provider)?.apiVersion)
+  }
+  const proxy = getFalProxyUrl(baseUrl)
+  if (!proxy) return null
+  const url = new URL(proxy, globalThis.location?.href)
+  url.hash = ''
+  return url.href
+}
+
+export function hasSameProfileEndpoint(provider: string, a: string, b: string): boolean {
+  if (a === b) return true
+  try {
+    return getProfileEndpoint(provider, a) === getProfileEndpoint(provider, b)
+  } catch {
+    return false
+  }
+}
+
+export function hasSameProfileTarget(profile: ApiProfile, target: Partial<ApiProfile>, source: 'profile' | 'link' = 'profile'): boolean {
+  if (target.provider !== undefined && target.provider !== profile.provider) return false
+  const canProxy = !isBuiltInProvider(profile.provider) || supportsResponsesApi(profile.provider)
+  const currentProxy = canProxy && shouldUseApiProxy(profile.apiProxy)
+  const nextProxy = canProxy && !(source === 'link' && target.apiProxy === false) && shouldUseApiProxy(target.apiProxy ?? profile.apiProxy)
+  if (currentProxy !== nextProxy) return false
+  return currentProxy || target.baseUrl === undefined || hasSameProfileEndpoint(profile.provider, profile.baseUrl, target.baseUrl)
+}
+
 export function parseProfileQuery(params: URLSearchParams, provider: string): Partial<ApiProfile> {
   const options = getProfileOptions(provider)
   const patch: Partial<ApiProfile> = {}
   const apiUrl = params.get('apiUrl')
-  if (apiUrl !== null) patch.baseUrl = normalizeProfileBaseUrl(provider, apiUrl)
+  if (apiUrl !== null) {
+    patch.baseUrl = normalizeProfileBaseUrl(provider, apiUrl)
+    patch.apiProxy = false
+  }
   const apiKey = params.get('apiKey')
   if (apiKey !== null) patch.apiKey = apiKey.trim()
   const name = params.get('profileName')?.trim()
@@ -76,5 +114,6 @@ export function parseDefaultApiUrl(rawUrl: string): Partial<ApiProfile> & { base
   if (id !== null && !isBuiltInProvider(id)) throw new Error(`部署地址中的 provider「${id}」无效，请填写内置服务商 ID`)
   const provider = id ?? 'openai'
   const patch = parseProfileQuery(params, provider)
+  delete patch.apiProxy
   return { ...patch, ...(id && { provider: id }), baseUrl: patch.baseUrl ?? normalizeProfileBaseUrl(provider, url.split(/[?#]/, 1)[0]) }
 }

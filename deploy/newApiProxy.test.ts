@@ -2,7 +2,12 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-describe('Docker New API 代理', () => {
+describe('Docker Nginx 配置', () => {
+  it('跨站请求只发送来源站点', () => {
+    const config = readFileSync(new URL('./nginx.conf', import.meta.url), 'utf8')
+    expect(config).toMatch(/^    add_header Referrer-Policy "strict-origin-when-cross-origin" always;$/m)
+  })
+
   it.each(['/api-proxy/', '/api-proxy/new-api/v1/', '/api-proxy/new-api/v1beta/models/'])('%s 限制请求方法', (path) => {
     const config = readFileSync(new URL('./nginx.conf', import.meta.url), 'utf8')
     const block = config.split(`location ${path} {`)[1]

@@ -25,6 +25,17 @@ describe('parseImportLink', () => {
     }
   })
 
+  it('识别应用生成的无地址、无 Key 的 fal 配置链接', () => {
+    const profile = normalizeSettings({ profiles: [{ provider: 'fal', baseUrl: '', model: 'example/image' }] }).profiles[0]
+    const url = createProfileImportUrl('https://example.test/', profile, undefined, {
+      includeApiKey: false, useNewApiAddress: false, useNewApiKey: false, useNewApiModel: false,
+    })
+    const params = parseImportLink(url)
+    expect(params?.get('apiUrl')).toBe('')
+    expect(params?.has('apiKey')).toBe(false)
+    expect(params?.get('model')).toBe('example/image')
+  })
+
   it('识别 deep link', () => {
     expect(parseImportLink('gpt-image-playground://?apiUrl={address}&apiKey={key}&model={model}')?.get('model')).toBe('{model}')
     expect(parseImportLink('gpt-image-playground://?apiKey=sk-1')).not.toBeNull()
@@ -41,6 +52,7 @@ describe('parseImportLink', () => {
       'https://example.com/?model=gpt-4',
       'https://example.com/?provider=google',
       'https://example.com/?provider=fal&topic=art',
+      'https://example.com/?provider=fal&apiUrl=&model=%20',
       'https://example.com/?provider=fal&apiKey=',
       'https://example.com/?provider=google&model=gemini-example',
       'https://example.com/?provider=other&model=example',

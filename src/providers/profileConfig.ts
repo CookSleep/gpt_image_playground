@@ -1,17 +1,18 @@
 import type { ApiMode, ApiProfile, ApiProvider, AppSettings, CustomProviderDefinition } from '../types'
 import { DEFAULT_STREAM_PARTIAL_IMAGES } from '../types'
 import { customProviderSupportsNativeTransparentBackground } from '../domain/image/customCapabilities'
-import { DEFAULT_IMAGES_MODEL, getImageModelFamily, supportsResponsesApi } from '../domain/image/modelCatalog'
+import { DEFAULT_IMAGES_MODEL, getImageModelFamily, isGptImageModel, supportsResponsesApi } from '../domain/image/modelCatalog'
 import { normalizeProfileBaseUrl, normalizeReasoningEffort, normalizeStreamPartialImages, parseDefaultApiUrl } from '../lib/defaultApiUrl'
 import { normalizeNewApiBaseUrl, shouldUseApiProxy } from '../lib/devProxy'
 import { isImportableConfigUrl } from '../lib/importableConfigUrl'
 import { isRecord } from '../lib/isRecord'
 import { isTauri } from '../lib/platform'
+import { isPresetConfigOnlyEnabled, isPresetProfile } from '../lib/presetRegistry'
 import { readRuntimeEnv } from '../lib/runtimeEnv'
 import { getCustomProviderIds, remapStoredProviderIds, normalizeCustomProviderDefinitions, SUB2API_PROVIDER } from './customProviderSchema'
-import { BUILT_IN_PROVIDER_IDS, getNativeImageProvider, getProfileOptions, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
+import { BUILT_IN_PROVIDER_IDS, DEFAULT_FAL_BASE_URL, getNativeImageProvider, getProfileOptions, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
 
-export { BUILT_IN_PROVIDER_IDS, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
+export { BUILT_IN_PROVIDER_IDS, DEFAULT_FAL_BASE_URL, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
 
 type ApiProfileProviderDraft = NonNullable<ApiProfile['providerDrafts']>[ApiProvider]
 
@@ -26,7 +27,6 @@ const OPENAI_DEFAULTS = !DEFAULT_API_URL_PATCH?.provider || DEFAULT_API_URL_PATC
 export const DEFAULT_BASE_URL = OPENAI_DEFAULTS?.baseUrl ?? (DEFAULT_API_URL_PATCH ? OPENAI_DEFAULT_BASE_URL : '')
 export { DEFAULT_IMAGES_MODEL } from '../domain/image/modelCatalog'
 export const DEFAULT_RESPONSES_MODEL = 'gpt-6.1-sol'
-export const DEFAULT_FAL_BASE_URL = 'https://fal.run'
 export const DEFAULT_FAL_MODEL = 'openai/gpt-image-2'
 export const DEFAULT_FAL_MODEL_LIST = [
   'openai/gpt-image-2.6/sunburst',
@@ -74,7 +74,7 @@ export function createDefaultOpenAIProfile(overrides: Partial<ApiProfile> = {}):
     name: OPENAI_DEFAULTS?.name ?? '默认',
     provider: 'openai',
     baseUrl: DEFAULT_BASE_URL,
-    apiKey: OPENAI_DEFAULTS?.apiKey ?? '',
+    apiKey: '',
     model: OPENAI_DEFAULTS?.model ?? getDefaultModelForMode(apiMode),
     imageGenerationModel: OPENAI_DEFAULTS?.imageGenerationModel ?? DEFAULT_IMAGES_MODEL,
     timeout: OPENAI_DEFAULTS?.timeout ?? DEFAULT_API_TIMEOUT,
@@ -93,7 +93,9 @@ export function createDefaultOpenAIProfile(overrides: Partial<ApiProfile> = {}):
 }
 
 export function createDefaultDeploymentProfile(): ApiProfile {
-  if (!DEFAULT_API_URL_PATCH?.provider || DEFAULT_API_URL_PATCH.provider === 'openai') return createDefaultOpenAIProfile()
+  if (!DEFAULT_API_URL_PATCH?.provider || DEFAULT_API_URL_PATCH.provider === 'openai') {
+    return createDefaultOpenAIProfile({ apiKey: DEFAULT_API_URL_PATCH?.apiKey ?? '' })
+  }
   return normalizeApiProfile({
     id: DEFAULT_OPENAI_PROFILE_ID, name: '默认', imageGenerationModel: DEFAULT_IMAGES_MODEL, ...DEFAULT_API_URL_PATCH,
   })
@@ -285,9 +287,9 @@ export function normalizeApiProfile(
   const apiMode: ApiMode = options.apiModes.includes('responses') && record.apiMode === 'responses' ? 'responses' : 'images'
   const nativeProvider = getNativeImageProvider(provider)
   const providerFallback = nativeProvider
-    ? { baseUrl: nativeProvider.baseUrl, apiKey: '', apiProxy: false, model: nativeProvider.model, transparentBackgroundMethod: nativeProvider.nativeTransparent ? 'api' as const : 'local' as const, ...fallback }
+    ? { baseUrl: nativeProvider.baseUrl, apiProxy: false, model: nativeProvider.model, transparentBackgroundMethod: nativeProvider.nativeTransparent ? 'api' as const : 'local' as const, ...fallback }
     : provider === 'new-api' || provider === 'sb2api-async'
-    ? { baseUrl: provider === 'new-api' ? '' : DEFAULT_BASE_URL, apiKey: '', model: getDefaultModelForMode(apiMode), streamImages: getDefaultStreamImages(provider, apiMode), transparentBackgroundMethod: 'api' as const, ...fallback }
+    ? { baseUrl: provider === 'new-api' ? '' : DEFAULT_BASE_URL, model: getDefaultModelForMode(apiMode), streamImages: getDefaultStreamImages(provider, apiMode), transparentBackgroundMethod: 'api' as const, ...fallback }
     : customProviderIds.has(provider)
     ? { transparentBackgroundMethod: 'local' as const, ...fallback }
     : fallback
@@ -308,7 +310,7 @@ export function normalizeApiProfile(
     description: typeof record.description === 'string' && record.description.trim() ? record.description : undefined,
     provider,
     baseUrl: provider === 'fal' ? rawBaseUrl.trim().replace(/\/+$/, '') : rawBaseUrl,
-    apiKey: typeof record.apiKey === 'string' ? record.apiKey : defaults.apiKey,
+    apiKey: typeof record.apiKey === 'string' ? record.apiKey : '',
     model: (typeof record.model === 'string' && normalizeModelList(record.model)) || defaults.model,
     selectedModel: typeof record.selectedModel === 'string' && record.selectedModel.trim() ? record.selectedModel.trim() : undefined,
     showInModelList: record.showInModelList === true ? true : undefined,
@@ -408,6 +410,7 @@ export function resolveApiProfileModel(profile: ApiProfile, preferred?: string, 
   const models = splitModelList(profile.model)
   const model = [preferred, profile.selectedModel].find((item) => item && models.includes(item)) ?? models[0] ?? profile.model
   const resolved = { ...profile, model }
+  if (models.length > 1 && resolved.apiMode === 'responses' && isGptImageModel(model)) return { ...resolved, apiMode: 'images' }
   const family = getImageModelFamily(resolved)
   if (family) {
     return { ...resolved, apiMode: 'images', codexCli: false, streamImages: false, transparentBackgroundMethod: family === 'seedream' && (!customProvider || customProviderSupportsNativeTransparentBackground(customProvider, model)) ? resolved.transparentBackgroundMethod : 'local' }
@@ -442,7 +445,9 @@ export function getApiProfileModelGroups(
 ): ApiProfileModelGroup[] {
   const normalized = normalizeProfileCollection(settings)
   const currentId = activeProfileId ?? normalized.activeProfileId
+  const presetOnly = isPresetConfigOnlyEnabled()
   const groups = normalized.profiles
+    .filter((profile) => !presetOnly || isPresetProfile(profile.id))
     .filter((profile) => profile.id === currentId || (canSwitchProfile && profile.showInModelList))
     .map((profile) => ({
       profileId: profile.id,

@@ -84,8 +84,12 @@ function getImageModelFamilyById(id: string): ImageModelFamily {
   return null
 }
 
+export function isGptImageModel(model: string) {
+  return /(?:^|\/)gpt-image-/i.test(model)
+}
+
 export function isAgentTextModel(model: string) {
-  return !getImageModelFamilyById(model) && !/(?:^|\/)gpt-image-/i.test(model)
+  return !getImageModelFamilyById(model) && !isGptImageModel(model)
 }
 
 export function supportsResponsesApi(provider: string) {

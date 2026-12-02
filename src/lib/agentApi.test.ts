@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
 import { createDefaultOpenAIProfile } from '../providers/profileConfig'
-import { getActiveApiProfile, normalizeSettings, DEFAULT_SETTINGS } from '../store/settingsSchema'
+import { getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile, normalizeSettings, DEFAULT_SETTINGS } from '../store/settingsSchema'
 import { callImageApi } from '../providers/registry'
 import { PROMPT_REWRITE_GUARD_PREFIX } from '../providers/imagePipeline'
 import { prepareAgentImageRequest } from '../domain/image'
@@ -286,6 +286,28 @@ describe('callAgentResponsesApi', () => {
     expect(body.tools[0].quality).toBeUndefined()
     expect(body.tools[0].moderation).toBeUndefined()
     expect(body.instructions).toContain('Start every image prompt with exactly "Generate at 1024x1024 resolution." followed by a space.')
+  })
+
+  it('混合 Agent 共用一个 Responses 配置时，按文本和图像模型分别发送请求', async () => {
+    const imageModel = 'gpt-image-2.6-sunburst'
+    const textModel = 'gpt-6.1-sol'
+    const config = normalizeSettings({ agentApiConfigMode: 'hybrid', agentTextProfileId: 'mixed', agentImageProfileId: 'mixed',
+      profiles: [{ id: 'mixed', provider: 'new-api', apiMode: 'responses', model: [textModel, imageModel].join(', '),
+        selectedModel: imageModel, baseUrl: 'https://example.test', apiKey: 'example', streamImages: false }],
+    })
+    expect(config.profiles[0].apiMode).toBe('responses')
+    expect(getActiveApiProfile(config)).toMatchObject({ apiMode: 'images', model: imageModel })
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ output: [{ type: 'function_call', name: 'generate_image', call_id: 'image', arguments: '{"prompt":"画猫"}' }] }))
+      .mockResolvedValueOnce(Response.json({ data: [{ b64_json: 'YQ==' }] }))
+    const response = await callAgentResponsesApi({ settings: config, profile: getAgentTextApiProfile(config)!, params: DEFAULT_PARAMS, input: '画猫' })
+    const prepared = prepareAgentImageRequest(config, getAgentImageApiProfile(config)!, DEFAULT_PARAMS, 0, false)
+    const prompt = JSON.parse(String(response.outputItems?.[0].arguments)).prompt
+    await callImageApi({ settings: config, prepared, params: DEFAULT_PARAMS, agent: true, prompt, inputImageDataUrls: [] })
+    expect(fetch.mock.calls.map(([url, init]) => [url, JSON.parse(String(init?.body)).model])).toEqual([
+      ['https://example.test/v1/responses', textModel],
+      ['https://example.test/v1/images/generations', imageModel],
+    ])
   })
 
   it.each(['openai', 'custom-example'])('混合 Agent 按 %s 图像请求的尺寸注入一次提示词', async (provider) => {

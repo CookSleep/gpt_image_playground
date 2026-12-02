@@ -15,6 +15,8 @@ export interface PersistedAppState {
   previousPresetConfig?: PresetConfig | null
   dismissedPresetProfileIds?: string[]
   dismissedPresetProviderIds?: string[]
+  /** 按 [任务 ID] 或 [会话 ID, 回合 ID] 记录尚待写回历史库的配置引用。 */
+  pendingProfileReferences?: Record<string, { from: string; to: string }>
   pendingTaskProviderMigration?: { providers: Record<string, string>; taskIds?: string[] }
   params: TaskParams
   prompt?: string
@@ -81,6 +83,7 @@ export function createPersistedState(state: PersistedStateSource, includeLegacyA
     previousPresetConfig: state.previousPresetConfig ?? null,
     dismissedPresetProfileIds: state.dismissedPresetProfileIds ?? [],
     dismissedPresetProviderIds: state.dismissedPresetProviderIds ?? [],
+    ...(state.pendingProfileReferences && { pendingProfileReferences: state.pendingProfileReferences }),
     ...(state.pendingTaskProviderMigration && { pendingTaskProviderMigration: state.pendingTaskProviderMigration }),
     params: state.params,
     ...(settings.persistInputOnRestart && (state.appMode === 'gallery' || galleryInputDraft)
@@ -195,6 +198,10 @@ export function normalizePersistedState(
       dismissedPresetProviderIds: normalizeStringArray(persistedState.dismissedPresetProviderIds, fallback.dismissedPresetProviderIds ?? [])
         .map((id) => renamed.get(id) ?? id),
       pendingTaskProviderMigration,
+      pendingProfileReferences: isPlainRecord(persistedState.pendingProfileReferences)
+        ? Object.fromEntries(Object.entries(persistedState.pendingProfileReferences).filter((entry): entry is [string, { from: string; to: string }] =>
+            isPlainRecord(entry[1]) && typeof entry[1].from === 'string' && typeof entry[1].to === 'string'))
+        : undefined,
       params: isPlainRecord(persistedState.params) ? normalizeStoredTaskParams(persistedState.params, fallback.params) : fallback.params,
       dismissedCodexCliPrompts: normalizeStringArray(persistedState.dismissedCodexCliPrompts, fallback.dismissedCodexCliPrompts),
       appMode,

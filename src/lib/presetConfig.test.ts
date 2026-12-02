@@ -23,6 +23,19 @@ describe('preset config policy', () => {
     expect(policy.getDefaultPresetProfileId()).toBe('preset-a')
   })
 
+  it.each([true, false])('首页模型列表遵守仅预置开关 %s', async (only) => {
+    vi.stubEnv('VITE_SHOW_PRESET_CONFIG_ONLY', String(only))
+    const { normalizeSettings, getApiProfileModelGroups } = await import('../providers')
+    const policy = await import('./presetConfig')
+    const settings = normalizeSettings({ profiles: [
+      { id: 'preset' }, { id: 'local', showInModelList: true }, { id: 'other-preset', showInModelList: true },
+    ] })
+    policy.setPresetConfig({ customProviders: [], profiles: settings.profiles.filter((p) => p.id !== 'local') })
+    expect(getApiProfileModelGroups(settings).map((group) => group.profileId))
+      .toEqual(only ? ['preset', 'other-preset'] : ['preset', 'local', 'other-preset'])
+    expect(getApiProfileModelGroups(settings, 'local', false).map((group) => group.profileId)).toEqual(only ? [] : ['local'])
+  })
+
   it('exposes an optional Markdown description for preset profiles', async () => {
     const { createDefaultOpenAIProfile } = await import('../providers')
     const policy = await import('./presetConfig')

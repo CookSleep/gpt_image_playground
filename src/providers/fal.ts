@@ -1,6 +1,6 @@
 import { createFalClient } from '@fal-ai/client'
 import type { CustomProviderDefinition, ApiProfile, FalApiResponse, TaskParams } from '../types'
-import { DEFAULT_FAL_BASE_URL } from './profileConfig'
+import { getFalProxyUrl } from '../lib/defaultApiUrl'
 import { parseImageSearchGrounding } from '../lib/imageSearch'
 import { apiFetch } from '../lib/platform'
 import { parseImageDimensions } from '../lib/size'
@@ -33,13 +33,12 @@ function mapFalEndpoint(model: string, isEdit: boolean): string {
 }
 
 function createProfileFalClient(profile: ApiProfile) {
-  const baseUrl = profile.baseUrl.trim().replace(/\/+$/, '') || DEFAULT_FAL_BASE_URL
   return createFalClient({
     credentials: profile.apiKey,
     suppressLocalCredentialsWarning: true,
     // fal 的类型要求接受 RequestInfo，但 SDK 内部只传字符串 URL
     fetch: apiFetch as typeof fetch,
-    ...(baseUrl !== DEFAULT_FAL_BASE_URL ? { proxyUrl: baseUrl } : {}),
+    proxyUrl: getFalProxyUrl(profile.baseUrl),
   })
 }
 
@@ -190,9 +189,7 @@ export function getFalErrorMessage(err: unknown): string | null {
 }
 
 function getFalCustomBaseUrlLabel(profile: ApiProfile): string | null {
-  const base = profile.baseUrl.trim().replace(/\/+$/, '')
-  if (!base || base === DEFAULT_FAL_BASE_URL) return null
-  return base.replace(/^https?:\/\//, '')
+  return getFalProxyUrl(profile.baseUrl)?.replace(/^https?:\/\//, '') ?? null
 }
 
 export async function getFalQueuedImageResult(
@@ -246,8 +243,7 @@ export async function callFalAiImageApi(opts: CallApiOptions, profile: ApiProfil
 }
 
 export async function fetchFalModels(profile: ApiProfile, signal: AbortSignal, mapping?: CustomProviderDefinition['modelList']): Promise<string[]> {
-  const base = profile.baseUrl.trim()
-  const useProxy = base && base.replace(/\/+$/, '') !== DEFAULT_FAL_BASE_URL
+  const proxy = getFalProxyUrl(profile.baseUrl)
   const apiKey = profile.apiKey.trim()
   const headers: Record<string, string> = apiKey ? { Authorization: `Key ${apiKey}` } : {}
   return fetchPaginatedModels({
@@ -259,5 +255,5 @@ export async function fetchFalModels(profile: ApiProfile, signal: AbortSignal, m
     nextCursorPath: 'next_cursor',
     cursorParam: 'cursor',
     signal,
-  }, useProxy ? (target, init) => apiFetch(base, { ...init, headers: { ...headers, 'x-fal-target-url': target } }) : apiFetch)
+  }, proxy ? (target, init) => apiFetch(proxy, { ...init, headers: { ...headers, 'x-fal-target-url': target } }) : apiFetch)
 }

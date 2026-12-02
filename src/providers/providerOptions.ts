@@ -1,6 +1,8 @@
 import type { BuiltInApiProvider } from '../types'
 import type { ProviderFeatures } from './types'
 
+export const DEFAULT_FAL_BASE_URL = 'https://fal.run'
+
 export const NATIVE_IMAGE_PROVIDERS = {
   google: { name: 'Google', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', apiVersion: 'v1beta', nativeTransparent: false, model: 'gemini-nano-banana-2.1' },
   bytedance: { name: '字节跳动', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3/', apiVersion: 'v3', nativeTransparent: true, model: 'doubao-seedream-5-5-261028' },

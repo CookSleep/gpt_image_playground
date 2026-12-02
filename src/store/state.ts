@@ -5,6 +5,7 @@ import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, Batch
 import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SETTINGS, getAgentImageApiProfile, getAgentTextApiProfile, normalizeSettings } from './settingsSchema'
 import { isAgentTextApiProfile, validateApiProfile } from '../providers/profileConfig'
+import { remapProfileHistory } from '../lib/profileHistory'
 import { mergePresetImportedSettings } from '../providers/presetMerge'
 import { enforcePresetConfigPolicy, getPresetConfig, getPresetProfileIds, getPresetProviderIds, isPresetConfigDeletionPrevented, isPresetConfigParamsLocked, isPresetProviderDeletionPrevented } from '../lib/presetConfig'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
@@ -181,6 +182,7 @@ export interface AppState {
   // 设置
   settings: AppSettings
   previousPresetConfig: PresetConfig | null
+  pendingProfileReferences?: PersistedAppState['pendingProfileReferences']
   pendingTaskProviderMigration?: PersistedAppState['pendingTaskProviderMigration']
   setSettings: (s: Partial<AppSettings>) => void
   setPresetImportedSettings: (
@@ -369,6 +371,7 @@ export interface AppState {
 }
 
 export interface StoreRuntimeHooks {
+  persistMigratedProfileHistory: (tasks: TaskRecord[]) => Promise<void>
   deleteAgentRound: AppState['deleteAgentRound']
   deleteAgentAssistantMessage: AppState['deleteAgentAssistantMessage']
   /** 在移除会话前取消准备、恢复和执行中的任务。 */
@@ -542,6 +545,8 @@ export const useStore = create<AppState>()(
         }
       }),
       setPresetImportedSettings: async (importedSettings, transform) => {
+        let updatedTasks: TaskRecord[] = []
+        const references: NonNullable<AppState['pendingProfileReferences']> = {}
         set((state) => {
           const presetIds = getPresetProfileIds()
           const presetProviderIds = getPresetProviderIds()
@@ -558,24 +563,60 @@ export const useStore = create<AppState>()(
             dismissedPresetProfileIds: deletionPrevented ? [] : dismissedPresetProfileIds,
             dismissedPresetProviderIds: effectiveDismissedPresetProviderIds,
             previousPresetConfig: state.previousPresetConfig,
-            usedPresetProfileIds: state.tasks.flatMap((task) => task.apiProfileId ? [task.apiProfileId] : []),
+            usedPresetProfileIds: [
+              ...state.tasks.flatMap((task) => task.apiProfileId ? [task.apiProfileId] : []),
+              ...state.agentConversations.flatMap((conversation) => conversation.rounds.flatMap((round) => round.textProfile ? [round.textProfile.id] : [])),
+            ],
           })
           const settings = normalizeSettings(enforcePresetConfigPolicy(
             normalizeSettings(transform?.(merged.settings) ?? merged.settings),
             { dismissedPresetProviderIds: effectiveDismissedPresetProviderIds },
           ))
-          const shouldClearReusedProfile = state.reusedTaskApiProfileId && settings.activeProfileId === state.reusedTaskApiProfileId
+          const ids = merged.migratedProfileIds
+          const history: Partial<AppState> = {}
+          if (ids.size) {
+            const remapped = remapProfileHistory(state.tasks, state.agentConversations, (profileId, ...recordIds) => {
+              const id = ids.get(profileId)
+              if (id) references[JSON.stringify(recordIds)] = { from: profileId, to: id }
+              return id
+            })
+            if (Object.keys(references).length) {
+              Object.assign(history, remapped)
+              history.pendingProfileReferences = { ...state.pendingProfileReferences, ...references }
+              updatedTasks = remapped.tasks.filter((task, index) => task !== state.tasks[index])
+            }
+            const privacy = state.privacyMode
+            const snapshotId = privacy?.inputSnapshot.reusedTaskApiProfileId
+            if (privacy && snapshotId && ids.has(snapshotId)) {
+              history.privacyMode = { ...privacy, inputSnapshot: { ...privacy.inputSnapshot, reusedTaskApiProfileId: ids.get(snapshotId)! } }
+            }
+          }
+          const reusedId = ids.get(state.reusedTaskApiProfileId ?? '') ?? state.reusedTaskApiProfileId
+          const shouldClearReusedProfile = reusedId && settings.activeProfileId === reusedId
           return {
             settings,
+            ...history,
             previousPresetConfig: getPresetConfig() ? merged.presetConfig : null,
             dismissedPresetProfileIds,
             dismissedPresetProviderIds,
-            reusedTaskApiProfileId: shouldClearReusedProfile ? null : state.reusedTaskApiProfileId,
+            reusedTaskApiProfileId: shouldClearReusedProfile ? null : reusedId,
             ...(shouldClearReusedProfile
               ? { reusedTaskApiProfileName: null, reusedTaskApiProfileMissing: false, reusedTaskApiModel: null }
               : {}),
           }
         })
+        if (Object.keys(references).length) {
+          try {
+            await getRuntimeHooks().persistMigratedProfileHistory(updatedTasks)
+            set((state) => {
+              const pending = Object.entries(state.pendingProfileReferences ?? {}).filter(([key, id]) => references[key] !== id)
+              return { pendingProfileReferences: pending.length ? Object.fromEntries(pending) : undefined }
+            })
+          } catch (err) {
+            console.warn('保存配置迁移后的历史记录失败', err)
+            get().showToast('历史配置引用将在下次启动时重新保存', 'warning')
+          }
+        }
       },
       dismissedCodexCliPrompts: [],
       dismissCodexCliPrompt: (key) => set((st) => ({

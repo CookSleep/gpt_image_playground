@@ -4,11 +4,12 @@ import { continueRecoveredAgentRound } from '../runtime/agentOrchestrator'
 import { setAgentRecoveryContinuationHandler } from '../runtime/asyncRecovery'
 import { deleteAgentAssistantMessageAndTasks, deleteAgentRoundAndTasks, removeMultipleTasks } from '../runtime/taskDeletion'
 import { deleteImageIfUnreferenced, endBatch } from './helpers'
-import { bindAgentConversationPersistence } from './persistence'
+import { bindAgentConversationPersistence, persistMigratedProfileHistory } from './persistence'
 import { registerStoreRuntimeHooks } from './state'
 
 bindAgentConversationPersistence()
 registerStoreRuntimeHooks({
+  persistMigratedProfileHistory,
   deleteAgentRound: deleteAgentRoundAndTasks,
   deleteAgentAssistantMessage: deleteAgentAssistantMessageAndTasks,
   onAgentConversationDeleted(conversation, tasks) {
