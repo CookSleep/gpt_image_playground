@@ -65,19 +65,34 @@ export function clearAgentConversations(): Promise<undefined> {
   return dbTransaction(STORE_AGENT_CONVERSATIONS, 'readwrite', (s) => s.clear())
 }
 
-export function replaceAgentConversations(conversations: AgentConversation[]): Promise<undefined> {
+function writeAgentConversations(conversations: AgentConversation[], deletedIds: string[] | null): Promise<undefined> {
   return openDB().then(
     (db) =>
       new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_AGENT_CONVERSATIONS, 'readwrite')
         const store = tx.objectStore(STORE_AGENT_CONVERSATIONS)
-        store.clear()
-        for (const conversation of conversations) store.put(conversation)
+        try {
+          if (deletedIds === null) store.clear()
+          else for (const id of deletedIds) store.delete(id)
+          for (const conversation of conversations) store.put(conversation)
+        } catch (err) {
+          tx.abort()
+          reject(err)
+          return
+        }
         tx.oncomplete = () => resolve(undefined)
         tx.onerror = () => reject(tx.error)
         tx.onabort = () => reject(tx.error)
       }),
   )
+}
+
+export function replaceAgentConversations(conversations: AgentConversation[]) {
+  return writeAgentConversations(conversations, null)
+}
+
+export function updateAgentConversations(conversations: AgentConversation[], deletedIds: string[]) {
+  return writeAgentConversations(conversations, deletedIds)
 }
 
 // ===== Images =====

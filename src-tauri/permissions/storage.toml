@@ -11,6 +11,7 @@ commands.allow = [
   "conversation_put",
   "conversations_clear",
   "conversations_replace",
+  "conversations_update",
   "image_get",
   "image_put",
   "image_delete",

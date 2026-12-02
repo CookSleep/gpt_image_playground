@@ -351,12 +351,22 @@ impl Storage {
         })
     }
 
-    /// 用给定列表整体替换对话，单个事务
-    pub fn replace_conversations(&self, conversations: &[Doc]) -> Result<()> {
+    /// 未指定删除列表时整体替换会话；增量更新和整体替换都在单个事务中提交。
+    pub fn write_conversations(
+        &self,
+        conversations: &[Doc],
+        deleted_ids: Option<&[String]>,
+    ) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         let now = now_ms();
-        tx.execute("DELETE FROM agent_conversations", [])?;
+        if let Some(ids) = deleted_ids {
+            for id in ids {
+                tx.execute("DELETE FROM agent_conversations WHERE id = ?1", [id])?;
+            }
+        } else {
+            tx.execute("DELETE FROM agent_conversations", [])?;
+        }
         for doc in conversations {
             put_doc(&tx, CONVERSATIONS, doc, now)?;
         }
@@ -607,6 +617,28 @@ mod tests {
     }
 
     #[test]
+    fn conversation_updates_keep_unrelated_rows_and_roll_back_deletions() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+        storage
+            .write_conversations(
+                &[doc("a", r#"{"id":"a"}"#), doc("b", r#"{"id":"b"}"#)],
+                None,
+            )
+            .unwrap();
+        let deleted = ["a".to_string()];
+        storage
+            .write_conversations(&[doc("c", r#"{"id":"c"}"#)], Some(&deleted))
+            .unwrap();
+        let stored = storage.docs_get_all(CONVERSATIONS).unwrap();
+        assert_eq!(stored, r#"[{"id":"b"},{"id":"c"}]"#);
+        assert!(storage
+            .write_conversations(&[doc("bad", "{")], Some(&["b".to_string()]))
+            .is_err());
+        assert_eq!(storage.docs_get_all(CONVERSATIONS).unwrap(), stored);
+    }
+
+    #[test]
     fn replace_conversations_is_atomic() {
         let dir = tempfile::tempdir().unwrap();
         let storage = Storage::open(dir.path()).unwrap();
@@ -614,7 +646,10 @@ mod tests {
             .doc_put(CONVERSATIONS, &doc("a", r#"{"id":"a"}"#))
             .unwrap();
         storage
-            .replace_conversations(&[doc("b", r#"{"id":"b"}"#), doc("c", r#"{"id":"c"}"#)])
+            .write_conversations(
+                &[doc("b", r#"{"id":"b"}"#), doc("c", r#"{"id":"c"}"#)],
+                None,
+            )
             .unwrap();
         assert_eq!(
             storage.docs_get_all(CONVERSATIONS).unwrap(),
@@ -622,7 +657,7 @@ mod tests {
         );
 
         let err = storage
-            .replace_conversations(&[doc("d", r#"{"id":"d"}"#), doc("e", "{bad")])
+            .write_conversations(&[doc("d", r#"{"id":"d"}"#), doc("e", "{bad")], None)
             .err()
             .unwrap();
         assert_eq!(err.code, "invalid_argument");

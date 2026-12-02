@@ -75,7 +75,7 @@ function putFile(cmd: string, id: string, dataUrl: string, meta: Record<string, 
 
 // ===== Tasks =====
 
-// 同一任务按提交顺序写入；会话整体替换与涉及会话的删除事务共用写入顺序。
+// 同一任务按提交顺序写入；会话写入与涉及会话的删除事务按提交顺序执行。
 const taskWrites = new Map<string, Promise<void>>()
 let tasksCleared = Promise.resolve()
 let conversationWrites = Promise.resolve()
@@ -148,6 +148,12 @@ export async function clearAgentConversations(): Promise<undefined> {
 export async function replaceAgentConversations(conversations: AgentConversation[]): Promise<undefined> {
   const args = { conversations: toDocs(conversations) }
   await queueDocumentMutation([], () => call('conversations_replace', args), true)
+  return undefined
+}
+
+export async function updateAgentConversations(conversations: AgentConversation[], deletedIds: string[]): Promise<undefined> {
+  const args = { conversations: toDocs(conversations), deletedIds: [...deletedIds] }
+  await queueDocumentMutation([], () => call('conversations_update', args), true)
   return undefined
 }
 

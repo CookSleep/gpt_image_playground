@@ -24,6 +24,7 @@ export const {
   putAgentConversation,
   clearAgentConversations,
   replaceAgentConversations,
+  updateAgentConversations,
   getImage,
   getImageMeta,
   updateImageDimensions,

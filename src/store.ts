@@ -37,7 +37,7 @@ import {
   getAllAgentConversations,
   putAgentConversation as dbPutAgentConversation,
   replaceAgentConversations,
-  clearAgentConversations as dbClearAgentConversations,
+  updateAgentConversations,
   getImage,
   getStoredImageThumbnail,
   getAllImageIds,
@@ -279,11 +279,7 @@ function getLatestAgentConversation(conversations: AgentConversation[]) {
 export function getPersistedState(state: AppState) {
   // 隐私模式中输入框已清空，仍保存进入前的输入，刷新后不丢失
   const source = state.privacyMode ? { ...state, ...state.privacyMode.inputSnapshot } : state
-  return createPersistedState(source, agentConversationMigrationPending && !agentConversationPersistenceReady)
-}
-
-async function replaceStoredAgentConversations(conversations: AgentConversation[]) {
-  await replaceAgentConversations(conversations.map(getPersistableAgentConversation))
+  return createPersistedState(source, agentConversationMigrationPending)
 }
 
 function getPersistableAgentConversation(conversation: AgentConversation): AgentConversation {
@@ -1238,36 +1234,67 @@ export const useStore = create<AppState>()(
   ),
 )
 
-let lastStoredAgentConversations = useStore.getState().agentConversations
-let agentConversationPersistRunning = false
-let agentConversationPersistQueued = false
+let pendingAgentConversations = new Map<string, AgentConversation | null>()
+let replaceAllAgentConversations = false
+let agentConversationWrite: Promise<void> | null = null
 
-async function flushAgentConversationsToIndexedDB() {
-  if (agentConversationPersistRunning) {
-    agentConversationPersistQueued = true
-    return
-  }
-
-  agentConversationPersistRunning = true
-  try {
-    do {
-      agentConversationPersistQueued = false
-      const conversations = useStore.getState().agentConversations
-      await replaceStoredAgentConversations(conversations)
-      lastStoredAgentConversations = conversations
-    } while (agentConversationPersistQueued || useStore.getState().agentConversations !== lastStoredAgentConversations)
-  } finally {
-    agentConversationPersistRunning = false
-  }
+function flushAgentConversations(replaceAll = false) {
+  if (replaceAll) replaceAllAgentConversations = true
+  if (agentConversationWrite) return agentConversationWrite
+  agentConversationWrite = Promise.resolve().then(async () => {
+    try {
+      while (replaceAllAgentConversations || pendingAgentConversations.size) {
+        const batch = pendingAgentConversations
+        const replace = replaceAllAgentConversations
+        pendingAgentConversations = new Map()
+        replaceAllAgentConversations = false
+        try {
+          if (replace) {
+            await replaceAgentConversations(getPersistableAgentConversations(useStore.getState().agentConversations))
+          } else {
+            const changed: AgentConversation[] = []
+            const deletedIds: string[] = []
+            for (const [id, conversation] of batch) {
+              if (conversation) changed.push(conversation)
+              else deletedIds.push(id)
+            }
+            await updateAgentConversations(getPersistableAgentConversations(changed), deletedIds)
+          }
+        } catch (err) {
+          // 写入期间到达的更新优先；失败批次留到下一次保存重试。
+          const retry = replaceAllAgentConversations || pendingAgentConversations.size > 0
+          pendingAgentConversations = new Map([...batch, ...pendingAgentConversations])
+          if (replace) replaceAllAgentConversations = true
+          if (!retry) throw err
+        }
+      }
+      if (agentConversationPersistenceReady && agentConversationMigrationPending) {
+        agentConversationMigrationPending = false
+        useStore.setState({})
+      }
+    } finally {
+      agentConversationWrite = null
+    }
+  })
+  return agentConversationWrite
 }
 
-useStore.subscribe((state) => {
-  if (state.agentConversations === lastStoredAgentConversations) return
-  if (!agentConversationPersistenceReady) {
-    agentConversationPersistQueued = true
-    return
+useStore.subscribe((state, previous) => {
+  if (state.agentConversations !== previous.agentConversations) {
+    const current = state.agentConversations
+    const before = previous.agentConversations
+    // 流式回复只替换原位置的会话，列表增删或重排时才按 ID 匹配。
+    const sameOrder = current.length === before.length && current.every((item, i) => item.id === before[i].id)
+    const byId = sameOrder ? null : new Map(before.map((item) => [item.id, item]))
+    current.forEach((item, i) => {
+      if (item !== (byId ? byId.get(item.id) : before[i])) pendingAgentConversations.set(item.id, item)
+      byId?.delete(item.id)
+    })
+    if (byId) for (const id of byId.keys()) pendingAgentConversations.set(id, null)
   }
-  void flushAgentConversationsToIndexedDB()
+  if (agentConversationPersistenceReady && !agentConversationWrite && (replaceAllAgentConversations || pendingAgentConversations.size)) {
+    void flushAgentConversations().catch((err) => console.warn('保存 Agent 会话失败', err))
+  }
 })
 
 // ===== Actions =====
@@ -1652,19 +1679,13 @@ export async function initStore() {
         ...(state.appMode === 'agent' ? restoreAgentInputDraftState(agentInputDrafts, activeAgentConversationId) : {}),
       }
     })
-    migrationWrites.push(replaceStoredAgentConversations(loadedAgentConversations))
   } else {
     useStore.setState({ agentConversationsLoaded: true })
   }
-  await Promise.all(migrationWrites)
-  const shouldRewritePersistedLocalState = agentConversationMigrationPending
   agentConversationPersistenceReady = true
-  agentConversationMigrationPending = false
-  if (agentConversationPersistQueued || useStore.getState().agentConversations !== lastStoredAgentConversations) {
-    await flushAgentConversationsToIndexedDB()
-  }
-  if (shouldRewritePersistedLocalState) {
-    useStore.setState({})
+  migrationWrites.push(flushAgentConversations())
+  for (const result of await Promise.allSettled(migrationWrites)) {
+    if (result.status === 'rejected') console.warn('启动时保存迁移数据失败', result.reason)
   }
   showSupportPromptForExistingLocalData(tasks)
   const state = useStore.getState()
@@ -4681,7 +4702,6 @@ export async function clearData(options: ClearOptions = { clearConfig: true, cle
     }
     setTasks([])
     await dbClearTasks()
-    await dbClearAgentConversations()
     await clearImages()
     clearImageCaches()
     setTasks([])
@@ -4692,6 +4712,7 @@ export async function clearData(options: ClearOptions = { clearConfig: true, cle
       supportPromptSkippedForImportedData: false,
       imageSourceUrls: {},
     })
+    await flushAgentConversations(true)
     clearInputImages()
     clearMaskDraft()
   }
@@ -5044,7 +5065,7 @@ export async function importData(input: File | File[], options: ImportOptions = 
           } : {}),
         }
       })
-      await replaceStoredAgentConversations(useStore.getState().agentConversations)
+      await flushAgentConversations()
       skipSupportPromptForImportedData(tasks)
       void scheduleMissingThumbnailBackfill(importedImageIds)
     }

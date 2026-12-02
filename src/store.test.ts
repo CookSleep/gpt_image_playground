@@ -45,9 +45,10 @@ vi.mock('./lib/db', () => {
       agentConversations.set(conversation.id, conversation)
       return conversation.id
     },
-    deleteAgentConversation: async (id: string) => {
-      agentConversations.delete(id)
-    },
+    updateAgentConversations: vi.fn(async (conversations: AgentConversation[], deletedIds: string[]) => {
+      for (const id of deletedIds) agentConversations.delete(id)
+      for (const conversation of conversations) agentConversations.set(conversation.id, conversation)
+    }),
     clearAgentConversations: async () => {
       agentConversations.clear()
     },
@@ -142,7 +143,7 @@ vi.mock('./lib/browserNotification', async (importOriginal) => ({
   showBrowserNotification: vi.fn(() => true),
 }))
 import { showBrowserNotification } from './lib/browserNotification'
-import { clearAgentConversations, clearImages, clearTasks, commitTaskDeletion, deleteImage as deleteDbImage, deleteTask as deleteDbTask, getAllAgentConversations, getAllImageIds, getAllTasks, getImage, getStoredImageThumbnail, putAgentConversation, putImage, putImageThumbnail, putTask as putDbTask, storeImageWithSize } from './lib/db'
+import { clearAgentConversations, clearImages, clearTasks, commitTaskDeletion, deleteImage as deleteDbImage, deleteTask as deleteDbTask, getAllAgentConversations, getAllImageIds, getAllTasks, getImage, getStoredImageThumbnail, putAgentConversation, updateAgentConversations, putImage, putImageThumbnail, putTask as putDbTask, storeImageWithSize } from './lib/db'
 import { callImageApi } from './lib/api'
 import { callAgentResponsesApi, callBatchImageSingle } from './lib/agentApi'
 import { getFalQueuedImageResult } from './lib/falAiImageApi'
@@ -1396,6 +1397,83 @@ describe('agent conversation persistence', () => {
       release.resolve()
       saving.mockRestore()
     }
+  })
+
+  it.each([false, true])('合并写入期间的流式消息和会话删除（首次写入失败 %s）', async (fail) => {
+    const active = agentConversation({ id: 'active' })
+    const history = agentConversation({ id: 'history' })
+    const removed = agentConversation({ id: 'removed', rounds: [{
+      id: 'round', index: 1, prompt: '待删除', userMessageId: 'message', inputImageIds: [], outputTaskIds: [],
+      status: 'done', error: null, createdAt: 1, finishedAt: 2,
+    }] })
+    useStore.setState({ agentConversations: [active, history] })
+    await initStore()
+    const external = agentConversation({ id: 'another-tab' })
+    await putAgentConversation(external)
+
+    const write = vi.mocked(updateAgentConversations)
+    const apply = write.getMockImplementation()!
+    const started = deferred<void>()
+    const release = deferred<void>()
+    write.mockClear().mockImplementationOnce(async (...args) => {
+      started.resolve()
+      await release.promise
+      if (fail) throw new Error('暂时无法写入')
+      return apply(...args)
+    })
+    const stream = (content: string) => useStore.setState((state) => ({
+      agentConversations: state.agentConversations.map((conversation) => conversation.id === active.id
+        ? { ...conversation, messages: [{ id: 'reply', roundId: 'round', role: 'assistant', content, createdAt: 1 }] }
+        : conversation),
+    }))
+    stream('第')
+    await started.promise
+    try {
+      stream('第一')
+      useStore.setState((state) => ({ agentConversations: [...state.agentConversations, removed] }))
+      await useStore.getState().deleteAgentRound(removed.id, 'round')
+      expect((await getAllAgentConversations()).some((item) => item.id === removed.id)).toBe(true)
+      await useStore.getState().deleteAgentConversation(removed.id)
+      stream('第一段')
+    } finally {
+      release.resolve()
+    }
+
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2))
+    expect(write.mock.calls.map(([changed, ids]) => [changed.map((item) => item.id), ids])).toEqual([
+      [[active.id], []],
+      [[active.id], [removed.id]],
+    ])
+    const stored = await getAllAgentConversations()
+    expect(stored.map((item) => item.id).sort()).toEqual([active.id, external.id, history.id].sort())
+    expect(stored.find((item) => item.id === active.id)?.messages[0].content).toBe('第一段')
+  })
+
+  it('清空会话时等待在途写入，并移除其他标签页写入的数据', async () => {
+    const active = agentConversation()
+    useStore.setState({ agentConversations: [active] })
+    await initStore()
+    await putAgentConversation(agentConversation({ id: 'another-tab' }))
+
+    const started = deferred<void>()
+    const release = deferred<void>()
+    const write = vi.mocked(updateAgentConversations)
+    const apply = write.getMockImplementation()!
+    write.mockImplementationOnce(async (...args) => {
+      started.resolve()
+      await release.promise
+      return apply(...args)
+    })
+    useStore.getState().renameAgentConversation(active.id, '最新标题')
+    await started.promise
+    const clearing = clearData({ clearTasks: true, clearConfig: false })
+    try {
+      await vi.waitFor(() => expect(useStore.getState().agentConversations).toEqual([]))
+    } finally {
+      release.resolve()
+    }
+    await clearing
+    expect(await getAllAgentConversations()).toEqual([])
   })
 
   it('restores active conversation and draft when localStorage no longer stores conversations', async () => {
@@ -3374,6 +3452,11 @@ describe('data import', () => {
       agentConversations: [localConversation],
       activeAgentConversationId: localConversation.id,
     })
+    await initStore()
+    const newer = { ...localConversation, title: '已保存的新标题' }
+    const another = agentConversation({ id: 'another' })
+    await putAgentConversation(newer)
+    await putAgentConversation(another)
 
     const imported = await importData(importFile({
       version: 3,
@@ -3387,6 +3470,7 @@ describe('data import', () => {
     expect(imported).toBe(true)
     expect(state.agentConversations.map((conversation) => conversation.id)).toEqual(['local-conversation', 'imported-conversation'])
     expect(state.activeAgentConversationId).toBe('local-conversation')
+    expect(await getAllAgentConversations()).toEqual(expect.arrayContaining([newer, another, expect.objectContaining({ id: importedConversation.id })]))
   })
 
   it('stores imported legacy agent conversations in IndexedDB without localStorage or image payloads', async () => {

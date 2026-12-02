@@ -8,7 +8,7 @@ vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }))
 
 import { getAllTasks, getImage, getImageMeta, getStoredImageThumbnail, hashDataUrl, putImage, putImageThumbnail, storeImageWithSize, updateImageDimensions } from './db'
 import { bytesToBase64 } from './dataUrl'
-import { clearTasks, deleteTask, commitTaskDeletion, dataUrlToPayload, putTask, putAgentConversation, replaceAgentConversations, clearAgentConversations, getAllAgentConversations } from './dbTauri'
+import { clearTasks, deleteTask, commitTaskDeletion, dataUrlToPayload, putTask, putAgentConversation, replaceAgentConversations, updateAgentConversations, clearAgentConversations, getAllAgentConversations } from './dbTauri'
 
 /** 按 Rust 侧的格式模拟 image_put / image_get：请求头带元数据，响应为长度前缀 + JSON + 文件内容 */
 function fakeFileBackend() {
@@ -213,14 +213,17 @@ describe('dbTauri', () => {
     expect(commands).toEqual(['task_put', operation === 'delete' ? 'task_delete' : operation === 'batch' ? 'tasks_commit_deletion' : 'tasks_clear', 'task_put'])
   })
 
-  it.each(['put', 'replace', 'clear'])('keeps later conversation %s after a deletion waiting for a task save', async (operation) => {
+  it.each(['put', 'replace', 'update', 'clear'])('keeps later conversation %s after a deletion waiting for a task save', async (operation) => {
     let release!: () => void
     const pending = new Promise<void>((resolve) => { release = resolve })
     const stored = new Map<string, string>()
-    invoke.mockImplementation(async (cmd: string, args?: { id?: string; data?: string; conversations?: Array<{ id: string; data: string }> }) => {
+    invoke.mockImplementation(async (cmd: string, args?: { id?: string; data?: string; conversations?: Array<{ id: string; data: string }>; deletedIds?: string[] }) => {
       if (cmd === 'task_put' && args?.id === 'slow') await pending
       if (cmd === 'conversations_replace' || cmd === 'conversations_clear') stored.clear()
-      if (cmd === 'tasks_commit_deletion' || cmd === 'conversations_replace') {
+      if (cmd === 'conversations_update') {
+        for (const id of args!.deletedIds!) stored.delete(id)
+      }
+      if (cmd === 'tasks_commit_deletion' || cmd === 'conversations_replace' || cmd === 'conversations_update') {
         for (const doc of args!.conversations!) stored.set(doc.id, doc.data)
       }
       if (cmd === 'conversation_put') stored.set(args!.id!, args!.data!)
@@ -230,17 +233,18 @@ describe('dbTauri', () => {
     const save = putTask({ id: 'slow' } as TaskRecord)
     const deletion = commitTaskDeletion(['slow'], [], [{ id: 'c', title: 'old' } as AgentConversation])
     const latest = { id: 'c', title: 'new' } as AgentConversation
-    const update = operation === 'put' ? putAgentConversation(latest)
+    const update = operation === 'update' ? updateAgentConversations([], ['c'])
+      : operation === 'put' ? putAgentConversation(latest)
       : operation === 'replace' ? replaceAgentConversations([latest]) : clearAgentConversations()
     const read = getAllAgentConversations()
     await putTask({ id: 'independent' } as TaskRecord)
     expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['task_put', 'task_put'])
     release()
     await Promise.all([save, deletion, update])
-    await expect(read).resolves.toEqual(operation === 'clear' ? [] : [latest])
+    await expect(read).resolves.toEqual(operation === 'clear' || operation === 'update' ? [] : [latest])
     expect(invoke.mock.calls.slice(2).map(([cmd]) => cmd)).toEqual([
       'tasks_commit_deletion',
-      operation === 'put' ? 'conversation_put' : operation === 'replace' ? 'conversations_replace' : 'conversations_clear',
+      operation === 'put' ? 'conversation_put' : `conversations_${operation}`,
       'conversations_get_all',
     ])
   })

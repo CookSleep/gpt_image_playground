@@ -136,7 +136,19 @@ pub async fn conversations_replace(
     state: State<'_, StorageState>,
     conversations: Vec<Doc>,
 ) -> Result<()> {
-    run(state, move |s| s.replace_conversations(&conversations)).await
+    run(state, move |s| s.write_conversations(&conversations, None)).await
+}
+
+#[tauri::command]
+pub async fn conversations_update(
+    state: State<'_, StorageState>,
+    conversations: Vec<Doc>,
+    deleted_ids: Vec<String>,
+) -> Result<()> {
+    run(state, move |s| {
+        s.write_conversations(&conversations, Some(&deleted_ids))
+    })
+    .await
 }
 
 #[tauri::command]

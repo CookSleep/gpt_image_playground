@@ -62,6 +62,7 @@ pub fn run() {
             storage::commands::conversation_put,
             storage::commands::conversations_clear,
             storage::commands::conversations_replace,
+            storage::commands::conversations_update,
             storage::commands::image_get,
             storage::commands::image_meta,
             storage::commands::image_dimensions_update,
