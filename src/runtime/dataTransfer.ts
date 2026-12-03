@@ -1,9 +1,10 @@
 import type { InputImage } from '../types'
 import { DEFAULT_PARAMS } from '../types'
-import { DEFAULT_SETTINGS } from '../store/settingsSchema'
+import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { validateCustomProviderIds } from '../providers/customProviderSchema'
 import { mergeImportedSettings } from '../providers/presetMerge'
-import { getPresetConfig, getPresetProfileIds, getPresetProviderIds } from '../lib/presetConfig'
+import { getPresetConfig, getPresetProfile, getPresetProfileIds, getPresetProviderIds, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked } from '../lib/presetConfig'
+import { hasSameProfileEndpoint, hasSameProfileTarget } from '../lib/defaultApiUrl'
 import {
   getAllTasks, clearTasks as dbClearTasks, getAllAgentConversations, getImage, getAllImageIds,
   putImage, putImageThumbnail, clearImages, storeImage,
@@ -421,7 +422,23 @@ export async function importData(
 
     const settingsManifests = options.importConfig ? selected.filter((part) => part.manifest.settings) : []
     if (options.importConfig && !options.importTasks && !settingsManifests.length) throw new ToastError('这份备份里没有配置')
-    for (const { manifest } of settingsManifests) validateCustomProviderIds(manifest.settings?.customProviders)
+    const paramsLocked = isPresetConfigParamsLocked()
+    const presetConfigOnly = isPresetConfigOnlyEnabled()
+    for (const { manifest } of settingsManifests) {
+      validateCustomProviderIds(manifest.settings?.customProviders)
+      if (!paramsLocked && !presetConfigOnly) continue
+      for (const profile of normalizeSettings(manifest.settings).profiles) {
+        const preset = getPresetProfile(profile.id)
+        if (!preset) continue
+        const sameTarget = paramsLocked
+          ? hasSameProfileTarget(preset, profile, 'link')
+            || (profile.provider === preset.provider && profile.apiProxy === preset.apiProxy && hasSameProfileEndpoint(preset.provider, preset.baseUrl, profile.baseUrl))
+          : preset.provider === profile.provider
+        if (!sameTarget) {
+          throw new Error(`备份中的配置「${profile.name}」与当前预置配置目标不一致`)
+        }
+      }
+    }
     const importedTasks = selected.flatMap((part) => part.manifest.tasks ?? [])
     const importedAgentConversations = selected.flatMap((part) => part.manifest.agentConversations ?? [])
     const hasTaskData = selected.some((part) => part.manifest.tasks != null || part.manifest.imageFiles != null)
@@ -575,7 +592,7 @@ export async function importData(
     }
     console.error('importData failed', e)
     const dialog = createErrorDialog('备份导入失败', e)
-    if (options.importConfig && dialog.message.includes('与内置服务商冲突')) {
+    if (options.importConfig && /与内置服务商冲突|与当前预置配置目标不一致/.test(dialog.message)) {
       dialog.message += '\n\n取消勾选「导入配置」后，仍可单独导入任务和图片。'
     }
     useStore.getState().setConfirmDialog(dialog)

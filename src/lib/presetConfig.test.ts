@@ -96,14 +96,17 @@ describe('preset config policy', () => {
     expect(policy.isPresetProviderDeletionPrevented('user-provider', enforced.profiles)).toBe(false)
   })
 
-  it.each(['VITE_LOCK_PRESET_CONFIG_PARAMS', 'VITE_SHOW_PRESET_CONFIG_ONLY'])('%s 恢复预置服务商时保留本地 Key', async (flag) => {
-    vi.stubEnv(flag, 'true')
+  it.each([true, false])('恢复预置服务商的地址和模型时保留本地 Key 和模型选择，锁定参数 %s', async (locked) => {
+    vi.stubEnv('VITE_LOCK_PRESET_CONFIG_PARAMS', String(locked))
+    vi.stubEnv('VITE_SHOW_PRESET_CONFIG_ONLY', String(!locked))
     const { normalizeSettings } = await import('../providers')
     const policy = await import('./presetConfig')
-    const local = normalizeSettings({ profiles: [{ id: 'preset', provider: 'openai', apiKey: 'local-key' }] })
-    const preset = { ...local.profiles[0], provider: 'new-api', apiKey: 'deployed-key' }
+    const local = normalizeSettings({ profiles: [{ id: 'preset', provider: 'fal', baseUrl: 'https://fal.run', model: 'fal-model, shared-model', selectedModel: 'shared-model', apiKey: 'local-key' }] })
+    const [preset] = normalizeSettings({ profiles: [{ id: 'preset', provider: 'new-api', baseUrl: 'https://example.test', model: 'preset-model, shared-model', apiKey: 'deployed-key' }] }).profiles
     policy.setPresetConfig({ customProviders: [], profiles: [preset] })
-    expect(policy.enforcePresetConfigPolicy(local).profiles).toMatchObject([{ id: preset.id, provider: 'new-api', apiKey: 'local-key' }])
+    expect(normalizeSettings(policy.enforcePresetConfigPolicy(local)).profiles).toMatchObject([{
+      id: preset.id, provider: 'new-api', baseUrl: preset.baseUrl, model: preset.model, selectedModel: 'shared-model', apiKey: 'local-key',
+    }])
   })
 
   it('allows removed presets to stay deleted by default', async () => {

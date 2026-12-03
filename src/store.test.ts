@@ -3974,6 +3974,77 @@ describe('data import', () => {
     expect((await getImage('backup-image'))?.dataUrl).toBe(importConfig ? undefined : 'data:image/png;base64,QQ==')
   })
 
+  it.each(['VITE_LOCK_PRESET_CONFIG_PARAMS', 'VITE_SHOW_PRESET_CONFIG_ONLY'])('%s 下在写入前拒绝目标冲突的备份，取消导入配置可恢复任务和图片', async (flag) => {
+    vi.stubEnv(flag, 'true')
+    vi.resetModules()
+    try {
+      const { importData, useStore } = await import('./store')
+      const { setPresetConfig } = await import('./lib/presetConfig')
+      const preset = createDefaultOpenAIProfile({ id: 'preset', provider: 'new-api', baseUrl: 'https://example.test', apiKey: 'local-key' })
+      setPresetConfig({ profiles: [preset], customProviders: [] })
+      const local = normalizeSettings({ profiles: [preset] })
+      useStore.setState({ settings: local, tasks: [], agentConversations: [] })
+      await clearTasks()
+      await clearImages()
+      const history = task({ outputImages: ['backup-image'] })
+      const file = importFile({
+        version: 3, exportedAt: new Date(0).toISOString(),
+        settings: normalizeSettings({ profiles: [createDefaultOpenAIProfile({ id: preset.id, name: '备份配置', apiKey: 'backup-key' })] }),
+        tasks: [history], imageFiles: { 'backup-image': { path: 'images/backup.png' } },
+      }, { 'images/backup.png': new Uint8Array([65]) })
+
+      expect(await importData(file)).toBe(false)
+      expect(useStore.getState().confirmDialog).toMatchObject({
+        title: '备份导入失败',
+        message: '备份中的配置「备份配置」与当前预置配置目标不一致。\n\n取消勾选「导入配置」后，仍可单独导入任务和图片。',
+      })
+      expect(await getAllTasks()).toEqual([])
+      expect(await getImage('backup-image')).toBeUndefined()
+      expect(useStore.getState().settings).toEqual(local)
+
+      expect(await importData(file, { importConfig: false, importTasks: true })).toBe(true)
+      expect(await getAllTasks()).toEqual([history])
+      expect((await getImage('backup-image'))?.dataUrl).toBe('data:image/png;base64,QQ==')
+      expect(useStore.getState().settings).toEqual(local)
+    } finally {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    }
+  })
+
+  it('强制代理且锁定预置时拒绝直连备份并允许导回同目标备份', async () => {
+    vi.stubEnv('VITE_LOCK_PRESET_CONFIG_PARAMS', 'true')
+    vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+    vi.stubEnv('VITE_API_PROXY_LOCKED', 'true')
+    vi.resetModules()
+    try {
+      const { importData, useStore } = await import('./store')
+      const { setPresetConfig } = await import('./lib/presetConfig')
+      const preset = createDefaultOpenAIProfile({ id: 'preset', baseUrl: 'https://proxy.example.test/v1', apiProxy: false, apiKey: 'local-key' })
+      setPresetConfig({ profiles: [preset], customProviders: [] })
+      const local = normalizeSettings({ profiles: [preset] })
+      useStore.setState({ settings: local, tasks: [], agentConversations: [] })
+      const direct = importFile({
+        version: 3, exportedAt: new Date(0).toISOString(),
+        settings: normalizeSettings({ profiles: [createDefaultOpenAIProfile({ id: preset.id, baseUrl: 'https://direct.example.test/v1', apiProxy: false, apiKey: 'direct-key' })] }),
+        tasks: [], imageFiles: {},
+      })
+      expect(await importData(direct, { importConfig: true, importTasks: false })).toBe(false)
+      expect(useStore.getState().settings.profiles[0].apiKey).toBe('local-key')
+
+      const own = importFile({
+        version: 3, exportedAt: new Date(0).toISOString(),
+        settings: normalizeSettings({ profiles: [createDefaultOpenAIProfile({ id: preset.id, baseUrl: preset.baseUrl, apiProxy: false, apiKey: 'restored-key' })] }),
+        tasks: [], imageFiles: {},
+      })
+      expect(await importData(own, { importConfig: true, importTasks: false })).toBe(true)
+      expect(useStore.getState().settings.profiles[0].apiKey).toBe('restored-key')
+    } finally {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    }
+  })
+
   it('rejects an incomplete multipart backup before importing data', async () => {
     await clearTasks()
     const part1 = importFile({

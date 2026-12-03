@@ -24,11 +24,11 @@ export function enforcePresetConfigPolicy(
   const profiles = settings.profiles.map((profile) => {
     const preset = presetProfilesById.get(profile.id)
     if (!preset) return profile.isDefault ? { ...profile, isDefault: undefined } : profile
+    const restorePreset = paramsLocked || (presetConfigOnly && preset.provider !== profile.provider)
     return {
-      ...(paramsLocked ? preset : profile),
+      ...(restorePreset ? preset : profile),
       apiKey: profile.apiKey,
       selectedModel: profile.selectedModel,
-      provider: paramsLocked || presetConfigOnly ? preset.provider : profile.provider,
       isDefault: profile.id === defaultPresetProfileId ? true : undefined,
     }
   })
