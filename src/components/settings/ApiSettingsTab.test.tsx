@@ -20,6 +20,8 @@ it.each<[ApiMode, string, string, boolean]>([
     showApiKey={false} setShowApiKey={vi.fn()} updateActiveProfile={vi.fn()} commitSettings={vi.fn()}
     onEditProvider={vi.fn()} onOpenModelList={vi.fn()} onCopyImportUrl={vi.fn()}
   />)
+  expect(html.includes('>模型 ID<')).toBe(true)
+  expect(html.includes('Images API 直接请求图像模型；Responses API 由文本模型调用图像生成工具。')).toBe(true)
   expect(html.includes('>推理强度<')).toBe(apiMode === 'responses')
   expect(html.includes('aria-label="图像模型 ID"')).toBe(apiMode === 'responses')
   expect(html.includes('aria-label="SVG 编写模型 ID"')).toBe(svg)

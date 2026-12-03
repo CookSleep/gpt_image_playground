@@ -316,14 +316,14 @@ export default function ApiSettingsTab({
             className="w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50"
           />
         <div data-selectable-text className="mt-1.5 text-xs leading-6 text-gray-500 dark:text-gray-500">
-            {activeProfile.provider === 'new-api' ? '此选项用于 GPT Image。Gemini、Grok 和 Seedream 直接调用各自的图像接口。' : 'Images API 直接请求图像模型；Responses API 由文本模型调用图像生成工具。'}支持通过链接参数导入：<code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">?apiMode=images</code> 或 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">?apiMode=responses</code>。
+            Images API 直接请求图像模型；Responses API 由文本模型调用图像生成工具。{activeProfile.provider === 'new-api' ? '此选项用于 GPT Image，Gemini、Grok 和 Seedream 直接调用各自的原生图像接口。' : ''}支持通过链接参数导入：<code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">?apiMode=images</code> 或 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">?apiMode=responses</code>。
           </div>
         </div>
       )}
 
       <div className="block">
         <div className="mb-1.5 flex items-center justify-between gap-3 text-sm text-gray-600 dark:text-gray-300">
-          <span>{isResponsesProfile ? '文本模型 ID' : '模型 ID'}</span>
+          <span>{isResponsesProfile && activeProfile.provider !== 'new-api' ? '文本模型 ID' : '模型 ID'}</span>
           {features.modelList && (
             <button type="button" disabled={activeProfileLocked} onClick={(event) => {
               event.currentTarget.focus()
@@ -334,7 +334,7 @@ export default function ApiSettingsTab({
         </div>
         <ModelIdInput
           key={`${activeProfile.id}-model`}
-          aria-label={isResponsesProfile ? '文本模型 ID' : '模型 ID'}
+          aria-label={isResponsesProfile && activeProfile.provider !== 'new-api' ? '文本模型 ID' : '模型 ID'}
           value={activeProfile.model}
           onChange={(value) => updateActiveProfile({ model: value })}
           onBlur={(value) => updateActiveProfile({ model: value }, true)}
@@ -347,16 +347,16 @@ export default function ApiSettingsTab({
               content="支持 [GPT Image](https://fal.ai/explore/search?q=gpt-image)、[Gemini（Nano Banana）](https://fal.ai/explore/search?q=nano-banana)、[Grok](https://fal.ai/explore/search?q=grok-imagine-image) 和 [Seedream 5.5](https://fal.ai/explore/search?q=seedream)，点击模型名称查看相关模型 ID，添加参考图后自动使用编辑接口。"
               className="!text-xs !leading-6"
             />
-          ) : activeProfile.provider === 'new-api' ? (
-            <>填写令牌可用的模型 ID。GPT Image 使用所选 API 接口，Responses 模式填写调用图像工具的文本模型 ID。Gemini、Grok 和 Seedream 5.5 按模型自动路由。</>
+          ) : activeProfile.provider === 'new-api' && isResponsesProfile ? (
+            <>填写用于调用图像工具的文本模型（如 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{DEFAULT_RESPONSES_MODEL}</code>），也可同时填入 GPT Image、Gemini、Grok 和 Seedream 5.5 图像模型。</>
           ) : !features.openAICompatible ? (
             <>图像模型，例如 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{defaultModel}</code>。</>
           ) : activeCustomProvider ? (
             <>当前使用 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{activeCustomProvider.name}</code>。</>
           ) : isResponsesProfile ? (
-            <>接收提示词并调用 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">image_generation</code> 工具的文本模型，例如 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{DEFAULT_RESPONSES_MODEL}</code>。</>
+            <>填写用于调用图像工具的文本模型，例如 <code className="rounded bg-gray-100 px-1 py-0.5 dark:bg-white/[0.06]">{DEFAULT_RESPONSES_MODEL}</code>。</>
           ) : (
-            <>支持 GPT Image、Gemini、Grok 和 Seedream 5.5 图像模型，参数随模型切换。</>
+            <>支持 GPT Image、Gemini、Grok 和 Seedream 5.5 图像模型。</>
           )}
           多个模型以逗号分隔，可在首页的模型参数中切换。
           {features.apiModes.includes('responses') && (
