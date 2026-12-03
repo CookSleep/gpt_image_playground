@@ -1157,11 +1157,14 @@ describe('全部内置服务商的 URL 配置', () => {
     const initial = normalizeSettings({ profiles: [{ id: 'target', provider: provider === 'openai' ? 'fal' : 'openai', baseUrl: base + path, apiKey: 'saved' }] })
     const params = new URLSearchParams({ profileId: 'target', provider, keep: '1', apiUrl: base + path })
     expect(buildSettingsFromUrlParams(initial, params).profiles).toEqual([
-      expect.objectContaining({ id: 'target', provider, baseUrl: base + expected, apiKey: '' }),
+      expect.objectContaining({ id: 'target', provider, baseUrl: base + expected, apiKey: 'saved' }),
     ])
     params.delete('profileId')
     const created = normalizeSettings(buildSettingsFromUrlParams(initial, params))
     expect(created.profiles.find((item) => item.id === created.activeProfileId)).toMatchObject({ provider, baseUrl: base + expected })
+    params.set('profileId', 'target')
+    params.set('apiKey', 'replacement')
+    expect(buildSettingsFromUrlParams(initial, params).profiles).toMatchObject([{ id: 'target', provider, apiKey: 'replacement' }])
     clearUrlSettingParams(params)
     expect(params.toString()).toBe('keep=1')
   })

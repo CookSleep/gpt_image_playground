@@ -211,7 +211,9 @@ export function mergePresetImportedSettings(
       }
     }
     if (matched.provider !== importedProfile.provider) {
-      if (options.lockPresetParams || (previous && previous.provider !== importedProfile.provider)) return importedProfile
+      if (options.lockPresetParams || (previous && previous.provider !== importedProfile.provider)) {
+        return previous ? { ...importedProfile, apiKey: matched.apiKey } : importedProfile
+      }
       return { ...matched, isDefault: importedProfile.isDefault }
     }
     if (options.lockPresetParams) return { ...importedProfile, apiKey: matched.apiKey }

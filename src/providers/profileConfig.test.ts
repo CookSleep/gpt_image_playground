@@ -345,7 +345,7 @@ it.each([
   expect(api.mergePresetImportedSettings(next, deployment, { previousPresetConfig: merged.presetConfig }).settings.profiles).toEqual(next.profiles)
 })
 
-it('已有预置快照时迁走新 ID 对应的本地配置，已发布的配置换服务商时清除旧 Key', () => {
+it('已有预置快照时迁走新 ID 对应的本地配置并保留其 Key', () => {
   const id = profiles.DEFAULT_OPENAI_PROFILE_ID
   const local = { profiles: [{ id, provider: 'openai', apiKey: 'local-key' }] }
   const deployment = { profiles: [{ id, provider: 'google' }] }
@@ -354,12 +354,18 @@ it('已有预置快照时迁走新 ID 对应的本地配置，已发布的配置
     { id: first.migratedProfileIds.get(id), provider: 'openai', apiKey: 'local-key' },
     { id, provider: 'google', apiKey: '' },
   ])
-  const previous = merge.mergePresetImportedSettings(settings.DEFAULT_SETTINGS, local)
-  for (const lockPresetParams of [false, true]) {
-    expect(merge.mergePresetImportedSettings(previous.settings, deployment, {
-      previousPresetConfig: previous.presetConfig, lockPresetParams,
-    }).settings.profiles[0]).toMatchObject({ provider: 'google', apiKey: '' })
-  }
+})
+
+it.each([false, true])('已发布的 default-openai 切换到 new-api 时保留本地 Key，锁定 %s', (lockPresetParams) => {
+  const id = profiles.DEFAULT_OPENAI_PROFILE_ID
+  const previous = merge.mergePresetImportedSettings(settings.DEFAULT_SETTINGS, { profiles: [{ id, provider: 'openai' }] })
+  const local = { profiles: [{ ...previous.settings.profiles[0], apiKey: 'local-key' }] }
+  const preset = { id, provider: 'new-api', model: 'new-model', apiKey: 'deployed-key' }
+  const next = merge.mergePresetImportedSettings(local, { profiles: [preset] }, {
+    previousPresetConfig: previous.presetConfig, lockPresetParams,
+  })
+  expect(next.settings.profiles).toMatchObject([{ ...preset, apiKey: 'local-key' }])
+  expect(next.presetConfig.profiles).toMatchObject([preset])
 })
 
 it('预置保留用户改过说明的初始配置', () => {

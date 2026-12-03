@@ -281,7 +281,7 @@ function buildRegularSettingsFromUrlParams(current: AppSettings, searchParams: U
   }
   if (target && (explicit || target.provider === provider)) {
     if (explicit && explicit !== target.provider) {
-      return updateProfile(target.id, { ...switchApiProfileProvider(target, explicit), apiKey: '', ...patch })
+      return updateProfile(target.id, { ...switchApiProfileProvider(target, explicit), ...patch })
     }
     if (explicit) patch.baseUrl ??= normalizeProfileBaseUrl(explicit, target.baseUrl)
     return updateProfile(target.id, patch)
