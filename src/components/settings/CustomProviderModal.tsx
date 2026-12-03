@@ -4,6 +4,8 @@ import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import type { ApiProfile, AppSettings, CustomProviderDefinition } from '../../types'
 import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
+import { createErrorDialog } from '../../lib/errorDialog'
+import { isRecord } from '../../lib/isRecord'
 import { isTauri } from '../../lib/platform'
 import { getPresetProfileIds, isPresetConfigOnlyEnabled, isPresetProviderLocked } from '../../lib/presetConfig'
 import { buildCustomProvider } from '../../lib/settingsActions'
@@ -42,8 +44,8 @@ export default function CustomProviderModal({
 }: CustomProviderModalProps) {
   const restorePresetProvider = useStore((s) => s.restorePresetProvider)
   const showToast = useStore((s) => s.showToast)
+  const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const [json, setJson] = useState(() => provider ? serializeCustomProviderManifest(provider) : DEFAULT_CUSTOM_PROVIDER_JSON)
-  const [error, setError] = useState<string | null>(null)
   const [isImportingJson, setIsImportingJson] = useState(false)
   const editingCustomProviderId = provider?.id ?? null
   const llmPromptTooltipTimerRef = useRef<number | null>(null)
@@ -84,7 +86,7 @@ export default function CustomProviderModal({
       commitSettings(nextDraft)
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setConfirmDialog(createErrorDialog(editingCustomProviderId ? '无法保存自定义服务商' : '无法创建自定义服务商', err))
     }
   }
 
@@ -103,7 +105,8 @@ export default function CustomProviderModal({
       // 客户端中 navigator.clipboard.readText 会弹出 WebView2 的剪贴板权限框，改由插件读取；剪贴板为空或不是文本时插件抛英文错误，按空处理
       const text = isTauri ? await readText().catch(() => '') : await navigator.clipboard.readText()
       if (!text.trim()) {
-        throw new Error('剪贴板为空')
+        showToast('剪贴板为空', 'error')
+        return
       }
       const imported = importCustomProviderSettingsFromJson(text, draft.customProviders)
       if (imported.profiles.length > 0) {
@@ -132,15 +135,12 @@ export default function CustomProviderModal({
 
       const provider = imported.customProviders[0]
       setJson(serializeCustomProviderManifest(provider))
-      setError(null)
       showToast('JSON 配置已导入', 'success')
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setError(null)
-      if (err instanceof Error && err.name === 'NotAllowedError') {
+      if (isRecord(err) && err.name === 'NotAllowedError') {
         showToast('无法读取剪贴板，请允许浏览器访问剪贴板，或直接粘贴到输入框中', 'error')
       } else {
-        showToast(msg, 'error')
+        setConfirmDialog(createErrorDialog('无法导入自定义服务商', err))
       }
     } finally {
       setIsImportingJson(false)
@@ -233,20 +233,11 @@ export default function CustomProviderModal({
             <textarea
               aria-label="手动编辑 (仅接口映射 Manifest)"
               value={json}
-              onChange={(e) => {
-                setJson(e.target.value)
-                setError(null)
-              }}
+              onChange={(e) => setJson(e.target.value)}
               spellCheck={false}
               className="flex-1 min-h-[150px] w-full resize-none rounded-xl border border-transparent bg-black/[0.04] px-3 py-2 font-mono text-xs leading-relaxed text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50 custom-scrollbar ios-rounded-scroll-fix"
             />
           </div>
-
-          {error && (
-            <div data-selectable-text className="shrink-0 mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-500 dark:bg-red-500/10 dark:text-red-300">
-              {error}
-            </div>
-          )}
         </div>
         <div className="mt-4 flex justify-end gap-2 shrink-0">
           <button

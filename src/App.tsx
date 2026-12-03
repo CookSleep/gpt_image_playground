@@ -6,6 +6,7 @@ import { initStore, useStore } from './store'
 import { clearUrlSettingParams, hasUrlSettingParams } from './lib/urlSettings'
 import { createDefaultDeploymentProfile, hasDefaultPresetConfig } from './providers/profileConfig'
 import { getCustomProviderConfigUrl, hasEmbeddedDefaultConfig, loadCustomProviderSettingsFromUrl, loadEmbeddedDefaultConfig } from './lib/customProviderConfigUrl'
+import { createErrorDialog } from './lib/errorDialog'
 import { setPresetConfig } from './lib/presetConfig'
 import { useDockerApiUrlMigrationNotice } from './hooks/useDockerApiUrlMigrationNotice'
 import { useAppFonts } from './hooks/useAppFonts'
@@ -197,16 +198,17 @@ export default function App() {
         }
       }
     })
+      .then(() => {
+        if (importParams) promptImportLink(importParams, true)
+      })
       .catch((error) => {
         console.warn('启动时加载配置失败', error)
-        useStore.getState().showToast(error instanceof Error ? error.message : '启动时加载配置失败', 'error')
         setPresetConfig(useStore.getState().previousPresetConfig)
+        useStore.getState().setConfirmDialog(createErrorDialog('预置配置加载失败', error, '启动时加载配置失败，已保留原有预置配置。'))
       })
       .finally(() => {
         // 不等待用户确认，客户端的剪贴板和 deep link 监听依赖它
         setStartupImportDone(true)
-        // 预置配置写入后再提示，确认框按导入前的实际设置描述变化
-        if (importParams) promptImportLink(importParams, true)
       })
   }, [])
 

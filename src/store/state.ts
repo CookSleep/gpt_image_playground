@@ -349,7 +349,7 @@ export interface AppState {
       tone?: 'primary' | 'secondary' | 'danger' | 'warning'
       action: (checkboxChecked?: boolean) => void
     }>
-    icon?: 'info' | 'copy'
+    icon?: 'info' | 'copy' | 'error'
     minConfirmDelayMs?: number
     messageAlign?: 'left' | 'center'
     tone?: 'danger' | 'warning'

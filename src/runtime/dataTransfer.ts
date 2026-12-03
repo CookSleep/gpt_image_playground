@@ -8,6 +8,7 @@ import {
   getAllTasks, clearTasks as dbClearTasks, getAllAgentConversations, getImage, getAllImageIds,
   putImage, putImageThumbnail, clearImages, storeImage,
 } from '../lib/db'
+import { createErrorDialog } from '../lib/errorDialog'
 import { isHttpUrl } from '../providers/imagePipeline'
 import { toApiInputImageDataUrl } from '../lib/canvasImage'
 import { blobToDataUrl, fileToDataUrl } from '../lib/dataUrl'
@@ -378,6 +379,8 @@ export async function restoreExplicitPresetConfig(ids: { providerIds: string[], 
   return true
 }
 
+class ToastError extends Error {}
+
 export async function importData(
   input: File | File[],
   options: ImportOptions = { importConfig: true, importTasks: true },
@@ -386,11 +389,11 @@ export async function importData(
   const signal = startDataProgress('import', true)
   try {
     const state = useStore.getState()
-    if (options.importTasks && hasActiveDataOperations(state.tasks, state.agentConversations)) throw new Error('有任务正在进行，完成或停止后再导入。')
+    if (options.importTasks && hasActiveDataOperations(state.tasks, state.agentConversations)) throw new ToastError('有任务正在进行，完成或停止后再导入')
     const files = Array.isArray(input) ? input : [input]
-    if (!files.length) throw new Error('没有选择备份文件。')
+    if (!files.length) throw new ToastError('没有选择备份文件')
     if (files.some((file) => file.size >= MAX_EXPORT_ZIP_BYTES)) {
-      throw new Error('单个 ZIP 不能超过 2 GB，请使用分卷备份。')
+      throw new ToastError('单个 ZIP 不能超过 2 GB，请使用分卷备份')
     }
 
     const selected = [] as Array<{ file: File; manifest: Awaited<ReturnType<typeof readExportZipManifest>> }>
@@ -402,22 +405,22 @@ export async function importData(
     }
     const multipart = selected.some((part) => part.manifest.backupPart != null)
     if (multipart) {
-      if (selected.some((part) => !part.manifest.backupPart)) throw new Error('不能同时选择分卷备份和普通备份。')
+      if (selected.some((part) => !part.manifest.backupPart)) throw new ToastError('不能同时选择分卷备份和普通备份')
       const first = selected[0].manifest.backupPart!
       const indexes = new Set(selected.map((part) => part.manifest.backupPart!.index))
       const validSet = selected.every((part) => {
         const backupPart = part.manifest.backupPart!
         return backupPart.id === first.id && backupPart.total === first.total && backupPart.index >= 1 && backupPart.index <= first.total
       })
-      if (!validSet || indexes.size !== selected.length) throw new Error('所选分卷不属于同一份备份，或有重复。')
+      if (!validSet || indexes.size !== selected.length) throw new ToastError('所选分卷不属于同一份备份，或有重复')
       if (options.importTasks && (selected.length !== first.total || indexes.size !== first.total)) {
-        throw new Error(`分卷不全，请一次选择全部 ${first.total} 个 ZIP。`)
+        throw new ToastError(`分卷不全，请一次选择全部 ${first.total} 个 ZIP`)
       }
       selected.sort((a, b) => a.manifest.backupPart!.index - b.manifest.backupPart!.index)
     }
 
     const settingsManifests = options.importConfig ? selected.filter((part) => part.manifest.settings) : []
-    if (options.importConfig && !options.importTasks && !settingsManifests.length) throw new Error('这份备份里没有配置。')
+    if (options.importConfig && !options.importTasks && !settingsManifests.length) throw new ToastError('这份备份里没有配置')
     for (const { manifest } of settingsManifests) validateCustomProviderIds(manifest.settings?.customProviders)
     const importedTasks = selected.flatMap((part) => part.manifest.tasks ?? [])
     const importedAgentConversations = selected.flatMap((part) => part.manifest.agentConversations ?? [])
@@ -566,9 +569,16 @@ export async function importData(
       useStore.getState().showToast('已取消导入', 'info')
       return false
     }
+    if (e instanceof ToastError) {
+      useStore.getState().showToast(e.message, 'error')
+      return false
+    }
     console.error('importData failed', e)
-    const detail = e instanceof Error ? e.message.trim() : String(e).trim()
-    useStore.getState().showToast(detail ? `导入失败，${detail}` : '导入失败', 'error')
+    const dialog = createErrorDialog('备份导入失败', e)
+    if (options.importConfig && dialog.message.includes('与内置服务商冲突')) {
+      dialog.message += '\n\n取消勾选「导入配置」后，仍可单独导入任务和图片。'
+    }
+    useStore.getState().setConfirmDialog(dialog)
     return false
   } finally {
     endDataProgress()

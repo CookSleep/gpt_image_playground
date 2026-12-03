@@ -3,7 +3,7 @@ import { useStore } from '../store'
 import { createPortal } from 'react-dom'
 import { useDialogLayer } from '../hooks/useDialogLayer'
 import { Checkbox } from './Checkbox'
-import { CopyIcon } from './icons'
+import { CopyIcon, ExclamationIcon } from './icons'
 
 /** 「」中的内容连同括号加粗，**…** 中的内容去掉星号加粗，反引号中的内容显示为代码；启动提示的补充说明也用它 */
 export function renderMessage(message: string) {
@@ -110,10 +110,13 @@ export default function ConfirmDialog() {
           {confirmDialog.icon === 'copy' && (
             <CopyIcon className="h-5 w-5 shrink-0 text-blue-500" />
           )}
+          {confirmDialog.icon === 'error' && (
+            <ExclamationIcon className="h-5 w-5 shrink-0 text-red-500" />
+          )}
           {confirmDialog.title}
         </h3>
         {/* 空行分段；text-pretty 避免末行只剩一两个字 */}
-        <div className={`space-y-2 text-sm text-gray-500 dark:text-gray-400 ${confirmDialog.content ? 'mb-3' : confirmDialog.checkbox ? 'mb-4' : 'mb-6'} leading-relaxed whitespace-pre-line text-pretty ${confirmDialog.messageAlign === 'center' ? 'text-center' : ''}`}>
+        <div data-selectable-text className={`space-y-2 text-sm text-gray-500 dark:text-gray-400 ${confirmDialog.content ? 'mb-3' : confirmDialog.checkbox ? 'mb-4' : 'mb-6'} leading-relaxed whitespace-pre-line text-pretty ${confirmDialog.messageAlign === 'center' ? 'text-center' : ''}`}>
           {confirmDialog.message.split(/\n{2,}/).map((para, idx) => <p key={idx}>{renderMessage(para)}</p>)}
         </div>
         {confirmDialog.content && (

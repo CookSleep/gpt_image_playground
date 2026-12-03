@@ -3473,6 +3473,7 @@ describe('data import', () => {
       agentConversations: [],
       activeAgentConversationId: null,
       showToast: vi.fn(),
+      setConfirmDialog: vi.fn(),
     })
     await clearAgentConversations()
   })
@@ -3959,6 +3960,15 @@ describe('data import', () => {
       tasks: [history], imageFiles: { 'backup-image': { path: 'images/backup.png' } },
     }, { 'images/backup.png': new Uint8Array([65]) })
     expect(await importData(file, { importTasks: true, importConfig })).toBe(!importConfig)
+    if (importConfig) {
+      expect(useStore.getState().setConfirmDialog).toHaveBeenCalledExactlyOnceWith({
+        title: '备份导入失败', icon: 'error', confirmText: '我知道了', showCancel: false,
+        message: '自定义服务商的 id「google」与内置服务商冲突，请修改自定义服务商 ID 及其引用，或直接使用对应的内置服务商。\n\n取消勾选「导入配置」后，仍可单独导入任务和图片。',
+      })
+      expect(useStore.getState().showToast).not.toHaveBeenCalled()
+    } else {
+      expect(useStore.getState().setConfirmDialog).not.toHaveBeenCalled()
+    }
     expect(useStore.getState().settings).toEqual(local)
     expect(await getAllTasks()).toEqual(importConfig ? [] : [history])
     expect((await getImage('backup-image'))?.dataUrl).toBe(importConfig ? undefined : 'data:image/png;base64,QQ==')
@@ -3977,6 +3987,8 @@ describe('data import', () => {
     const imported = await importData([part1], { importConfig: false, importTasks: true })
 
     expect(imported).toBe(false)
+    expect(useStore.getState().showToast).toHaveBeenCalledExactlyOnceWith('分卷不全，请一次选择全部 2 个 ZIP', 'error')
+    expect(useStore.getState().setConfirmDialog).not.toHaveBeenCalled()
     expect((await getAllTasks()).some((item) => item.id === 'incomplete-task')).toBe(false)
   })
 
@@ -3999,6 +4011,7 @@ describe('data import', () => {
     const imported = await importData([part1, part2], { importConfig: false, importTasks: true })
 
     expect(imported).toBe(false)
+    expect(useStore.getState().setConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: 'ZIP 中缺少 images/missing.png。' }))
     expect(await getImage('preflight-image-a')).toBeUndefined()
   })
 
