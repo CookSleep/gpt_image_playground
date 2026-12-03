@@ -23,7 +23,7 @@ const WIDE_RATIOS = [...RATIOS, '1:4', '4:1', '1:8', '8:1']
 describe('GPT Image', () => {
   it('使用配置和接口的默认值', () => {
     expect(DEFAULT_IMAGES_MODEL).toBe('gpt-image-2.6-sunburst')
-    expect(DEFAULT_SVG_MODEL).toBe('gpt-6.1-sol')
+    expect(DEFAULT_SVG_MODEL).toBe('gpt-6.2-sol')
     expect(DEFAULT_FAL_IMAGE_SIZE).toBe('1360x1024')
   })
 

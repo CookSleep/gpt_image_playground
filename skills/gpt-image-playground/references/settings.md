@@ -88,7 +88,7 @@
 | `selectedModel` | 该配置当前选中的模型，启用配置后用于生成，值须在 `model` 列表中 |
 | `reasoningEffort` | Responses API 的推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
 | `imageGenerationModel` | Responses API 下 `image_generation` 工具使用的图像模型；留空时使用接口默认值 |
-| `svgModel` | SVG 编写模型；Images API 留空使用 `gpt-6.1-sol`，Responses API 留空由接口使用外层 Responses 模型或默认编写模型 |
+| `svgModel` | SVG 编写模型；Images API 留空使用 `gpt-6.2-sol`，Responses API 留空由接口使用外层 Responses 模型或默认编写模型 |
 | `svgReasoningEffort` | SVG 编写模型的独立推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；省略时使用编写模型自身默认值 |
 | `streamImages`、`streamPartialImages` | 流式传输，及请求的中间步骤图数（0–3），仅 OpenAI 兼容接口和 New API 的 GPT Image 请求；Responses API 的 GIF 可流式返回任务状态和最终结果，不请求中间图 |
 | `transparentBackgroundMethod` | 透明背景：`api` 接口原生、`local` 本地后处理 |

@@ -26,7 +26,7 @@ export const DEFAULT_API_URL_PATCH = isImportableConfigUrl(RAW_DEFAULT_API_URL)
 const OPENAI_DEFAULTS = !DEFAULT_API_URL_PATCH?.provider || DEFAULT_API_URL_PATCH.provider === 'openai' ? DEFAULT_API_URL_PATCH : null
 export const DEFAULT_BASE_URL = OPENAI_DEFAULTS?.baseUrl ?? (DEFAULT_API_URL_PATCH ? OPENAI_DEFAULT_BASE_URL : '')
 export { DEFAULT_IMAGES_MODEL } from '../domain/image/modelCatalog'
-export const DEFAULT_RESPONSES_MODEL = 'gpt-6.1-sol'
+export const DEFAULT_RESPONSES_MODEL = 'gpt-6.2-sol'
 export const DEFAULT_FAL_MODEL = 'openai/gpt-image-2'
 export const DEFAULT_FAL_MODEL_LIST = [
   'openai/gpt-image-2.6/sunburst',
