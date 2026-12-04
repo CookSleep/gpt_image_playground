@@ -1,10 +1,10 @@
+mod cli;
 mod close_watch;
 mod data_dir;
 mod diagnostics;
 mod files;
 mod fs_util;
 mod http;
-mod cli;
 mod migrate;
 mod proxy;
 mod storage;

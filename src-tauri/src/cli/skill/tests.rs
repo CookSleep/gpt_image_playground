@@ -5,7 +5,11 @@ fn skill_copy_compare_and_ownership() {
     let tmp = tempfile::tempdir().unwrap();
     let src = tmp.path().join("src");
     fs::create_dir_all(src.join("references")).unwrap();
-    fs::write(src.join("SKILL.md"), "---\nname: gpt-image-playground\n---\n").unwrap();
+    fs::write(
+        src.join("SKILL.md"),
+        "---\nname: gpt-image-playground\n---\n",
+    )
+    .unwrap();
     fs::write(src.join("references").join("settings.md"), "a").unwrap();
 
     let dst = tmp.path().join("dst");
@@ -57,7 +61,11 @@ fn skill_replace_restores_interrupted_backup() {
 
     let src = tmp.path().join("src");
     fs::create_dir_all(&src).unwrap();
-    fs::write(src.join("SKILL.md"), "---\nname: gpt-image-playground\n---\n").unwrap();
+    fs::write(
+        src.join("SKILL.md"),
+        "---\nname: gpt-image-playground\n---\n",
+    )
+    .unwrap();
     // 正式文件夹不在但有备份时按需要更新处理，启动时会自动恢复
     assert_eq!(dir_state(&src, &dst), State::Outdated);
 
@@ -73,7 +81,11 @@ fn skill_swap_dirs_follow_real_skills_location() {
     let skills = tmp.path().join(".claude").join("skills");
     fs::create_dir_all(&skills).unwrap();
     let (new, old) = swap_dirs(&skills.join(NAME)).unwrap();
-    let base = fs::canonicalize(&skills).unwrap().parent().unwrap().to_path_buf();
+    let base = fs::canonicalize(&skills)
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
     assert_eq!(new.parent(), Some(base.as_path()));
     assert_eq!(old.parent(), Some(base.as_path()));
     // skills 文件夹还不存在时没有临时文件夹可用

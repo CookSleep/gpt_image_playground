@@ -203,7 +203,10 @@ pub async fn image_ids(
 }
 
 #[tauri::command]
-pub async fn image_paths(state: State<'_, StorageState>, ids: Vec<String>) -> Result<Vec<Option<String>>> {
+pub async fn image_paths(
+    state: State<'_, StorageState>,
+    ids: Vec<String>,
+) -> Result<Vec<Option<String>>> {
     run(state, move |s| s.image_paths(&ids)).await
 }
 
