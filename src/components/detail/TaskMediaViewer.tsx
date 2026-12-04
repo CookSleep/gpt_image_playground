@@ -156,7 +156,7 @@ export default function TaskMediaViewer({
                   action: () => removeTaskOutput(task.id, currentOutputSlot),
                 })
               }}
-              className="flex items-center justify-center px-1.5 py-0.5 bg-scrim text-white rounded backdrop-blur-sm hover:bg-scrim-strong hover:text-red-400 transition-colors focus:outline-none focus:ring-1 focus:ring-white/50"
+              className="scrim-btn px-1.5 py-0.5 hover:text-red-400 transition-colors"
             >
               <TrashIcon className="h-4 w-4" />
             </TooltipButton>
@@ -166,7 +166,7 @@ export default function TaskMediaViewer({
               tooltip="下载图片"
               wrapperClassName="relative group flex"
               onClick={(e) => void downloadOutput(e)}
-              className="flex items-center justify-center px-1.5 py-0.5 bg-scrim text-white rounded backdrop-blur-sm hover:bg-scrim-strong transition focus:outline-none focus:ring-1 focus:ring-white/50"
+              className="scrim-btn px-1.5 py-0.5"
             >
               <DownloadIcon className="h-4 w-4" />
             </TooltipButton>
@@ -177,7 +177,7 @@ export default function TaskMediaViewer({
               wrapperClassName="relative group flex"
               stopPropagation
               onClick={() => void downloadBatch('task-detail-all')}
-              className="flex items-center justify-center pl-1.5 pr-2 py-0.5 gap-0.5 bg-scrim text-white rounded backdrop-blur-sm hover:bg-scrim-strong transition focus:outline-none focus:ring-1 focus:ring-white/50"
+              className="scrim-btn pl-1.5 pr-2 py-0.5 gap-0.5"
             >
               <DownloadIcon className="h-4 w-4" />
               <span className="text-[9px] font-bold leading-none mt-[1px]">ALL</span>
@@ -199,16 +199,16 @@ export default function TaskMediaViewer({
           <div data-selectable-text className="absolute left-4 top-[15px] flex items-center gap-1.5">
             {imageRatio && imageSize ? (
               <>
-                <span className="bg-scrim text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
+                <span className="scrim-chip text-xs px-2 py-0.5 font-mono">
                   {imageRatio}
                 </span>
-                <span className="bg-scrim text-white/90 text-xs px-2 py-0.5 rounded backdrop-blur-sm font-medium">
+                <span className="scrim-chip text-white/90 text-xs px-2 py-0.5 font-medium">
                   {imageSize}
                 </span>
               </>
             ) : (
               duration && (
-                <span className="flex items-center gap-1 bg-scrim text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
+                <span className="scrim-chip flex items-center gap-1 text-xs px-2 py-0.5 font-mono">
                   <HistoryIcon className="w-3 h-3" />
                   {duration}
                 </span>
@@ -221,7 +221,7 @@ export default function TaskMediaViewer({
               tooltip="下载原图"
               wrapperClassName="absolute bottom-4 right-4 z-20 flex"
               onClick={(e) => void downloadOutput(e, true)}
-              className="flex items-center justify-center gap-0.5 rounded bg-scrim py-0.5 pl-1.5 pr-2 text-white backdrop-blur-sm transition hover:bg-scrim-strong focus:outline-none focus:ring-1 focus:ring-white/50"
+              className="scrim-btn gap-0.5 py-0.5 pl-1.5 pr-2"
             >
               <DownloadIcon className="h-4 w-4" />
               <span className="text-[9px] font-bold leading-none mt-[1px] uppercase">orig</span>
@@ -230,14 +230,14 @@ export default function TaskMediaViewer({
         </>
       )}
       {task.status === 'done' && currentOutputSlot && (remoteUrl || currentOutputError) && (
-        <div className={`w-full max-w-md px-4 text-center ${remoteUrl ? 'text-amber-600 dark:text-amber-400' : 'text-red-500'}`}>
+        <div className={`w-full max-w-md px-4 text-center ${remoteUrl ? 'text-tone-amber' : 'text-red-500'}`}>
           <ExclamationIcon className="w-10 h-10 mx-auto mb-2" />
           <p className="text-sm font-medium">{remoteUrl ? '图片已生成，未能下载' : `第 ${currentOutputSlot.requestIndex + 1} 张生成失败`}</p>
           {remoteOutput?.downloadError && <p className="mt-2 whitespace-pre-line break-words text-sm">{remoteOutput.downloadError}</p>}
           {remoteUrl ? (
             <button
               type="button"
-              className="mt-2 inline-flex items-center gap-1 text-sm text-blue-600 hover:underline dark:text-blue-400"
+              className="mt-2 inline-flex items-center gap-1 text-sm text-tone-blue hover:underline"
               onClick={() => rawImageUrls.length > 1 ? onShowUrls() : copyImageUrl(remoteUrl)}
             >
               <LinkIcon className="h-4 w-4" />{rawImageUrls.length > 1 ? `查看图片链接（${rawImageUrls.length}）` : '复制图片链接'}
@@ -250,7 +250,7 @@ export default function TaskMediaViewer({
       )}
       {(phase === 'running' || phase === 'recovering') && (
         <>
-          <div className="absolute left-4 top-4 flex items-center gap-1 bg-scrim text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
+          <div className="scrim-chip absolute left-4 top-4 flex items-center gap-1 text-xs px-2 py-0.5 font-mono">
             <HistoryIcon className="w-3 h-3" />
             {duration}
           </div>
@@ -302,7 +302,7 @@ export default function TaskMediaViewer({
               tooltip="复制完整报错"
               wrapperClassName="relative group"
               onClick={handleCopyError}
-              className="inline-flex items-center justify-center rounded-full border border-red-200/80 bg-white/80 px-3 py-1.5 text-red-500 transition hover:bg-red-500/[0.1] dark:border-red-400/20 dark:bg-white/[0.04] dark:hover:bg-red-500/[0.16]"
+              className="inline-flex items-center justify-center rounded-full border border-red-200/80 bg-white/80 px-3 py-1.5 text-red-500 transition hover:bg-danger-hover dark:border-red-400/20 dark:bg-white/[0.04]"
             >
               <CopyIcon className="h-4 w-4" />
             </TooltipButton>
@@ -314,7 +314,7 @@ export default function TaskMediaViewer({
                   dismissAllTooltips()
                   onShowResponse()
                 }}
-                className="inline-flex items-center justify-center rounded-full border border-purple-200/80 bg-tint-purple px-3 py-1.5 text-purple-600 transition hover:bg-tint-purple-strong dark:border-purple-500/20 dark:text-purple-400"
+                className="inline-flex items-center justify-center rounded-full border border-purple-200/80 bg-tint-purple px-3 py-1.5 text-tone-purple transition hover:bg-tint-purple-strong dark:border-purple-500/20"
               >
                 <CodeIcon className="h-4 w-4" />
               </TooltipButton>
@@ -331,7 +331,7 @@ export default function TaskMediaViewer({
                     onShowUrls()
                   }
                 }}
-                className="inline-flex items-center justify-center rounded-full border border-green-200/80 bg-tint-green px-3 py-1.5 text-green-600 transition hover:bg-tint-green-strong dark:border-green-500/20 dark:text-green-400"
+                className="inline-flex items-center justify-center rounded-full border border-green-200/80 bg-tint-green px-3 py-1.5 text-tone-green transition hover:bg-tint-green-strong dark:border-green-500/20"
               >
                 <LinkIcon className="h-4 w-4" />
               </TooltipButton>
@@ -341,7 +341,7 @@ export default function TaskMediaViewer({
                 tooltip="下载中间步骤图"
                 wrapperClassName="relative group"
                 onClick={() => void downloadBatch('task-detail-partial')}
-                className="inline-flex items-center justify-center rounded-full border border-amber-200/80 bg-tint-amber px-3 py-1.5 text-amber-600 transition hover:bg-tint-amber-strong dark:border-amber-500/20 dark:text-amber-400"
+                className="inline-flex items-center justify-center rounded-full border border-amber-200/80 bg-tint-amber px-3 py-1.5 text-tone-amber transition hover:bg-tint-amber-strong dark:border-amber-500/20"
               >
                 <DownloadIcon className="h-4 w-4" />
               </TooltipButton>

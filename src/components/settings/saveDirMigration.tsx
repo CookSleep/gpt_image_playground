@@ -101,7 +101,7 @@ export async function changeSaveDirWithMigration() {
       <div className="space-y-3">
         <PathBox rows={[['原地址', prev.path], ['新地址', change.path]]} />
         <p className="text-xs leading-relaxed text-fg-muted">
-          <span className="font-medium text-amber-600 dark:text-amber-400">文件夹里的所有内容都会移走</span>
+          <span className="font-medium text-tone-amber">文件夹里的所有内容都会移走</span>
           ，包括与本应用无关的文件。重名的自动加序号，{prev.keepSource ? '原文件夹会保留。' : '原文件夹移空后删除。'}
         </p>
       </div>

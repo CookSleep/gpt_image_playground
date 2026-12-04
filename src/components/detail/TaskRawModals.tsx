@@ -20,19 +20,27 @@ function RawDialog({ title, response, onClose, onCopy, children }: RawDialogProp
   const content = (
     <div
       data-no-drag-select
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-backdrop p-4 backdrop-blur-md sm:p-6"
-      onPointerDown={(e) => {
-        backdropPointerDown.current = e.target === e.currentTarget
-      }}
+      className="modal-shell z-[60] sm:p-6"
       onClick={(e) => {
         e.stopPropagation()
-        if (backdropPointerDown.current && e.target === e.currentTarget) onClose()
         backdropPointerDown.current = false
       }}
     >
       <div
-        className={`flex w-full ${response ? 'max-w-3xl' : 'max-w-2xl'} max-h-[90vh] flex-col overflow-hidden rounded-2xl bg-surface shadow-xl`}
+        className="modal-backdrop"
+        onPointerDown={() => {
+          backdropPointerDown.current = true
+        }}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (backdropPointerDown.current) onClose()
+          backdropPointerDown.current = false
+        }}
+      />
+      <div
+        className={`relative z-10 flex w-full ${response ? 'max-w-3xl' : 'max-w-2xl'} max-h-[90vh] flex-col overflow-hidden modal-panel rounded-2xl animate-modal-in`}
         onPointerDown={(e) => {
+          backdropPointerDown.current = false
           if (response && !(e.target as Element).closest('[data-selectable-text]')) {
             const selection = window.getSelection()
             if (selection && !selection.isCollapsed) selection.removeAllRanges()
@@ -54,7 +62,7 @@ function RawDialog({ title, response, onClose, onCopy, children }: RawDialogProp
             <button
               type="button"
               onClick={onClose}
-              className="rounded-full p-1 text-fg-faint hover:bg-fill hover:text-fg-muted transition-colors"
+              className="modal-close"
             >
               <CloseIcon className="w-5 h-5" />
             </button>

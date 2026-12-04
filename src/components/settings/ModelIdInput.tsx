@@ -9,7 +9,7 @@ type Props = Pick<InputHTMLAttributes<HTMLInputElement>, 'value' | 'disabled' | 
 
 export default function ModelIdInput(props: Props) {
   const [expanded, setExpanded] = useState(false)
-  const className = 'block w-full rounded-xl border border-transparent bg-fill pl-3 pr-10 py-2.5 text-sm text-fg-body outline-none transition-[border-color] focus:border-blue-300 dark:focus:border-blue-500/50'
+  const className = 'input-field block w-full pl-3 pr-10 py-2.5 text-sm transition-[border-color]'
   const inputProps = {
     value: props.value,
     disabled: props.disabled,

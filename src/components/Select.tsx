@@ -213,11 +213,11 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
                       : isDragged
                       ? 'opacity-40 bg-fill'
                       : option.variant === 'action'
-                      ? 'font-semibold text-blue-600 hover:bg-tint-blue dark:text-blue-400'
+                      ? 'font-semibold text-tone-blue hover:bg-tint-blue'
                       : option.variant === 'danger'
-                      ? 'font-semibold text-red-600 hover:bg-red-500/[0.1] dark:text-red-400/90 dark:hover:bg-red-500/[0.16]'
+                      ? 'font-semibold text-tone-red hover:bg-danger-hover'
                       : option.value === value
-                      ? 'bg-fill-hover text-blue-600 dark:text-blue-400 font-medium'
+                      ? 'bg-fill-hover text-tone-blue font-medium'
                       : 'text-fg-body hover:bg-fill'
                   }`}
                 >
@@ -261,7 +261,7 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
                           }}
                           wrapperClassName="relative flex h-5 w-5 shrink-0"
                           className={`flex h-5 w-5 shrink-0 items-center justify-center rounded transition ${action.variant === 'danger'
-                            ? 'text-red-600 hover:bg-red-500/[0.1] dark:text-red-400/90 dark:hover:bg-red-500/[0.16]'
+                            ? 'text-tone-red hover:bg-danger-hover'
                             : 'text-fg-faint hover:bg-fill hover:text-fg-secondary'}`}
                         >
                           {action.label === '编辑' ? (

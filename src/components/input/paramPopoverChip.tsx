@@ -6,7 +6,7 @@ import { ChevronDownIcon } from '../icons'
 export const CHIP_BASE_CLASS = 'h-8 px-3.5 rounded-full text-xs transition-colors duration-200 focus:outline-none'
 export const CHIP_IDLE_CLASS = 'bg-fill hover:bg-fill-hover text-fg-body'
 const PANEL_WIDTH = 240
-const ACTIVE_CLASS = 'bg-blue-500/[0.1] dark:bg-blue-500/[0.16] hover:bg-blue-500/[0.14] dark:hover:bg-blue-500/[0.22] text-blue-600 dark:text-blue-400'
+const ACTIVE_CLASS = 'bg-blue-500/[0.1] dark:bg-blue-500/[0.16] hover:bg-blue-500/[0.14] dark:hover:bg-blue-500/[0.22] text-tone-blue'
 
 /** 参数栏中点击展开弹层的胶囊，summary 为折叠时显示的当前值 */
 export default function ParamPopoverChip({
@@ -52,7 +52,7 @@ export default function ParamPopoverChip({
         <div
           ref={panelRef}
           style={{ width: PANEL_WIDTH }}
-          className={`absolute bottom-full ${alignRight ? 'right-0' : 'left-0'} z-40 mb-2 flex flex-col gap-2 rounded-xl bg-popover p-3 shadow-[0_8px_30px_rgb(0,0,0,0.12)] ring-1 ring-edge backdrop-blur-xl animate-dropdown-up dark:shadow-[0_8px_30px_rgb(0,0,0,0.4)]`}
+          className={`popover-panel absolute bottom-full ${alignRight ? 'right-0' : 'left-0'} z-40 mb-2 flex flex-col gap-2 rounded-xl p-3 animate-dropdown-up`}
         >
           {children}
         </div>

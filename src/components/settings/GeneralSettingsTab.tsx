@@ -371,7 +371,7 @@ export default function GeneralSettingsTab({
           )}
           description={(
             <>
-              开启后，Agent 会被要求使用 <code className="rounded bg-fill px-1 py-0.5 font-mono text-[0.9em] text-fg-body">$...$</code> 和 <code className="rounded bg-fill px-1 py-0.5 font-mono text-[0.9em] text-fg-body">$$...$$</code> 输出数学公式，确保渲染效果正常。
+              开启后，Agent 会被要求使用 <code className="inline-code text-[0.9em]">$...$</code> 和 <code className="inline-code text-[0.9em]">$$...$$</code> 输出数学公式，确保渲染效果正常。
             </>
           )}
         />

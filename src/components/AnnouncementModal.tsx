@@ -38,7 +38,7 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
   const content = (
     <div
       data-no-drag-select
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      className="modal-shell z-[70]"
       onClick={close}
     >
       <div className="modal-backdrop" />
@@ -88,7 +88,7 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
           <button
             type="button"
             onClick={next}
-            className="whitespace-nowrap rounded-xl border border-transparent px-4 py-2 text-sm text-fg-secondary bg-fill transition hover:bg-fill-hover"
+            className="btn-secondary whitespace-nowrap rounded-xl px-4 py-2 text-sm"
           >
             {pending.length > 1 ? '下一条' : '知道了'}
           </button>

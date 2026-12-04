@@ -125,7 +125,7 @@ export default function AgentWorkspace() {
       <section className="min-w-0 flex-1 flex flex-col relative">
         <div className={`sticky top-0 z-20 lg:hidden overflow-hidden transition-all duration-300 ease-in-out ${viewport.mobileTopBarVisible ? 'max-h-16 opacity-100 mb-2' : 'max-h-0 opacity-0 mb-0 pointer-events-none'}`}>
           <div
-            className="flex h-14 items-center justify-between border-b border-line bg-white/80 px-2 backdrop-blur dark:bg-gray-950/80"
+            className="flex h-14 items-center justify-between border-b border-line bg-chrome/80 px-2 backdrop-blur"
             onTouchStart={viewport.handleHeaderTouchStart}
             onTouchMove={viewport.handleTouchMove}
             onTouchEnd={viewport.handleTouchEnd}

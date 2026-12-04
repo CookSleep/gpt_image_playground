@@ -100,7 +100,7 @@ export default function TaskGrid() {
                 <button
                   type="button"
                   onClick={() => setShowSettings(true, 'data')}
-                  className="mx-0.5 text-blue-500 hover:text-blue-600 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
+                  className="mx-0.5 text-tone-blue hover:text-tone-blue-strong hover:underline"
                 >
                   在这里导入
                 </button>

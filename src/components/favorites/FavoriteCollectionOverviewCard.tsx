@@ -80,15 +80,10 @@ export function FavoriteCollectionOverviewCard({
   })
 
   const showSwipeAction = swipe.swipeActionActive
-  const swipeBgClass = showSwipeAction
-    ? swipe.swipeStartedSelected
-      ? 'bg-gray-500 dark:bg-gray-600'
-      : 'bg-blue-500'
-    : 'bg-gray-200 dark:bg-gray-700'
 
   return (
     <div className="relative rounded-xl">
-      <div className={`absolute inset-0 rounded-xl flex items-center transition-opacity duration-200 pointer-events-none ${swipe.isSwiping || swipe.swipeDirection !== 0 || swipe.swipeActionActive ? 'opacity-100' : 'opacity-0'} ${swipeBgClass} ${swipe.swipeDirection > 0 ? 'justify-start pl-6' : 'justify-end pr-6'}`}>
+      <div className={`swipe-select-track ${swipe.isSwiping || swipe.swipeDirection !== 0 || swipe.swipeActionActive ? 'opacity-100' : 'opacity-0'} ${swipe.swipeBgClass} ${swipe.swipeDirection > 0 ? 'justify-start pl-6' : 'justify-end pr-6'}`}>
         {swipe.swipeStartedSelected && showSwipeAction ? (
           <CloseIcon className={`w-8 h-8 transition-transform duration-150 ${showSwipeAction ? 'scale-110 text-white' : 'scale-90 text-white/60'}`} />
         ) : (
@@ -97,7 +92,7 @@ export function FavoriteCollectionOverviewCard({
       </div>
       <article
         ref={swipe.cardRef}
-        className={`relative bg-card rounded-xl border overflow-hidden cursor-pointer touch-pan-y will-change-transform duration-200 hover:shadow-lg dark:hover:bg-gray-800/80 ${!swipe.isSwiping ? 'transition-[box-shadow,border-color,background-color,transform]' : 'transition-[box-shadow,border-color,background-color]'} ${isSelected ? 'border-blue-500 shadow-md ring-2 ring-blue-500/50' : 'border-line hover:border-gray-300 dark:hover:border-white/[0.18]'}`}
+        className={`gallery-card ${swipe.isSwiping ? '[transition-property:box-shadow,border-color,background-color]' : ''} ${isSelected ? 'gallery-card-selected' : 'gallery-card-idle'}`}
         onClick={(e) => {
           if (Date.now() < suppressClickUntilRef.current || swipe.shouldSuppressClick()) {
             e.preventDefault()
@@ -160,7 +155,7 @@ export function FavoriteCollectionOverviewCard({
                         e.stopPropagation()
                         confirmRename()
                       }}
-                      className="p-1.5 rounded-md hover:bg-tint-green text-green-500 hover:text-green-600 dark:text-green-400 dark:hover:text-green-300 transition"
+                      className="p-1.5 rounded-md hover:bg-tint-green text-tone-green hover:text-tone-green-strong transition"
                     >
                       <CheckIcon className="w-4 h-4" />
                     </FavoriteActionButton>
@@ -180,7 +175,7 @@ export function FavoriteCollectionOverviewCard({
                       e.stopPropagation()
                       handleDelete(card.collection!, card.tasks)
                     }}
-                    className={`p-1.5 rounded-md transition ${canDelete ? 'hover:bg-red-500/[0.1] dark:hover:bg-red-500/[0.16] text-fg-faint hover:text-red-600' : 'text-fg-disabled cursor-not-allowed'}`}
+                    className={`p-1.5 rounded-md transition ${canDelete ? 'hover:bg-danger-hover text-fg-faint hover:text-tone-red' : 'text-fg-disabled cursor-not-allowed'}`}
                   >
                     <TrashIcon className="w-4 h-4" />
                   </FavoriteActionButton>

@@ -72,7 +72,7 @@ export default function SettingsNavigation({ activeTab, onChange }: SettingsNavi
           <button
             key={tab.id}
             onClick={() => onChange(tab.id)}
-            className={`whitespace-nowrap flex-shrink-0 flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-xl transition-colors ${activeTab === tab.id ? 'raised text-blue-600 dark:text-blue-400 font-medium' : 'text-fg-secondary hover:bg-fill'}`}
+            className={`whitespace-nowrap flex-shrink-0 flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-xl transition-colors ${activeTab === tab.id ? 'raised text-tone-blue font-medium' : 'text-fg-secondary hover:bg-fill'}`}
           >
             {tab.icon}
             {tab.label}

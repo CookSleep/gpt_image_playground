@@ -77,7 +77,7 @@ export function AgentConversationSidebar() {
         <div className="fixed inset-0 z-40 bg-backdrop lg:hidden" onClick={() => setSidebarCollapsed(true)} />
       )}
 
-      <aside className={`fixed inset-y-0 left-0 z-50 flex w-4/5 max-w-[320px] flex-col border-r border-line bg-white/95 shadow-2xl backdrop-blur transition-transform duration-300 dark:bg-gray-950/95 lg:hidden ${!sidebarCollapsed ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-50 flex w-4/5 max-w-[320px] flex-col border-r border-line bg-chrome/95 shadow-2xl backdrop-blur transition-transform duration-300 lg:hidden ${!sidebarCollapsed ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="pl-[max(1rem,env(safe-area-inset-left))] flex h-full min-h-0 w-full flex-col">
           <div className="safe-area-top shrink-0">
             <div className="flex h-14 items-center justify-between gap-2 px-4">
@@ -95,7 +95,7 @@ export function AgentConversationSidebar() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="搜索聊天..."
-              className="w-full rounded-xl border border-transparent bg-fill px-3 py-2 text-sm text-fg outline-none transition-colors placeholder:text-fg-faint focus:border-blue-300 focus:bg-white dark:focus:border-blue-500/50 dark:focus:bg-white/[0.07]"
+              className="input-field w-full px-3 py-2 text-sm text-fg transition-colors placeholder:text-fg-faint focus:bg-white dark:focus:bg-white/[0.07]"
             />
           </div>
           <div className="space-y-1 overflow-y-auto flex-1 px-4 pb-4">

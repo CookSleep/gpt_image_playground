@@ -188,7 +188,7 @@ export default function Header() {
 
   return (
     <>
-      <header data-no-drag-select className={`safe-area-top pr-[var(--page-scrollbar-width)] fixed top-0 left-0 right-0 z-40 bg-white/80 dark:bg-gray-950/80 backdrop-blur border-b border-line transition-transform duration-300 ease-in-out ${appMode === 'agent' && !agentMobileHeaderVisible ? '-translate-y-full sm:translate-y-0' : 'translate-y-0'}`}>
+      <header data-no-drag-select className={`safe-area-top pr-[var(--page-scrollbar-width)] fixed top-0 left-0 right-0 z-40 bg-chrome/80 backdrop-blur border-b border-line transition-transform duration-300 ease-in-out ${appMode === 'agent' && !agentMobileHeaderVisible ? '-translate-y-full sm:translate-y-0' : 'translate-y-0'}`}>
         <div className="safe-area-x safe-header-inner max-w-7xl mx-auto flex items-center justify-between relative">
           <div className="flex-1 min-w-0 pr-2 flex items-center gap-2">
             <h1 className="inline-flex min-w-0 items-start relative mr-2">
@@ -334,7 +334,7 @@ export default function Header() {
                 disabled={syncing}
                 className="p-2 rounded-lg hover:bg-fill transition-colors disabled:opacity-50"
               >
-                <CloudSyncIcon className={`w-5 h-5 text-fg-secondary ${syncing ? 'animate-pulse text-blue-500 dark:text-blue-400' : ''}`} />
+                <CloudSyncIcon className={`w-5 h-5 text-fg-secondary ${syncing ? 'animate-pulse text-tone-blue' : ''}`} />
               </TooltipButton>
             )}
             <TooltipButton

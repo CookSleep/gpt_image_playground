@@ -1004,14 +1004,14 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
                 )}
               </TooltipButton>
               {showShapeMenu && (
-                <div className="absolute left-1/2 top-full z-30 mt-2 grid w-max -translate-x-1/2 grid-cols-4 gap-1 rounded-2xl border border-line bg-popover p-1.5 shadow-xl backdrop-blur-md animate-fade-in">
+                <div className="popover-panel absolute left-1/2 top-full z-30 mt-2 grid w-max -translate-x-1/2 grid-cols-4 gap-1 rounded-2xl border-line p-1.5 animate-fade-in">
                   {SKETCH_SHAPES.map((item) => (
                     <TooltipButton
                       key={item}
                       tooltip={SHAPE_LABELS[item]}
                       className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
                         tool === 'shape' && shape === item
-                          ? 'bg-blue-50 text-blue-500 dark:bg-blue-500/15 dark:text-blue-400'
+                          ? 'bg-tint-blue text-tone-blue'
                           : 'text-fg-secondary hover:bg-fill'
                       }`}
                       onClick={() => {

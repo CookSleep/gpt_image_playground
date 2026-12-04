@@ -26,7 +26,7 @@ function AboutRow({ icon, title, subtitle, right, href, onClick, disabled, highl
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block text-sm ${highlight ? 'font-medium text-blue-600 dark:text-blue-400' : 'text-fg'}`}>{title}</span>
+        <span className={`block text-sm ${highlight ? 'font-medium text-tone-blue' : 'text-fg'}`}>{title}</span>
         {subtitle && <span className="mt-0.5 block text-xs text-fg-muted">{subtitle}</span>}
       </span>
       {right}
@@ -87,7 +87,7 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
   const checkStatus = checking ? (
     <span className="shrink-0 text-xs text-fg-muted">正在检查…</span>
   ) : checkError ? (
-    <span className="shrink-0 text-xs text-red-500 dark:text-red-400">检查失败</span>
+    <span className="shrink-0 text-xs text-tone-red">检查失败</span>
   ) : latest ? (
     <span className="shrink-0 text-xs text-fg-muted">已是最新版本</span>
   ) : null
@@ -176,7 +176,7 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
             right={(
               <span className="flex shrink-0 items-center gap-1">
                 <span className="rounded-full bg-blue-500 px-2 py-0.5 text-xs font-medium text-white">{latest?.tag}</span>
-                <ChevronRightIcon className="h-4 w-4 text-blue-500 dark:text-blue-400" />
+                <ChevronRightIcon className="h-4 w-4 text-tone-blue" />
               </span>
             )}
           />

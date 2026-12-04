@@ -158,7 +158,7 @@ export default function DetailModal() {
   const content = (
     <div
       data-no-drag-select
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="modal-shell z-50"
       onClick={() => setDetailTaskId(null)}
     >
       <div className="modal-backdrop" />
@@ -169,7 +169,7 @@ export default function DetailModal() {
         <div className="flex h-14 items-center justify-end px-4 md:hidden">
           <button
             onClick={() => setDetailTaskId(null)}
-            className="p-1 rounded-full hover:bg-fill transition text-fg-faint"
+            className="modal-close"
             aria-label="关闭"
           >
             <CloseIcon className="w-6 h-6" />
@@ -195,7 +195,7 @@ export default function DetailModal() {
         <div className="md:w-1/2 w-full p-5 overflow-y-auto overscroll-contain flex flex-col">
           <button
             onClick={() => setDetailTaskId(null)}
-            className="absolute top-3 right-3 hidden p-1 rounded-full hover:bg-fill transition text-fg-faint z-10 md:block"
+            className="modal-close absolute top-3 right-3 hidden z-10 md:block"
             aria-label="关闭"
           >
             <CloseIcon className="w-5 h-5" />
@@ -291,7 +291,7 @@ export default function DetailModal() {
                             )}
                             {markupImageId && <MarkupOverlay key={markupImageId} imageId={markupImageId} />}
                             {isMaskTarget && (
-                              <span className="absolute left-1 top-1 rounded bg-blue-500/90 px-1.5 py-0.5 text-[8px] leading-none text-white font-bold tracking-wider backdrop-blur-sm z-10 pointer-events-none">
+                              <span className="img-tag-badge">
                                 MASK
                               </span>
                             )}
@@ -375,7 +375,7 @@ export default function DetailModal() {
           <div className="grid grid-cols-4 sm:flex gap-2 pt-4 border-t border-line">
             <button
               onClick={handleReuse}
-              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-blue text-blue-600 dark:text-blue-400 hover:bg-tint-blue-strong transition text-sm font-medium whitespace-nowrap"
+              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-blue text-tone-blue hover:bg-tint-blue-strong transition text-sm font-medium whitespace-nowrap"
             >
               <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
@@ -385,14 +385,14 @@ export default function DetailModal() {
             <button
               onClick={handleEdit}
               disabled={!task.outputImages.length}
-              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-green text-green-600 dark:text-green-400 hover:bg-tint-green-strong disabled:opacity-40 disabled:cursor-not-allowed transition text-sm font-medium whitespace-nowrap"
+              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-green text-tone-green hover:bg-tint-green-strong disabled:opacity-40 disabled:cursor-not-allowed transition text-sm font-medium whitespace-nowrap"
             >
               <EditIcon className="w-4 h-4 flex-shrink-0" />
               编辑输出
             </button>
             <button
               onClick={handleDelete}
-              className={`${privacyMode ? 'col-span-4' : 'col-span-3'} sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-red text-red-600 dark:text-red-400 hover:bg-tint-red-strong transition text-sm font-medium whitespace-nowrap`}
+              className={`${privacyMode ? 'col-span-4' : 'col-span-3'} sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-red text-tone-red hover:bg-tint-red-strong transition text-sm font-medium whitespace-nowrap`}
             >
               <TrashIcon className="w-4 h-4 flex-shrink-0" />
               删除任务

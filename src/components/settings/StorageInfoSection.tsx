@@ -99,7 +99,7 @@ export default function StorageInfoSection() {
         <h4 className="text-sm font-bold text-fg">本地存储</h4>
       </div>
       {error ? (
-        <p className="text-xs text-red-500 dark:text-red-400 break-all">{error}</p>
+        <p className="text-xs text-tone-red break-all">{error}</p>
       ) : (
         <div className="space-y-2 text-xs text-fg-muted">
           <div className="break-all">
@@ -111,7 +111,7 @@ export default function StorageInfoSection() {
                 tooltip="打开数据目录"
                 onClick={handleOpen}
                 wrapperClassName="relative ml-1 inline-flex align-[-2px]"
-                className="inline-flex text-fg-faint transition hover:text-blue-500 dark:hover:text-blue-400"
+                className="inline-flex text-fg-faint transition hover:text-tone-blue"
               >
                 <ExternalLinkIcon className="h-3.5 w-3.5" />
               </TooltipButton>

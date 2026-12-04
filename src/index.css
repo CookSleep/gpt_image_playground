@@ -28,6 +28,16 @@
   --backdrop: rgb(0 0 0 / 0.25);
   /* 分隔线和描边 */
   --line: rgb(228 228 231);
+  /* 顶栏与侧栏抽屉的半透明基色（RGB 通道） */
+  --chrome: 255 255 255;
+  /* 输入框聚焦边框色 */
+  --focus-line: rgb(147 197 253);
+  /* 危险操作的悬停与浅底填充 */
+  --danger-hover: rgb(239 68 68 / 0.1);
+  --danger-soft: rgb(239 68 68 / 0.12);
+  --danger-soft-hover: rgb(239 68 68 / 0.18);
+  /* 浮层和弹出菜单阴影 */
+  --shadow-float: 0 8px 30px rgb(0 0 0 / 0.12);
   /* 灰阶文字色，取 zinc 色板的 RGB 通道 */
   --fg: 39 39 42;
   --fg-body: 63 63 70;
@@ -48,6 +58,19 @@
   --tint-amber-strong: rgb(254 243 199);
   --tint-purple: rgb(250 245 255);
   --tint-purple-strong: rgb(243 232 255);
+  /* 状态文字色（RGB 通道），浅色取 600 / 700 色阶 */
+  --tone-red: 220 38 38;
+  --tone-red-strong: 185 28 28;
+  --tone-green: 22 163 74;
+  --tone-green-strong: 21 128 61;
+  --tone-blue: 37 99 235;
+  --tone-blue-strong: 29 78 216;
+  --tone-yellow: 202 138 4;
+  --tone-yellow-strong: 161 98 7;
+  --tone-amber: 217 119 6;
+  --tone-amber-strong: 180 83 9;
+  --tone-purple: 147 51 234;
+  --tone-purple-strong: 126 34 206;
   /* 字体由 src/lib/fonts.ts 按设置覆盖并按需加载字体文件，这里是脚本运行前的初始值 */
   --font-ui-sans: 'HarmonyOS Sans SC', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'Maple Mono NF CN', 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
@@ -145,6 +168,12 @@ body.drag-selecting * {
   --sunken: rgb(0 0 0 / 0.2);
   --backdrop: rgb(0 0 0 / 0.45);
   --line: rgb(255 255 255 / 0.08);
+  --chrome: 9 9 11;
+  --focus-line: rgb(59 130 246 / 0.5);
+  --danger-hover: rgb(239 68 68 / 0.16);
+  --danger-soft: rgb(239 68 68 / 0.18);
+  --danger-soft-hover: rgb(239 68 68 / 0.25);
+  --shadow-float: 0 8px 30px rgb(0 0 0 / 0.4);
   --fg: 244 244 245;
   --fg-body: 228 228 231;
   --fg-secondary: 212 212 216;
@@ -163,9 +192,26 @@ body.drag-selecting * {
   --tint-amber-strong: rgb(245 158 11 / 0.2);
   --tint-purple: rgb(168 85 247 / 0.1);
   --tint-purple-strong: rgb(168 85 247 / 0.2);
+  --tone-red: 248 113 113;
+  --tone-red-strong: 252 165 165;
+  --tone-green: 74 222 128;
+  --tone-green-strong: 134 239 172;
+  --tone-blue: 96 165 250;
+  --tone-blue-strong: 147 197 253;
+  --tone-yellow: 250 204 21;
+  --tone-yellow-strong: 253 224 71;
+  --tone-amber: 251 191 36;
+  --tone-amber-strong: 252 211 77;
+  --tone-purple: 192 132 252;
+  --tone-purple-strong: 216 180 254;
 }
 
 @layer components {
+  /* 弹窗居中外框 */
+  .modal-shell {
+    @apply fixed inset-0 flex items-center justify-center p-4;
+  }
+
   /* 弹窗背景遮罩 */
   .modal-backdrop {
     @apply absolute inset-0 bg-backdrop backdrop-blur-md;
@@ -177,6 +223,16 @@ body.drag-selecting * {
     @apply rounded-3xl border border-white/50 bg-surface shadow-[0_8px_40px_rgb(0,0,0,0.12)] ring-1 ring-edge backdrop-blur-xl dark:border-white/[0.08] dark:shadow-[0_8px_40px_rgb(0,0,0,0.4)];
   }
 
+  /* 弹窗关闭按钮 */
+  .modal-close {
+    @apply rounded-full p-1 text-fg-faint transition hover:bg-fill hover:text-fg-secondary;
+  }
+
+  /* 下拉与悬浮弹出面板表面 */
+  .popover-panel {
+    @apply border border-transparent bg-popover shadow-float ring-1 ring-edge backdrop-blur-xl;
+  }
+
   .btn-primary {
     @apply bg-blue-500 text-white;
   }
@@ -185,8 +241,24 @@ body.drag-selecting * {
     @apply bg-blue-600;
   }
 
+  .btn-secondary {
+    @apply border border-transparent bg-fill text-fg-secondary transition;
+  }
+
+  .btn-secondary:hover:where(:not(:disabled)) {
+    @apply bg-fill-hover;
+  }
+
   .btn-danger {
     @apply bg-red-500 text-white hover:bg-red-600;
+  }
+
+  .btn-danger-soft {
+    @apply border border-transparent bg-danger-soft text-tone-red transition;
+  }
+
+  .btn-danger-soft:hover:where(:not(:disabled)) {
+    @apply bg-danger-soft-hover text-tone-red-strong;
   }
 
   /* 在填充底上凸起的白块：分段切换和导航的选中项、图标方块 */
@@ -194,9 +266,55 @@ body.drag-selecting * {
     @apply bg-white shadow-sm dark:bg-white/10 dark:shadow-none;
   }
 
+  /* 填充底表单输入框 */
+  .input-field {
+    @apply rounded-xl border border-transparent bg-fill text-fg-body outline-none transition focus:border-focus-line;
+  }
+
   /* 列表里就地重命名的输入框 */
   .input-inline {
     @apply rounded border border-blue-400/50 bg-white px-1.5 py-0 text-gray-900 shadow-sm outline-none focus:border-blue-500 dark:border-white/20 dark:bg-black/20 dark:text-white dark:focus:border-white/40;
+  }
+
+  /* 参考图左上角蓝色序号角标 */
+  .img-tag-badge {
+    @apply pointer-events-none absolute left-1 top-1 z-10 rounded bg-blue-500/90 px-1.5 py-0.5 text-[8px] font-bold leading-none tracking-wider text-white backdrop-blur-sm;
+  }
+
+  /* 图片上的深色半透明角标与交互按钮 */
+  .scrim-chip {
+    @apply rounded bg-scrim text-white backdrop-blur-sm;
+  }
+
+  .scrim-btn {
+    @apply flex items-center justify-center rounded bg-scrim text-white backdrop-blur-sm transition hover:bg-scrim-strong focus:outline-none focus:ring-1 focus:ring-white/50;
+  }
+
+  /* 行内代码与快捷键胶囊 */
+  .inline-code {
+    @apply rounded bg-fill px-1 py-0.5 font-mono text-fg-body;
+  }
+
+  .kbd-key {
+    @apply rounded-md border border-line bg-fill px-1.5 py-0.5 font-sans text-xs;
+  }
+
+  /* 画廊任务卡与收藏集卡片共用外壳 */
+  .gallery-card {
+    @apply relative cursor-pointer touch-pan-y overflow-hidden rounded-xl border bg-card will-change-transform transition-[box-shadow,border-color,background-color,transform] duration-200 hover:shadow-lg dark:hover:bg-gray-800/80;
+  }
+
+  .gallery-card-idle {
+    @apply border-line hover:border-gray-300 dark:hover:border-white/[0.18];
+  }
+
+  .gallery-card-selected {
+    @apply border-blue-500 shadow-md ring-2 ring-blue-500/50;
+  }
+
+  /* 侧滑多选底图轨道 */
+  .swipe-select-track {
+    @apply pointer-events-none absolute inset-0 flex items-center rounded-xl transition-opacity duration-200;
   }
 }
 

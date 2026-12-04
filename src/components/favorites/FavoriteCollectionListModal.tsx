@@ -79,11 +79,11 @@ export function FavoriteCollectionListModal({
   }
 
   return createPortal(
-    <div data-no-drag-select className="fixed inset-0 flex items-center justify-center p-4 sm:p-0" onClick={onClose}>
+    <div data-no-drag-select className="modal-shell sm:p-0" onClick={onClose}>
       <div className="modal-backdrop" />
       <div className="relative z-10 flex max-h-[85vh] w-full max-w-[400px] flex-col overflow-hidden modal-panel animate-modal-in" onClick={(e) => e.stopPropagation()}>
         <div className="px-6 pt-6 pb-4 shrink-0 relative border-b border-line">
-          <FavoriteActionButton tooltip="关闭" onClick={onClose} wrapperClassName="absolute right-5 top-5 inline-flex" className="shrink-0 rounded-full p-1.5 text-fg-faint transition hover:bg-fill hover:text-fg-secondary">
+          <FavoriteActionButton tooltip="关闭" onClick={onClose} wrapperClassName="absolute right-5 top-5 inline-flex" className="modal-close shrink-0 p-1.5">
             <CloseIcon className="h-5 w-5" />
           </FavoriteActionButton>
           <h2 className="mb-2 pr-8 flex items-center gap-2.5 text-base font-bold text-fg leading-snug">
@@ -172,7 +172,7 @@ export function FavoriteCollectionListModal({
                           e.stopPropagation()
                           confirmRename()
                         }}
-                        className="p-1.5 hover:bg-fill-hover rounded-md text-green-500 dark:text-green-400 hover:text-green-600 dark:hover:text-green-300 transition-colors"
+                        className="p-1.5 hover:bg-fill-hover rounded-md text-tone-green hover:text-tone-green-strong transition-colors"
                       >
                         <CheckIcon className="w-3.5 h-3.5" />
                       </FavoriteActionButton>
@@ -185,7 +185,7 @@ export function FavoriteCollectionListModal({
                             e.preventDefault()
                             handleSetDefault(collection)
                           }}
-                          className={`p-1.5 hover:bg-fill-hover rounded-md transition-colors ${isDefault ? 'text-yellow-500 dark:text-yellow-400' : 'text-fg-faint hover:text-yellow-500 dark:hover:text-yellow-400'}`}
+                          className={`p-1.5 hover:bg-fill-hover rounded-md transition-colors ${isDefault ? 'text-tone-yellow' : 'text-fg-faint hover:text-tone-yellow'}`}
                         >
                           <FavoriteIcon filled={isDefault} className="w-3.5 h-3.5" />
                         </FavoriteActionButton>
@@ -204,7 +204,7 @@ export function FavoriteCollectionListModal({
                             e.preventDefault()
                             handleDelete(collection)
                           }}
-                          className={`p-1.5 hover:bg-fill-hover rounded-md transition-colors ${canDelete ? 'text-fg-faint hover:text-red-500 dark:hover:text-red-400' : 'text-fg-disabled cursor-not-allowed'}`}
+                          className={`p-1.5 hover:bg-fill-hover rounded-md transition-colors ${canDelete ? 'text-fg-faint hover:text-tone-red' : 'text-fg-disabled cursor-not-allowed'}`}
                         >
                           <TrashIcon className="w-3.5 h-3.5" />
                         </FavoriteActionButton>
@@ -227,7 +227,7 @@ export function FavoriteCollectionListModal({
               }}
               type="text"
               placeholder="新建收藏夹..."
-              className="min-w-0 flex-1 rounded-xl border border-transparent bg-fill px-4 py-2 text-sm text-fg outline-none transition focus:border-blue-300 dark:focus:border-blue-500/50"
+              className="input-field min-w-0 flex-1 px-4 py-2 text-sm text-fg"
             />
             <button
               type="button"
@@ -240,7 +240,7 @@ export function FavoriteCollectionListModal({
           </div>
           {selection && (
             <div className="mt-5 flex gap-4">
-              <button type="button" onClick={onClose} className="flex-1 rounded-xl border border-transparent bg-fill px-4 py-2.5 text-sm font-medium text-fg-body hover:bg-fill-hover transition-colors">取消</button>
+              <button type="button" onClick={onClose} className="btn-secondary flex-1 rounded-xl px-4 py-2.5 text-sm font-medium text-fg-body">取消</button>
               <button type="button" onClick={selection.onConfirm} className="flex-1 rounded-xl btn-primary px-4 py-2.5 text-sm font-medium transition-colors shadow-sm border border-transparent">确认</button>
             </div>
           )}

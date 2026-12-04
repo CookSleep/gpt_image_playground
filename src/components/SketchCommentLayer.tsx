@@ -135,7 +135,7 @@ export default function SketchCommentLayer({
       {/* 只渲染一个编辑框，切换评论时复用同一元素，避免卸载触发失焦把新打开的评论关掉 */}
       {active && editorPosition && (
         <div
-          className="absolute z-20 flex items-center gap-1 rounded-2xl border border-line bg-popover p-1.5 shadow-xl backdrop-blur-md animate-fade-in"
+          className="popover-panel absolute z-20 flex items-center gap-1 rounded-2xl border-line p-1.5 animate-fade-in"
           style={{ ...editorPosition, height: EDITOR_HEIGHT }}
           onPointerDown={(event) => event.stopPropagation()}
           // 点击两侧按钮时不让输入框失焦，由按钮自己决定删除或收起
@@ -146,7 +146,7 @@ export default function SketchCommentLayer({
           <TooltipButton
             tooltip="删除评论"
             wrapperClassName="relative inline-flex flex-none"
-            className="flex h-8 w-8 items-center justify-center rounded-xl text-fg-faint transition hover:bg-red-500/[0.1] hover:text-red-600 dark:hover:bg-red-500/[0.16]"
+            className="flex h-8 w-8 items-center justify-center rounded-xl text-fg-faint transition hover:bg-danger-hover hover:text-tone-red"
             onClick={() => onDelete(active.id)}
           >
             <TrashIcon className="h-4 w-4" />

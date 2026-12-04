@@ -25,7 +25,7 @@ export default function FontLicensesModal({ onClose }: FontLicensesModalProps) {
   return createPortal(
     <div
       data-no-drag-select
-      className="fixed inset-0 flex items-center justify-center p-4"
+      className="modal-shell"
       onClick={onClose}
     >
       <div className="modal-backdrop" />
@@ -39,7 +39,7 @@ export default function FontLicensesModal({ onClose }: FontLicensesModalProps) {
             <button
               type="button"
               onClick={onClose}
-              className="shrink-0 rounded-full p-1 text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
+              className="modal-close shrink-0"
               aria-label="关闭"
             >
               <CloseIcon className="h-5 w-5" />

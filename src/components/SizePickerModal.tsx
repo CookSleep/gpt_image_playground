@@ -164,15 +164,15 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
 
   const buttonClass = (active: boolean) => {
     return `rounded-xl border px-3 py-2 text-sm transition ${active
-      ? 'border-blue-400 bg-tint-blue text-blue-600 dark:border-blue-500/50 dark:text-blue-300'
-      : 'border-transparent bg-fill text-fg-secondary hover:bg-fill-hover'
+      ? 'border-blue-400 bg-tint-blue text-tone-blue dark:border-blue-500/50'
+      : 'btn-secondary'
     }`
   }
 
   const content = (
     <div
       data-no-drag-select
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      className="modal-shell z-[70]"
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
     >
@@ -188,7 +188,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
           </div>
           <button
             onClick={onClose}
-            className="rounded-full p-1 text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
+            className="modal-close"
             aria-label="关闭"
           >
             <CloseIcon className="h-5 w-5" />
@@ -201,7 +201,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
               <button
                 onClick={() => setMode('auto')}
                 disabled={Boolean(autoDisabledReason)}
-                className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'auto' ? 'bg-white text-fg shadow-sm dark:bg-gray-700' : 'text-fg-muted hover:text-fg-body'}`}
+                className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'auto' ? 'raised text-fg' : 'text-fg-muted hover:text-fg-body'}`}
               >
                 {tieredAuto ? '自动比例' : '自动'}
               </button>
@@ -211,13 +211,13 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
             </div>
             <button
               onClick={() => setMode('ratio')}
-              className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'ratio' ? 'bg-white text-fg shadow-sm dark:bg-gray-700' : 'text-fg-muted hover:text-fg-body'}`}
+              className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'ratio' ? 'raised text-fg' : 'text-fg-muted hover:text-fg-body'}`}
             >
               按比例
             </button>
             <button
               onClick={() => setMode('resolution')}
-              className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'resolution' ? 'bg-white text-fg shadow-sm dark:bg-gray-700' : 'text-fg-muted hover:text-fg-body'}`}
+              className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'resolution' ? 'raised text-fg' : 'text-fg-muted hover:text-fg-body'}`}
             >
               自定义宽高
             </button>
@@ -339,10 +339,10 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                       value={customRatio}
                       onChange={(e) => setCustomRatio(e.target.value)}
                       placeholder="例如 5:4 / 2.39:1"
-                      className={`w-full rounded-xl border px-3 py-2 text-sm outline-none transition ${
+                      className={`w-full rounded-xl border px-3 py-2 text-sm text-fg-body outline-none transition ${
                         customRatioValid
-                          ? 'border-transparent bg-fill text-fg-body focus:border-blue-300 dark:focus:border-blue-500/50'
-                          : 'border-red-300 bg-white/60 text-fg-body focus:border-red-400 dark:border-red-500/40 dark:bg-white/[0.03]'
+                          ? 'border-transparent bg-fill focus:border-focus-line'
+                          : 'border-red-300 bg-white/60 focus:border-red-400 dark:border-red-500/40 dark:bg-white/[0.03]'
                       }`}
                     />
                   </div>
@@ -362,7 +362,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                         aria-label="宽度 (Width)"
                         value={customW}
                         onChange={(e) => setCustomW(e.target.value)}
-                        className="w-full rounded-xl border border-transparent bg-fill px-3 py-2 text-sm text-fg-body outline-none transition focus:border-blue-300 dark:focus:border-blue-500/50"
+                        className="input-field w-full px-3 py-2 text-sm"
                         placeholder="例如 1024"
                       />
                     </div>
@@ -376,7 +376,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                         aria-label="高度 (Height)"
                         value={customH}
                         onChange={(e) => setCustomH(e.target.value)}
-                        className="w-full rounded-xl border border-transparent bg-fill px-3 py-2 text-sm text-fg-body outline-none transition focus:border-blue-300 dark:focus:border-blue-500/50"
+                        className="input-field w-full px-3 py-2 text-sm"
                         placeholder="例如 1024"
                       />
                     </div>
@@ -422,7 +422,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
         <div className="mt-5 flex gap-2">
           <button
             onClick={onClose}
-            className="flex-1 rounded-xl bg-fill px-4 py-2.5 text-sm text-fg-secondary transition hover:bg-fill-hover"
+            className="btn-secondary flex-1 rounded-xl px-4 py-2.5 text-sm"
           >
             取消
           </button>

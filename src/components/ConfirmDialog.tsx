@@ -10,7 +10,7 @@ export function renderMessage(message: string) {
   return message.split(/(`[^`]+`|「[^」]+」|\*\*[^*]+\*\*)/g).map((part, index) => {
     if (part.startsWith('`') && part.endsWith('`')) {
       return (
-        <code key={index} className="rounded bg-fill px-1 py-0.5 text-[0.85em] text-fg-body">
+        <code key={index} className="inline-code text-[0.85em]">
           {part.slice(1, -1)}
         </code>
       )
@@ -37,9 +37,7 @@ export function renderMessage(message: string) {
 }
 
 function getActionButtonClass(tone: 'primary' | 'secondary' | 'danger' | 'warning' = 'primary') {
-  if (tone === 'secondary') {
-    return 'border border-transparent bg-fill text-fg-secondary hover:bg-fill-hover'
-  }
+  if (tone === 'secondary') return 'btn-secondary'
   if (tone === 'warning') return 'bg-orange-500 text-white hover:bg-orange-600'
   if (tone === 'danger') return 'btn-danger'
   return 'btn-primary'
@@ -90,7 +88,7 @@ export default function ConfirmDialog() {
   return createPortal(
     <div
       data-no-drag-select
-      className="fixed inset-0 flex items-center justify-center p-4"
+      className="modal-shell"
       onClick={handleClose}
     >
       <div className="modal-backdrop" />
@@ -154,7 +152,7 @@ export default function ConfirmDialog() {
               <button
                 onClick={handleCancel}
                 disabled={isSubmitting}
-                className="flex-1 py-2 rounded-xl border border-transparent bg-fill text-sm text-fg-secondary hover:bg-fill-hover transition disabled:cursor-not-allowed disabled:opacity-60"
+                className="btn-secondary flex-1 py-2 rounded-xl text-sm disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {cancelText}
               </button>

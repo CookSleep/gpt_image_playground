@@ -98,7 +98,7 @@ function FrameInput({ label, field, spec }: {
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         blurOnEnter
-        className="w-28 px-3 py-1.5 rounded-xl border border-transparent bg-fill focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200"
+        className="input-field w-28 px-3 py-1.5 text-xs transition-all duration-200"
       />
       <ButtonTooltip visible={focused && Boolean(reason)} text={reason} />
     </>
@@ -465,10 +465,10 @@ export default function InputParamsPanel({
                 onEdit={compressionHint.show}
                 onBlur={compressionHint.hide}
                 placeholder={parameterControls.output_compression.min !== undefined ? `${parameterControls.output_compression.min}-${parameterControls.output_compression.max}` : undefined}
-                className={`w-28 px-3 py-1.5 rounded-xl border border-transparent focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200 ${
+                className={`input-field w-28 px-3 py-1.5 text-xs transition-all duration-200 ${
                   parameterControls.output_compression.disabledReason
                     ? 'bg-fill-subtle opacity-50 cursor-not-allowed'
-                    : 'bg-fill'
+                    : ''
                   }`}
               />
               <ButtonTooltip
@@ -546,8 +546,8 @@ export default function InputParamsPanel({
                       ? `并发数超过 ${DEFAULT_BATCH_PROMPT_CONCURRENCY} 可能导致${isTauri ? '客户端' : '浏览器'}卡顿或触发服务商限流`
                       : undefined}
                     onCommit={(value) => onBatchChange({ batchPromptConcurrency: value })}
-                    className={`w-28 px-3 py-1.5 rounded-xl border border-transparent focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200 ${
-                      batchProgress ? 'bg-fill-subtle opacity-50 cursor-not-allowed' : 'bg-fill'
+                    className={`input-field w-28 px-3 py-1.5 text-xs transition-all duration-200 ${
+                      batchProgress ? 'bg-fill-subtle opacity-50 cursor-not-allowed' : ''
                     }`}
                   />
                 </div>
@@ -570,7 +570,7 @@ export default function InputParamsPanel({
               <button
                 type="button"
                 onClick={stopBatchPrompts}
-                className="rounded-xl bg-red-500/[0.12] px-3 py-1.5 text-xs font-medium text-red-600 transition-colors hover:bg-red-500/[0.18] dark:bg-red-500/[0.18] dark:text-red-400/90 dark:hover:bg-red-500/[0.25]"
+                className="btn-danger-soft rounded-xl px-3 py-1.5 text-xs font-medium transition-colors"
               >
                 停止批量
               </button>

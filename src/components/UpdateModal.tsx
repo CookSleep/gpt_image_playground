@@ -107,12 +107,12 @@ function UpdateModalContent() {
   // 没有版本列表时正文已显示加载中或失败详情，标题下只给简短状态，不重复
   const status = !releases.length
     ? !loading && (error || checkError)
-      ? { label: '检查失败', text: 'text-red-600 dark:text-red-400', dot: 'bg-red-500 ring-red-500/20' }
+      ? { label: '检查失败', text: 'text-tone-red', dot: 'bg-red-500 ring-red-500/20' }
       : { label: '当前版本', text: 'text-fg-muted', dot: 'bg-gray-300 ring-gray-300/25 dark:bg-gray-600 dark:ring-gray-600/30' }
     : hasUpdate
-      ? { label: '有新版本可用', text: 'font-medium text-blue-600 dark:text-blue-400', dot: 'bg-blue-500 ring-blue-500/20' }
+      ? { label: '有新版本可用', text: 'font-medium text-tone-blue', dot: 'bg-blue-500 ring-blue-500/20' }
       : checkError
-        ? { label: `检查失败：${checkError}`, text: 'text-red-600 dark:text-red-400', dot: 'bg-red-500 ring-red-500/20' }
+        ? { label: `检查失败：${checkError}`, text: 'text-tone-red', dot: 'bg-red-500 ring-red-500/20' }
         : { label: '当前已是最新版本', text: 'text-fg-muted', dot: 'bg-emerald-500 ring-emerald-500/20' }
   const pullText = loading
     ? '正在加载…'
@@ -126,7 +126,7 @@ function UpdateModalContent() {
   return createPortal(
     <div
       data-no-drag-select
-      className="fixed inset-0 flex items-center justify-center p-4"
+      className="modal-shell"
       onClick={close}
     >
       <div className="modal-backdrop" />
@@ -142,7 +142,7 @@ function UpdateModalContent() {
                 <button
                   type="button"
                   onClick={() => void openExternal(latest?.url ?? RELEASES_PAGE_URL)}
-                  className="flex items-center gap-1 text-xs text-fg-faint transition-colors hover:text-blue-500 dark:hover:text-blue-400"
+                  className="flex items-center gap-1 text-xs text-fg-faint transition-colors hover:text-tone-blue"
                 >
                   <ExternalLinkIcon className="h-3.5 w-3.5" />
                   在 GitHub 打开
@@ -161,7 +161,7 @@ function UpdateModalContent() {
           <button
             type="button"
             onClick={close}
-            className="-mr-1 shrink-0 rounded-full p-1 text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
+            className="modal-close -mr-1 shrink-0"
             aria-label="关闭"
           >
             <CloseIcon className="h-5 w-5" />
@@ -195,7 +195,7 @@ function UpdateModalContent() {
                     >
                       <div className="mb-3 flex flex-wrap items-center gap-2">
                         <h4 className="text-sm font-bold text-fg">{release.tag}</h4>
-                        {idx === 0 && cmp > 0 && <span className="text-xs font-medium text-blue-500 dark:text-blue-400">最新</span>}
+                        {idx === 0 && cmp > 0 && <span className="text-xs font-medium text-tone-blue">最新</span>}
                         {cmp === 0 && <span className="text-xs text-fg-faint">当前版本</span>}
                         <span className="ml-auto text-xs text-fg-faint">{formatReleaseDate(release.publishedAt)}</span>
                       </div>
@@ -206,7 +206,7 @@ function UpdateModalContent() {
                   )
                 })}
                 {/* 随列表一起被拉起，松手后一起落回 */}
-                <div className={`flex items-center justify-center gap-2 pb-2 text-xs transition-colors ${armed && hasMore && !loading ? 'text-blue-500 dark:text-blue-400' : 'text-fg-faint'}`}>
+                <div className={`flex items-center justify-center gap-2 pb-2 text-xs transition-colors ${armed && hasMore && !loading ? 'text-tone-blue' : 'text-fg-faint'}`}>
                   {error && !loading ? (
                     <>
                       <span>加载失败：{error}</span>
@@ -261,7 +261,7 @@ function UpdateModalContent() {
             <button
               type="button"
               onClick={close}
-              className="whitespace-nowrap rounded-xl border border-transparent bg-fill px-3 py-2 text-sm text-fg-secondary sm:px-4 transition hover:bg-fill-hover"
+              className="btn-secondary whitespace-nowrap rounded-xl px-3 py-2 text-sm sm:px-4"
             >
               关闭
             </button>

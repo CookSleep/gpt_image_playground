@@ -22,6 +22,16 @@ export default {
         sunken: 'var(--sunken)',
         backdrop: 'var(--backdrop)',
         line: 'var(--line)',
+        // 半透明顶栏与侧栏抽屉底色
+        chrome: 'rgb(var(--chrome) / <alpha-value>)',
+        // 输入框聚焦描边色
+        'focus-line': 'var(--focus-line)',
+        // 危险操作的悬停与浅底填充
+        danger: {
+          hover: 'var(--danger-hover)',
+          soft: 'var(--danger-soft)',
+          'soft-hover': 'var(--danger-soft-hover)',
+        },
         // 灰阶文字：fg 用于标题和强调，其余依次减弱
         fg: {
           DEFAULT: 'rgb(var(--fg) / <alpha-value>)',
@@ -35,6 +45,11 @@ export default {
         tint: Object.fromEntries(['red', 'green', 'blue', 'yellow', 'amber', 'purple'].flatMap((hue) => [
           [hue, `var(--tint-${hue})`],
           [`${hue}-strong`, `var(--tint-${hue}-strong)`],
+        ])),
+        // 状态文字色：浅色为 600 / 700 色阶，深色为 400 / 300 色阶
+        tone: Object.fromEntries(['red', 'green', 'blue', 'yellow', 'amber', 'purple'].flatMap((hue) => [
+          [hue, `rgb(var(--tone-${hue}) / <alpha-value>)`],
+          [`${hue}-strong`, `rgb(var(--tone-${hue}-strong) / <alpha-value>)`],
         ])),
         // 图片上的徽标、按钮和蒙层，深浅色模式相同
         scrim: {
@@ -56,6 +71,9 @@ export default {
           DEFAULT: 'hsl(var(--sidebar) / <alpha-value>)',
           foreground: 'hsl(var(--sidebar-foreground) / <alpha-value>)',
         },
+      },
+      boxShadow: {
+        float: 'var(--shadow-float)',
       },
       fontFamily: {
         sans: ['var(--font-ui-sans)'],

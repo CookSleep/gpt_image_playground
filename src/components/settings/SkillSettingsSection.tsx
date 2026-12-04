@@ -16,7 +16,7 @@ const ROW_DESC = 'text-xs leading-relaxed text-fg-muted'
 const CARD = 'overflow-hidden rounded-2xl bg-fill divide-y divide-line'
 const ICON_TILE = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg raised text-fg-secondary max-sm:self-start'
 const SUBTITLE = 'mt-0.5 block text-xs text-fg-muted'
-const SUBTITLE_WARN = 'mt-0.5 block text-xs text-amber-600 dark:text-amber-400/90'
+const SUBTITLE_WARN = 'mt-0.5 block text-xs text-tone-amber'
 const SMALL_BUTTON = 'rounded-lg raised px-3 py-1.5 text-xs font-medium text-fg-body transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-white/[0.12]'
 
 /** 卡片中的一行：图标、名称、下方的路径或状态说明，右侧为操作；手机宽度下操作移到文字下方 */
@@ -93,7 +93,7 @@ export default function SkillSettingsSection() {
         <p data-selectable-text className={ROW_DESC}>
           Skill 为 AI 工具提供 GPT Image Playground CLI 的使用说明，包括何时调用、如何生图与修改设置。Claude Code 读取「~\.claude\skills」，Codex 读取「~\.agents\skills」，Cursor、VS Code 与 OpenCode 两处都会读取，安装其中一处即可。已安装的 Skill 会在客户端启动时自动更新到当前版本。
         </p>
-        {error && <p data-selectable-text className="text-xs text-red-500 dark:text-red-400">{error}</p>}
+        {error && <p data-selectable-text className="text-xs text-tone-red">{error}</p>}
       </div>
       {info && (
         <div className={CARD}>
@@ -103,7 +103,7 @@ export default function SkillSettingsSection() {
             return (
               <Row key={s.id} icon={s.id === 'claude' ? <ClaudeCodeIcon className="h-4 w-4" /> : <CodexIcon className="h-4 w-4" />} title={SKILL_LABEL[s.id]} path={note ? undefined : s.path} note={note} warn>
                 {s.state === 'added' && (
-                  <span className="mr-1 inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
+                  <span className="mr-1 inline-flex items-center gap-1 text-xs text-tone-green">
                     <CheckIcon className="h-3.5 w-3.5" strokeWidth={2.5} />
                     已安装
                   </span>

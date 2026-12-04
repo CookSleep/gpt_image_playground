@@ -80,7 +80,7 @@ export default function DataProgressDialog() {
 
   const title = progress.title ?? MODE_TITLES[progress.mode]
   const content = (
-    <div data-no-drag-select className="fixed inset-0 z-[105] flex items-center justify-center p-4">
+    <div data-no-drag-select className="modal-shell z-[105]">
       <div className="modal-backdrop" />
       <div
         ref={dialogRef}
@@ -121,7 +121,7 @@ export default function DataProgressDialog() {
               cancelDataProgress()
             }}
             disabled={canceling}
-            className="mt-5 w-full rounded-xl border border-transparent bg-fill py-2 text-sm text-fg-secondary transition hover:bg-fill-hover disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn-secondary mt-5 w-full rounded-xl py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           >
             {canceling ? '正在取消…' : '取消'}
           </button>

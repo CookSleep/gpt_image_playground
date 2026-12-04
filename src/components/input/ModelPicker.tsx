@@ -204,7 +204,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                         }}
                         className={`relative flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
                           current
-                            ? 'bg-fill-hover font-medium text-blue-600 dark:text-blue-400'
+                            ? 'bg-fill-hover font-medium text-tone-blue'
                             : 'text-fg-body hover:bg-fill'
                         }`}
                       >

@@ -82,7 +82,7 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
   return createPortal(
     <div
       data-no-drag-select
-      className="fixed inset-0 flex items-center justify-center p-4"
+      className="modal-shell"
       onClick={onClose}
     >
       <div className="modal-backdrop" />
@@ -93,7 +93,7 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-4 top-4 shrink-0 rounded-full p-1.5 text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
+          className="modal-close absolute right-4 top-4 shrink-0 p-1.5"
           aria-label="关闭"
         >
           <CloseIcon className="h-5 w-5" />
@@ -113,17 +113,17 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
             <Checkbox
               checked={options.useNewApiAddress}
               onChange={(checked) => onOptionsChange({ useNewApiAddress: checked })}
-              label={<>使用 <code className="mx-0.5 rounded bg-fill px-1.5 py-0.5 text-[0.85em] font-mono text-fg-body">{'{address}'}</code> (不含 /v1)</>}
+              label={<>使用 <code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{address}'}</code> (不含 /v1)</>}
             />
             <Checkbox
               checked={options.useNewApiKey}
               onChange={(checked) => onOptionsChange({ useNewApiKey: checked })}
-              label={<>使用 <code className="mx-0.5 rounded bg-fill px-1.5 py-0.5 text-[0.85em] font-mono text-fg-body">{'{key}'}</code></>}
+              label={<>使用 <code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{key}'}</code></>}
             />
             <Checkbox
               checked={options.useNewApiModel}
               onChange={(checked) => onOptionsChange({ useNewApiModel: checked })}
-              label={<>使用 <code className="mx-0.5 rounded bg-fill px-1.5 py-0.5 text-[0.85em] font-mono text-fg-body">{'{model}'}</code></>}
+              label={<>使用 <code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{model}'}</code></>}
             />
           </div>
         </div>
@@ -131,7 +131,7 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
         <div className="flex gap-2">
           <button
             onClick={() => onCopy(false)}
-            className="flex-1 py-2 rounded-xl border border-transparent bg-fill text-sm text-fg-secondary hover:bg-fill-hover transition"
+            className="btn-secondary flex-1 py-2 rounded-xl text-sm"
           >
             不包含
           </button>

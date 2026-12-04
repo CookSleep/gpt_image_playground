@@ -9,14 +9,14 @@ export const EDITOR_ICON_BUTTON_CLASS = 'flex h-8 w-8 sm:h-9 sm:w-9 items-center
 export function getEditorToolButtonClass(active: boolean) {
   return `flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl transition-colors disabled:opacity-40 ${
     active
-      ? 'raised text-blue-500 dark:text-blue-400'
+      ? 'raised text-tone-blue'
       : 'text-fg-muted hover:text-fg'
   }`
 }
 
 export function EditorShell({ onBackdropClick, children }: { onBackdropClick: () => void; children: ReactNode }) {
   return (
-    <div data-no-drag-select className="fixed inset-0 z-[80] flex items-center justify-center sm:p-4">
+    <div data-no-drag-select className="modal-shell z-[80] p-0 sm:p-4">
       <div className="modal-backdrop" onClick={onBackdropClick} />
       <div className="relative z-10 flex h-full w-full flex-col overflow-hidden bg-card shadow-2xl animate-modal-in sm:h-[min(92vh,920px)] sm:max-w-5xl sm:rounded-3xl sm:border sm:border-white/50 sm:ring-1 sm:ring-edge sm:dark:border-white/[0.08]">
         {children}

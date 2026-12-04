@@ -116,11 +116,6 @@ export default function TaskCard({
     return `${mm}:${ss}`
   })()
   const showSwipeAction = swipe.swipeActionActive
-  const swipeBgClass = showSwipeAction
-    ? swipe.swipeStartedSelected
-      ? 'bg-gray-500 dark:bg-gray-600'
-      : 'bg-blue-500'
-    : 'bg-gray-200 dark:bg-gray-700'
 
   const qualityDisplay = getParamDisplay(task, 'quality')
   const showQuality = task.params.quality !== 'auto' || qualityDisplay.isMismatch
@@ -153,9 +148,9 @@ export default function TaskCard({
     <div className="relative rounded-xl">
       {/* 侧滑底图 */}
       <div
-        className={`absolute inset-0 rounded-xl flex items-center transition-opacity duration-200 pointer-events-none ${
+        className={`swipe-select-track ${
           swipe.isSwiping || swipe.swipeDirection !== 0 || swipe.swipeActionActive ? 'opacity-100' : 'opacity-0'
-        } ${swipeBgClass} ${
+        } ${swipe.swipeBgClass} ${
           swipe.swipeDirection > 0 ? 'justify-start pl-6' : 'justify-end pr-6'
         }`}
       >
@@ -168,16 +163,14 @@ export default function TaskCard({
 
       <div
         ref={swipe.cardRef}
-        className={`relative bg-card rounded-xl border overflow-hidden cursor-pointer touch-pan-y will-change-transform duration-200 hover:shadow-lg dark:hover:bg-gray-800/80 ${
-          swipe.isSwiping ? '!bg-white dark:!bg-gray-900' : ''
-        } ${
-          !swipe.isSwiping ? 'transition-[box-shadow,border-color,background-color,transform]' : 'transition-[box-shadow,border-color,background-color]'
+        className={`gallery-card ${
+          swipe.isSwiping ? '!bg-white dark:!bg-gray-900 [transition-property:box-shadow,border-color,background-color]' : ''
         } ${
           task.status === 'running'
             ? 'border-blue-400 generating'
             : isSelected
-            ? 'border-blue-500 shadow-md ring-2 ring-blue-500/50'
-            : 'border-line hover:border-gray-300 dark:hover:border-white/[0.18]'
+            ? 'gallery-card-selected'
+            : 'gallery-card-idle'
         }`}
         onClick={(e) => {
           if (swipe.shouldSuppressClick()) {
@@ -273,7 +266,7 @@ export default function TaskCard({
             </>
           )}
           {task.status === 'done' && outputWarning && (
-            <div className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-center ${thumbSrc ? 'bg-scrim-strong text-yellow-300' : 'text-amber-600 dark:text-amber-400'}`}>
+            <div className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-center ${thumbSrc ? 'bg-scrim-strong text-yellow-300' : 'text-tone-amber'}`}>
               <ExclamationIcon className="h-7 w-7" />
               <span className={`text-xs ${thumbSrc ? 'text-white' : ''}`}>{outputWarning}</span>
             </div>
@@ -284,16 +277,16 @@ export default function TaskCard({
           {/* 运行中显示耗时，完成后显示封面图比例与分辨率标签 */}
           <div className="absolute top-1.5 left-1.5 flex items-center gap-1">
             {phase !== 'done' || !coverRatio || !coverSize ? (
-              <span className="flex items-center gap-1 bg-scrim text-white text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm font-mono">
+              <span className="scrim-chip flex items-center gap-1 text-[10px] sm:text-xs px-1.5 py-0.5 font-mono">
                 <HistoryIcon className="w-3 h-3" />
                 {duration}
               </span>
             ) : (
               <>
-                <span className="bg-scrim text-white text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm font-mono">
+                <span className="scrim-chip text-[10px] sm:text-xs px-1.5 py-0.5 font-mono">
                   {coverRatio}
                 </span>
-                <span className="bg-scrim text-white/90 text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm font-medium">
+                <span className="scrim-chip text-white/90 text-[10px] sm:text-xs px-1.5 py-0.5 font-medium">
                   {coverSize}
                 </span>
               </>
@@ -345,7 +338,7 @@ export default function TaskCard({
               )}
               {/* Mask */}
               {task.maskImageId && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-tint-blue text-blue-600 dark:text-blue-400 text-xs flex-shrink-0">
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-tint-blue text-tone-blue text-xs flex-shrink-0">
                   <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                   </svg>
@@ -353,7 +346,7 @@ export default function TaskCard({
                 </span>
               )}
               {task.markupImageId && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-tint-blue text-blue-600 dark:text-blue-400 text-xs flex-shrink-0">
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-tint-blue text-tone-blue text-xs flex-shrink-0">
                   <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="8" strokeWidth={2} />
                   </svg>
@@ -487,7 +480,7 @@ export default function TaskCard({
               <TooltipButton
                 tooltip="删除任务"
                 onClick={onDelete}
-                className="p-1.5 rounded-md hover:bg-red-500/[0.1] dark:hover:bg-red-500/[0.16] text-fg-faint hover:text-red-600 transition"
+                className="p-1.5 rounded-md hover:bg-danger-hover text-fg-faint hover:text-tone-red transition"
               >
                 <TrashIcon className="w-4 h-4" />
               </TooltipButton>

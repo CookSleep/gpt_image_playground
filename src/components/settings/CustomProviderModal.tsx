@@ -139,7 +139,7 @@ export default function CustomProviderModal({
 
   const layer = useDialogLayer(onClose)
   return createPortal(
-    <div className="fixed inset-0 flex items-center justify-center p-4">
+    <div className="modal-shell">
       <div className="modal-backdrop" onClick={onClose} />
       <div className="relative z-10 w-full max-w-md modal-panel p-5 animate-modal-in flex flex-col h-[85vh] sm:h-[680px] max-h-[90vh] overflow-hidden">
         <div className="mb-5 flex items-center justify-between gap-4 shrink-0">
@@ -150,7 +150,7 @@ export default function CustomProviderModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-full p-1 text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
+              className="modal-close"
               aria-label="关闭"
             >
               <CloseIcon className="h-5 w-5" />
@@ -175,7 +175,7 @@ export default function CustomProviderModal({
                 ariaLabel="复制用于生成完整导入 JSON 的 LLM 提示词"
                 tooltipClassName="w-56 whitespace-normal text-center"
                 onClick={copyCustomProviderLlmPrompt}
-                className="flex items-center gap-1.5 rounded-xl bg-fill px-3 py-2 text-xs font-medium text-fg-body border border-transparent transition hover:bg-fill-hover hover:text-fg"
+                className="btn-secondary flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-fg-body hover:text-fg"
               >
                 <LinkIcon className="h-3.5 w-3.5" />
                 复制生成提示词
@@ -184,7 +184,7 @@ export default function CustomProviderModal({
                 type="button"
                 onClick={handleCustomProviderJsonPaste}
                 disabled={isImportingJson}
-                className="flex items-center gap-1.5 rounded-xl bg-fill px-3 py-2 text-xs font-medium text-fg-body border border-transparent transition hover:bg-fill-hover hover:text-fg disabled:opacity-50 disabled:cursor-not-allowed"
+                className="btn-secondary flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-fg-body hover:text-fg disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isImportingJson ? (
                   <>
@@ -205,7 +205,7 @@ export default function CustomProviderModal({
               value={json}
               onChange={(e) => setJson(e.target.value)}
               spellCheck={false}
-              className="flex-1 min-h-[150px] w-full resize-none rounded-xl border border-transparent bg-fill px-3 py-2 font-mono text-xs leading-relaxed text-fg-body outline-none transition focus:border-blue-300 dark:focus:border-blue-500/50 custom-scrollbar ios-rounded-scroll-fix"
+              className="input-field flex-1 min-h-[150px] w-full resize-none px-3 py-2 font-mono text-xs leading-relaxed custom-scrollbar ios-rounded-scroll-fix"
             />
           </div>
         </div>
@@ -213,7 +213,7 @@ export default function CustomProviderModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl bg-fill px-4 py-2 text-sm text-fg-secondary transition hover:bg-fill-hover"
+            className="btn-secondary rounded-xl px-4 py-2 text-sm"
           >
             取消
           </button>

@@ -441,7 +441,7 @@ export default function PromptMentionEditor({
   return (
     <div className={`relative grid sm:[contain:inline-size]${promptExpanded ? ' min-h-0 flex-1' : ''}`}>
       {showAtImageMenu && (
-        <div style={{ left: `${menuLeft}px` }} className="absolute bottom-full z-50 mb-2 w-64 overflow-hidden rounded-2xl border border-transparent bg-popover p-1.5 shadow-xl ring-1 ring-edge backdrop-blur-xl">
+        <div style={{ left: `${menuLeft}px` }} className="popover-panel absolute bottom-full z-50 mb-2 w-64 overflow-hidden rounded-2xl p-1.5">
           <div className="px-2 pb-1 pt-0.5 text-[11px] text-fg-faint">选择图片引用</div>
           <div className="max-h-56 overflow-y-auto custom-scrollbar">
             {atImageOptions.map((option, optionIndex) => (
@@ -455,7 +455,7 @@ export default function PromptMentionEditor({
                 onMouseEnter={() => setAtImageMenuIndex(optionIndex)}
                 className={`flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs transition-colors ${
                   optionIndex === atImageMenuIndex
-                    ? 'bg-tint-blue text-blue-600 dark:text-blue-300'
+                    ? 'bg-tint-blue text-tone-blue'
                     : 'text-fg-body hover:bg-fill'
                   }`}
               >
@@ -542,7 +542,7 @@ export default function PromptMentionEditor({
               setClearPromptHover(false)
               handleClearPrompt()
             }}
-            className="flex items-center justify-center rounded-full p-1 text-fg-faint transition-all duration-200 hover:bg-fill hover:text-fg-secondary focus:outline-none"
+            className="modal-close flex items-center justify-center transition-all duration-200 focus:outline-none"
             aria-label="清空文本"
           >
             <CloseIcon className="w-3.5 h-3.5" />

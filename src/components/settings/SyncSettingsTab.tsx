@@ -399,7 +399,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
         )}
 
         {testError && (
-          <div data-selectable-text className="rounded-xl bg-red-500/10 px-3 py-2 text-xs leading-relaxed text-red-600 dark:text-red-400">
+          <div data-selectable-text className="rounded-xl bg-tint-red px-3 py-2 text-xs leading-relaxed text-tone-red">
             {testError}
           </div>
         )}
@@ -470,10 +470,10 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
 
       <section className={`${SETTING_DANGER_CARD_CLASS} space-y-4`}>
         <div className="mb-1 flex items-center gap-2">
-          <TrashIcon className="h-4 w-4 text-red-600 dark:text-red-400/90" />
-          <h4 className="text-sm font-bold text-red-600 dark:text-red-400/90">清空云端数据</h4>
+          <TrashIcon className="h-4 w-4 text-tone-red" />
+          <h4 className="text-sm font-bold text-tone-red">清空云端数据</h4>
         </div>
-        <p className="text-xs leading-relaxed text-red-600/70 dark:text-red-400/60">删除当前云端存储目录下的全部同步数据，不影响本机已保存的数据</p>
+        <p className="text-xs leading-relaxed text-tone-red/70">删除当前云端存储目录下的全部同步数据，不影响本机已保存的数据</p>
         <button
           type="button"
           onClick={() => {

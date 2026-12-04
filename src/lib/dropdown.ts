@@ -5,7 +5,7 @@ export const DEFAULT_DROPDOWN_MAX_HEIGHT = 240
 
 // 圆角外壳只负责裁切，滚动交给内层 DROPDOWN_SCROLL_CLASS，滚动条才不会伸出圆角；
 // maxHeight 设在外壳上，含边框在内
-export const DROPDOWN_PANEL_CLASS = 'flex flex-col overflow-hidden rounded-xl border border-transparent bg-popover shadow-[0_8px_30px_rgb(0,0,0,0.12)] ring-1 ring-edge backdrop-blur-xl dark:shadow-[0_8px_30px_rgb(0,0,0,0.4)]'
+export const DROPDOWN_PANEL_CLASS = 'popover-panel flex flex-col overflow-hidden rounded-xl'
 // 拖拽排序靠 custom-scrollbar 找到滚动容器；iOS 上外壳的圆角裁不住滚动中的内层，
 // 内层自己按外壳内圆角（12px 减 1px 边框）裁切
 export const DROPDOWN_SCROLL_CLASS = 'custom-scrollbar ios-rounded-scroll-fix min-h-0 overflow-y-auto rounded-[11px]'

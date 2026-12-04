@@ -64,7 +64,7 @@ function ChatImageThumb({ imageId, imageIndex, maskImageId, round }: { imageId: 
     >
       {src ? <img src={src} className="h-full w-full object-cover" alt="" /> : <div className="h-full w-full bg-fill" />}
       {maskImageId && (
-        <span className="absolute left-1 top-1 z-10 rounded bg-blue-500/90 px-1.5 py-0.5 text-[8px] font-bold leading-none tracking-wider text-white backdrop-blur-sm pointer-events-none">
+        <span className="img-tag-badge">
           MASK
         </span>
       )}
@@ -259,7 +259,7 @@ export function AgentMessageItem({
         >
           <div className="mb-2 flex items-center justify-between gap-4 text-sm text-fg-muted">
             <span className="font-medium">
-              <span className={isAssistant ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-fg-body font-semibold'}>{isAssistant ? 'Agent' : '用户'}</span> <span className="opacity-60 font-normal ml-1">· 第 {round?.index ?? '?'} 轮</span>
+              <span className={isAssistant ? 'text-tone-blue font-semibold' : 'text-fg-body font-semibold'}>{isAssistant ? 'Agent' : '用户'}</span> <span className="opacity-60 font-normal ml-1">· 第 {round?.index ?? '?'} 轮</span>
             </span>
           </div>
 
@@ -280,7 +280,7 @@ export function AgentMessageItem({
           {round?.status === 'error' && isAssistant && message.content.startsWith('请求失败：') ? (
             <div
               data-selectable-text
-              className="relative -m-2 flex cursor-copy select-text flex-col rounded-xl p-2 transition-colors hover:bg-red-500/[0.1] dark:hover:bg-red-500/[0.16]"
+              className="relative -m-2 flex cursor-copy select-text flex-col rounded-xl p-2 transition-colors hover:bg-danger-hover"
               {...errorTooltip.handlers}
               onPointerDown={handleErrorCopyPointerDown}
               onClick={(e) => handleErrorCopyClick(e, message.content)}
@@ -290,7 +290,7 @@ export function AgentMessageItem({
                 const [mainErr, ...hints] = content.split('\n提示：')
                 return (
                   <>
-                    <div className="flex items-start gap-2 text-red-500 dark:text-red-400">
+                    <div className="flex items-start gap-2 text-tone-red">
                       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-[18px] h-[18px] mt-[1.5px] flex-shrink-0">
                         <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
                       </svg>
@@ -349,7 +349,7 @@ export function AgentMessageItem({
               ) : parts.some((part) => part.type === 'mention') ? (
                 <div className="whitespace-pre-wrap break-words">
                   {parts.map((part, i) =>
-                    part.type === 'text' ? <span key={i}>{part.text}</span> : <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-tint-blue-strong text-blue-700 dark:text-blue-300 text-xs font-medium mx-0.5 align-baseline">{part.text}</span>,
+                    part.type === 'text' ? <span key={i}>{part.text}</span> : <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-tint-blue-strong text-tone-blue-strong text-xs font-medium mx-0.5 align-baseline">{part.text}</span>,
                   )}
                 </div>
               ) : (
@@ -363,7 +363,7 @@ export function AgentMessageItem({
           <div className={`mt-2 flex w-full min-w-fit items-center justify-between gap-3 px-1 transition-opacity duration-200 ${isEditing || hasBranches ? 'opacity-100' : 'opacity-100 lg:opacity-0 lg:group-hover:opacity-100'}`} onClick={(e) => e.stopPropagation()}>
             <div className="flex min-w-0 items-center gap-2">
               {isEditing && (
-                <div className="inline-flex items-center rounded-md bg-tint-blue-strong px-2 py-1 text-xs text-blue-700 dark:text-blue-300">
+                <div className="inline-flex items-center rounded-md bg-tint-blue-strong px-2 py-1 text-xs text-tone-blue-strong">
                   <span className="truncate">正在编辑</span>
                   <AgentActionButton
                     tooltip="取消编辑"
@@ -424,7 +424,7 @@ export function AgentMessageItem({
                   </AgentActionButton>
                   <AgentActionButton
                     tooltip="删除消息"
-                    className="p-1.5 hover:text-red-600 hover:bg-red-500/[0.1] dark:hover:bg-red-500/[0.16] rounded-md transition-colors"
+                    className="p-1.5 hover:text-tone-red hover:bg-danger-hover rounded-md transition-colors"
                     onClick={() => {
                       if (round) handleDeleteMessage(round)
                     }}
@@ -464,7 +464,7 @@ export function AgentMessageItem({
                   </AgentActionButton>
                   <AgentActionButton
                     tooltip="删除"
-                    className="p-1.5 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/[0.1] dark:hover:bg-red-500/[0.16] rounded-md transition-colors"
+                    className="p-1.5 hover:text-tone-red hover:bg-danger-hover rounded-md transition-colors"
                     onClick={() => {
                       if (round) handleDeleteMessage(round)
                     }}
@@ -492,7 +492,7 @@ export function AgentMessageItem({
         <div className="mb-6 flex w-full flex-col items-start gap-2">
           <article className="flex min-w-[16rem] max-w-[95%] flex-col rounded-2xl rounded-tl-sm border border-transparent bg-fill p-4 md:max-w-[85%] lg:max-w-[75%]">
             <div className="mb-2 text-sm text-fg-muted">
-              <span className="text-blue-600 dark:text-blue-400 font-semibold">Agent</span> <span className="ml-1 font-normal opacity-60">· 第 {round.index} 轮</span>
+              <span className="text-tone-blue font-semibold">Agent</span> <span className="ml-1 font-normal opacity-60">· 第 {round.index} 轮</span>
             </div>
             <div className="inline-flex items-center gap-1.5 text-sm text-fg-muted">
               正在生成回复

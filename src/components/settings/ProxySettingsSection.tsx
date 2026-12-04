@@ -99,7 +99,7 @@ export default function ProxySettingsSection() {
             />
           </div>
         )}
-        {error && <div data-selectable-text className="mb-1 text-xs text-red-500 dark:text-red-400">{error}</div>}
+        {error && <div data-selectable-text className="mb-1 text-xs text-tone-red">{error}</div>}
         <div data-selectable-text className="text-xs leading-relaxed text-fg-muted">
           {showInput
             ? '只支持 HTTP 代理，可带用户名和密码。本机地址始终直连。'

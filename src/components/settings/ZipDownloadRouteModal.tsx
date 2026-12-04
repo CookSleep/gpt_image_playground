@@ -28,7 +28,7 @@ export default function ZipDownloadRouteModal({
   return createPortal(
     <div
       data-no-drag-select
-      className="fixed inset-0 flex items-center justify-center p-4"
+      className="modal-shell"
       onClick={onClose}
     >
       <div className="modal-backdrop" />
@@ -42,7 +42,7 @@ export default function ZipDownloadRouteModal({
             <button
               type="button"
               onClick={onClose}
-              className="shrink-0 rounded-full p-1 text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
+              className="modal-close shrink-0"
               aria-label="关闭"
             >
               <CloseIcon className="h-5 w-5" />
@@ -69,7 +69,7 @@ export default function ZipDownloadRouteModal({
                   event.preventDefault()
                   onSetEnabled(option.route, !isChecked)
                 }}
-                className={`cursor-pointer rounded-2xl border p-3.5 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500/20 ${isChecked ? 'border-transparent bg-blue-50 dark:bg-blue-500/[0.1]' : 'border-transparent bg-fill hover:bg-fill-hover'}`}
+                className={`cursor-pointer rounded-2xl border border-transparent p-3.5 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500/20 ${isChecked ? 'bg-tint-blue' : 'bg-fill hover:bg-fill-hover'}`}
               >
                 <div onClick={(event) => event.stopPropagation()}>
                   <Checkbox

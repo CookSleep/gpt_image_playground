@@ -142,10 +142,10 @@ export default function FontSettingField({ slot, label, description, mode, name,
             aria-autocomplete="list"
             aria-controls={listId}
             aria-activedescendant={showList && activeIdx >= 0 ? `${listId}-${activeIdx}` : undefined}
-            className="w-full rounded-xl border border-transparent bg-fill px-3 py-1.5 text-xs text-fg-body outline-none transition focus:border-blue-300 dark:focus:border-blue-500/50"
+            className="input-field w-full px-3 py-1.5 text-xs"
           />
           {showList && (
-            <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl bg-popover shadow-lg ring-1 ring-edge">
+            <div className="popover-panel absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl shadow-lg">
               <ul
                 ref={listRef}
                 id={listId}

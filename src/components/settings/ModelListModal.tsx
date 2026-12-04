@@ -59,15 +59,15 @@ export default function ModelListModal({ profile, mapping, onClose, onSave }: Pr
   const layer = useDialogLayer(onClose)
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="获取模型列表" data-no-drag-select
-      className="fixed inset-0 flex items-center justify-center p-4"
+      className="modal-shell"
       onClick={onClose}
     >
       <div className="modal-backdrop" />
       <div onClick={(e) => e.stopPropagation()}
-        className="relative flex max-h-[85dvh] w-full max-w-lg flex-col gap-3 rounded-3xl bg-surface p-5 text-fg-body shadow-xl ring-1 ring-edge animate-confirm-in">
+        className="relative z-10 flex max-h-[85dvh] w-full max-w-lg flex-col gap-3 modal-panel p-5 text-fg-body animate-confirm-in">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-fg">获取模型列表</h3>
-          <button aria-label="关闭" onClick={onClose} className="rounded-full p-1 text-fg-faint hover:text-fg-secondary"><CloseIcon className="h-5 w-5" /></button>
+          <button aria-label="关闭" onClick={onClose} className="modal-close"><CloseIcon className="h-5 w-5" /></button>
         </div>
         {error ? (
           <div role="alert" className="custom-scrollbar overflow-auto break-words text-sm">
@@ -81,7 +81,7 @@ export default function ModelListModal({ profile, mapping, onClose, onSave }: Pr
                   if (textMode && i === 0) setCatalog([...new Set([...catalog, ...selected])])
                   setTextMode(i === 1)
                 }}
-                  className="-mb-px border-b-2 border-transparent pb-2 text-sm font-medium text-fg-muted hover:text-fg aria-pressed:border-blue-500 aria-pressed:text-blue-600 dark:aria-pressed:text-blue-400">{label}</button>
+                  className="-mb-px border-b-2 border-transparent pb-2 text-sm font-medium text-fg-muted hover:text-fg aria-pressed:border-blue-500 aria-pressed:text-tone-blue">{label}</button>
               ))}
             </div>
             {textMode ? (
@@ -102,7 +102,7 @@ export default function ModelListModal({ profile, mapping, onClose, onSave }: Pr
                 </div>
                 <div className="custom-scrollbar [scrollbar-gutter:stable] min-h-0 flex-1 space-y-2 overflow-y-auto">
                   {visible.map((model) => <Checkbox key={model} checked={selected.has(model)} onChange={(checked) => changeSelection([model], checked)}
-                    className="min-h-11 break-all rounded-2xl bg-fill px-3.5 py-2 transition-colors hover:bg-fill-hover has-[:checked]:bg-blue-50 dark:has-[:checked]:bg-blue-500/[0.1]" label={model} />)}
+                    className="min-h-11 break-all rounded-2xl bg-fill px-3.5 py-2 transition-colors hover:bg-fill-hover has-[:checked]:bg-tint-blue" label={model} />)}
                   {!visible.length && <p className="px-3 py-6 text-center text-sm text-fg-muted">{query ? '没有匹配的模型' : '供应商未返回模型'}</p>}
                 </div>
               </div>

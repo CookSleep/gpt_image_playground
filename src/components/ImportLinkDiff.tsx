@@ -52,13 +52,13 @@ export default function ImportLinkDiff({ desc }: { desc: ReturnType<typeof descr
                 <div className="mb-1 text-xs text-fg-faint">{row.label}</div>
                 <div className="overflow-hidden rounded-lg font-mono text-xs leading-relaxed">
                   {row.before && (
-                    <div className="flex gap-1.5 bg-tint-red px-2 py-1 text-red-600 dark:text-red-400">
+                    <div className="flex gap-1.5 bg-tint-red px-2 py-1 text-tone-red">
                       <span className="shrink-0 select-none">-</span>
                       <span className={valueClass(row.before)}>{row.before.text}</span>
                     </div>
                   )}
                   {row.after && (
-                    <div className="flex gap-1.5 bg-tint-green px-2 py-1 text-green-600 dark:text-green-400">
+                    <div className="flex gap-1.5 bg-tint-green px-2 py-1 text-tone-green">
                       <span className="shrink-0 select-none">+</span>
                       <span className={valueClass(row.after)}>{row.after.text}</span>
                     </div>

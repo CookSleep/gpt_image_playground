@@ -162,7 +162,7 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
                       tooltip="确认"
                       onClick={(e) => e.stopPropagation()}
                       onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); confirmRename() }}
-                      className="p-1.5 hover:bg-fill-hover rounded-md text-green-500 dark:text-green-400 hover:text-green-600 dark:hover:text-green-300 transition-colors"
+                      className="p-1.5 hover:bg-fill-hover rounded-md text-tone-green hover:text-tone-green-strong transition-colors"
                     >
                       <CheckIcon className="w-4 h-4" />
                     </TooltipButton>
@@ -182,7 +182,7 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
                           e.stopPropagation()
                           requestDelete(c.id)
                         }}
-                        className="p-1.5 hover:bg-fill-hover rounded-md text-fg-faint hover:text-red-500 dark:hover:text-red-400 transition-colors"
+                        className="p-1.5 hover:bg-fill-hover rounded-md text-fg-faint hover:text-tone-red transition-colors"
                       >
                         <TrashIcon className="w-3.5 h-3.5" />
                       </TooltipButton>

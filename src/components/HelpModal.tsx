@@ -30,7 +30,7 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
   const content = (
     <div
       data-no-drag-select
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4"
+      className="modal-shell z-[100]"
       onClick={onClose}
     >
       <div className="modal-backdrop" />
@@ -46,7 +46,7 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
           <div className="flex items-center gap-3">
             <button
               onClick={onClose}
-              className="rounded-full p-1 text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
+              className="modal-close"
               aria-label="关闭"
             >
               <CloseIcon className="h-5 w-5" />
@@ -62,7 +62,7 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                   <ul className="list-disc pl-4 space-y-2">
                     <li>需要使用 Responses API 配置。</li>
                     <li>如需 Agent 搜索互联网或读取 URL 内容，可在<strong className="font-semibold">「设置 → Agent 配置」</strong>中开启“网络搜索”。</li>
-                    <li>输入 <strong className="text-blue-500 dark:text-blue-400 font-medium">@</strong> 可引用参考图或前面轮次生成的图片；Agent 也会自行参考上下文中的图片。</li>
+                    <li>输入 <strong className="text-tone-blue font-medium">@</strong> 可引用参考图或前面轮次生成的图片；Agent 也会自行参考上下文中的图片。</li>
                     <li>重新发送或编辑用户消息后，可在用户卡片上切换分支。重新生成回复后，可在模型卡片上切换同一条消息的不同回复。</li>
                     <li>生成的图片会同步到画廊；删除对话默认不会删除画廊中的任务。</li>
                   </ul>
@@ -80,11 +80,11 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                 </h4>
                 <div className="space-y-4">
                   {isMobile ? (
-                    <p>在收藏夹卡片上<strong className="text-blue-500 dark:text-blue-400 font-medium">左右滑动</strong>即可选中或取消选中该卡片。</p>
+                    <p>在收藏夹卡片上<strong className="text-tone-blue font-medium">左右滑动</strong>即可选中或取消选中该卡片。</p>
                   ) : (
                     <ul className="list-disc pl-4 space-y-2">
-                      <li>使用鼠标在空白处<strong className="text-blue-500 dark:text-blue-400 font-medium">拖拽框选</strong>收藏夹卡片。</li>
-                      <li>按住 <kbd className="px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 border border-line text-xs font-sans">Ctrl</kbd> 或 <kbd className="px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 border border-line text-xs font-sans">⌘</kbd> 并点击卡片，可添加或移除单项。</li>
+                      <li>使用鼠标在空白处<strong className="text-tone-blue font-medium">拖拽框选</strong>收藏夹卡片。</li>
+                      <li>按住 <kbd className="kbd-key">Ctrl</kbd> 或 <kbd className="kbd-key">⌘</kbd> 并点击卡片，可添加或移除单项。</li>
                       <li>再次框选已选中的卡片会将其取消选中。</li>
                       <li>点击卡片外任意空白处可取消所有选择。</li>
                     </ul>
@@ -97,7 +97,7 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                   批量操作
                 </h4>
                 <div className="space-y-4">
-                  <p>选中一个或多个收藏夹后，页面底部会出现操作栏，支持<strong className="text-fg-muted font-medium">取消选择</strong>、<strong className="text-blue-500 dark:text-blue-400 font-medium">全选收藏夹</strong>、<strong className="text-purple-500 dark:text-purple-400 font-medium">反选收藏夹</strong>、<strong className="text-green-500 dark:text-green-400 font-medium">下载选中</strong>，和<strong className="text-red-500 dark:text-red-400 font-medium">删除选中</strong>。</p>
+                  <p>选中一个或多个收藏夹后，页面底部会出现操作栏，支持<strong className="text-fg-muted font-medium">取消选择</strong>、<strong className="text-tone-blue font-medium">全选收藏夹</strong>、<strong className="text-tone-purple font-medium">反选收藏夹</strong>、<strong className="text-tone-green font-medium">下载选中</strong>，和<strong className="text-tone-red font-medium">删除选中</strong>。</p>
                 </div>
               </section>
             </>
@@ -111,7 +111,7 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                   多选任务
                 </h4>
                 <div className="space-y-4">
-                  <p>在历史任务卡片上<strong className="text-blue-500 dark:text-blue-400 font-medium">左右滑动</strong>即可选中或取消选中该卡片。</p>
+                  <p>在历史任务卡片上<strong className="text-tone-blue font-medium">左右滑动</strong>即可选中或取消选中该卡片。</p>
                 </div>
               </section>
               <section>
@@ -120,7 +120,7 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                   批量操作
                 </h4>
                 <div className="space-y-4">
-                  <p>选中一个或多个任务后，页面底部会出现操作栏，支持<strong className="text-fg-muted font-medium">取消选择</strong>、<strong className="text-blue-500 dark:text-blue-400 font-medium">全选任务</strong>、<strong className="text-purple-500 dark:text-purple-400 font-medium">反选任务</strong>、<strong className="text-yellow-500 dark:text-yellow-400 font-medium">编辑收藏夹</strong>、<strong className="text-green-500 dark:text-green-400 font-medium">下载选中</strong>，和<strong className="text-red-500 dark:text-red-400 font-medium">删除选中</strong>。</p>
+                  <p>选中一个或多个任务后，页面底部会出现操作栏，支持<strong className="text-fg-muted font-medium">取消选择</strong>、<strong className="text-tone-blue font-medium">全选任务</strong>、<strong className="text-tone-purple font-medium">反选任务</strong>、<strong className="text-tone-yellow font-medium">编辑收藏夹</strong>、<strong className="text-tone-green font-medium">下载选中</strong>，和<strong className="text-tone-red font-medium">删除选中</strong>。</p>
                 </div>
               </section>
             </>
@@ -135,8 +135,8 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                 </h4>
                 <div className="space-y-4">
                   <ul className="list-disc pl-4 space-y-2">
-                    <li>使用鼠标在空白处<strong className="text-blue-500 dark:text-blue-400 font-medium">拖拽框选</strong>。</li>
-                    <li>按住 <kbd className="px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 border border-line text-xs font-sans">Ctrl</kbd> 或 <kbd className="px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 border border-line text-xs font-sans">⌘</kbd> 并点击卡片，可添加或移除单项。</li>
+                    <li>使用鼠标在空白处<strong className="text-tone-blue font-medium">拖拽框选</strong>。</li>
+                    <li>按住 <kbd className="kbd-key">Ctrl</kbd> 或 <kbd className="kbd-key">⌘</kbd> 并点击卡片，可添加或移除单项。</li>
                     <li>再次框选已选中的卡片会将其取消选中。</li>
                     <li>点击卡片外任意空白处可取消所有选择。</li>
                   </ul>
@@ -148,7 +148,7 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                   批量操作
                 </h4>
                 <div className="space-y-4">
-                  <p>选中一个或多个任务后，页面底部会出现操作栏，支持<strong className="text-fg-muted font-medium">取消选择</strong>、<strong className="text-blue-500 dark:text-blue-400 font-medium">全选任务</strong>、<strong className="text-purple-500 dark:text-purple-400 font-medium">反选任务</strong>、<strong className="text-yellow-500 dark:text-yellow-400 font-medium">编辑收藏夹</strong>、<strong className="text-green-500 dark:text-green-400 font-medium">下载选中</strong>，和<strong className="text-red-500 dark:text-red-400 font-medium">删除选中</strong>。</p>
+                  <p>选中一个或多个任务后，页面底部会出现操作栏，支持<strong className="text-fg-muted font-medium">取消选择</strong>、<strong className="text-tone-blue font-medium">全选任务</strong>、<strong className="text-tone-purple font-medium">反选任务</strong>、<strong className="text-tone-yellow font-medium">编辑收藏夹</strong>、<strong className="text-tone-green font-medium">下载选中</strong>，和<strong className="text-tone-red font-medium">删除选中</strong>。</p>
                 </div>
               </section>
             </>
@@ -160,8 +160,8 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                 导入配置链接
               </h4>
               <ul className="list-disc pl-4 space-y-2">
-                <li>在浏览器或其他地方<strong className="text-blue-500 dark:text-blue-400 font-medium">复制导入链接</strong>后切回客户端，客户端会提示导入，确认后才会导入。</li>
-                <li>点击 <code className="rounded bg-fill px-1 py-0.5 text-[0.85em] text-fg-body">gpt-image-playground://</code> 开头的链接可以直接唤起客户端并提示导入。</li>
+                <li>在浏览器或其他地方<strong className="text-tone-blue font-medium">复制导入链接</strong>后切回客户端，客户端会提示导入，确认后才会导入。</li>
+                <li>点击 <code className="inline-code text-[0.85em]">gpt-image-playground://</code> 开头的链接可以直接唤起客户端并提示导入。</li>
               </ul>
             </section>
           )}

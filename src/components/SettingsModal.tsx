@@ -236,7 +236,7 @@ export default function SettingsModal() {
   const content = (
     <div
       data-no-drag-select
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      className="modal-shell z-[70]"
       onPointerDownCapture={blockDataTransferInteraction}
       onClickCapture={(e) => {
         blockDataTransferClick(e)
@@ -264,7 +264,7 @@ export default function SettingsModal() {
             <span className="text-sm text-fg-faint font-mono select-none">v{__APP_VERSION__}</span>
             <button
               onClick={handleClose}
-              className="rounded-full p-1 text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
+              className="modal-close"
               aria-label="关闭"
             >
               <CloseIcon className="h-5 w-5" />

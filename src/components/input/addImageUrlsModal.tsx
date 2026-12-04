@@ -101,7 +101,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
         <div className="space-y-2">
           {failures.map((item) => (
             <div key={item.url} className="overflow-hidden rounded-lg text-xs leading-relaxed">
-              <div className="break-all bg-tint-red px-2 py-1 font-mono text-red-600 dark:text-red-400">{item.url}</div>
+              <div className="break-all bg-tint-red px-2 py-1 font-mono text-tone-red">{item.url}</div>
               <div className="bg-fill-subtle px-2 py-1 text-fg-muted">{item.reason}</div>
             </div>
           ))}
@@ -115,7 +115,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
   const content = (
     <div
       data-no-drag-select
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      className="modal-shell z-[70]"
       onClick={handleClose}
     >
       <div className="modal-backdrop" />
@@ -141,7 +141,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
             >
               <div ref={highlightRef} className="px-3 py-2">
                 {text.split('\n').map((line, idx) => (
-                  <div key={idx} className={errorLines.has(idx) ? 'text-red-500 dark:text-red-400' : undefined}>
+                  <div key={idx} className={errorLines.has(idx) ? 'text-tone-red' : undefined}>
                     {line || ' '}
                   </div>
                 ))}
@@ -169,7 +169,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
               wrap="off"
               spellCheck={false}
               placeholder={'https://example.com/a.png\nhttps://example.com/b.jpg'}
-              className="custom-scrollbar absolute inset-0 h-full w-full resize-none rounded-xl border border-transparent bg-transparent px-3 py-2 font-mono text-xs leading-relaxed text-transparent caret-gray-700 outline-none transition placeholder:text-fg-faint focus:border-blue-300 dark:caret-gray-200 dark:focus:border-blue-500/50"
+              className="custom-scrollbar absolute inset-0 h-full w-full resize-none rounded-xl border border-transparent bg-transparent px-3 py-2 font-mono text-xs leading-relaxed text-transparent caret-gray-700 outline-none transition placeholder:text-fg-faint focus:border-focus-line dark:caret-gray-200"
             />
           </div>
         </div>
@@ -177,7 +177,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
           <button
             onClick={handleClose}
             disabled={Boolean(progress)}
-            className="flex-1 py-2 rounded-xl border border-transparent bg-fill text-sm text-fg-secondary hover:bg-fill-hover transition disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn-secondary flex-1 py-2 rounded-xl text-sm disabled:cursor-not-allowed disabled:opacity-60"
           >
             取消
           </button>

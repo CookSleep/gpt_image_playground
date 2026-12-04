@@ -28,7 +28,7 @@ export default function SupportPromptModal() {
   const content = (
     <div
       data-no-drag-select
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      className="modal-shell z-[70]"
       onClick={dismissSupportPrompt}
     >
       <div className="modal-backdrop" />
@@ -40,7 +40,7 @@ export default function SupportPromptModal() {
           <button
             type="button"
             onClick={dismissSupportPrompt}
-            className="rounded-full p-2 text-fg-faint transition-colors hover:bg-fill hover:text-fg-secondary"
+            className="modal-close p-2"
             aria-label="关闭"
           >
             <CloseIcon className="h-5 w-5" />
@@ -79,7 +79,7 @@ export default function SupportPromptModal() {
             target="_blank"
             rel="noopener noreferrer"
             onClick={dismissSupportPrompt}
-            className="flex w-full sm:w-auto flex-1 items-center justify-center gap-2 rounded-2xl bg-fill px-5 py-3.5 text-[15px] font-semibold text-fg-secondary transition-all hover:bg-fill-hover active:scale-[0.98]"
+            className="btn-secondary flex w-full sm:w-auto flex-1 items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-[15px] font-semibold transition-all active:scale-[0.98]"
           >
             <svg className="h-[18px] w-[18px] opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />

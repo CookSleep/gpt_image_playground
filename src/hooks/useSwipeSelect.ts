@@ -148,12 +148,19 @@ export function useSwipeSelect<T extends HTMLElement>({
     if (!isSwiping) applySwipeOffset(0)
   }, [isSwiping])
 
+  const swipeBgClass = swipeActionActive
+    ? swipeStartedSelected
+      ? 'bg-gray-500 dark:bg-gray-600'
+      : 'bg-blue-500'
+    : 'bg-gray-200 dark:bg-gray-700'
+
   return {
     cardRef,
     isSwiping,
     swipeStartedSelected,
     swipeActionActive,
     swipeDirection,
+    swipeBgClass,
     shouldSuppressClick: () => Date.now() < suppressClickUntilRef.current,
     handlers: {
       onTouchStart,

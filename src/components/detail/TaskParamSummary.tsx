@@ -77,7 +77,7 @@ export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }:
       value: <>
         {textValue(hasBackground ? backgroundText : String(transparent))}
         {failed && (
-          <span className="ml-1.5 rounded bg-tint-red px-1 py-0.5 text-[10px] font-medium uppercase leading-none text-red-600 dark:text-red-400">
+          <span className="ml-1.5 rounded bg-tint-red px-1 py-0.5 text-[10px] font-medium uppercase leading-none text-tone-red">
             failed
           </span>
         )}

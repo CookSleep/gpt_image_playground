@@ -24,7 +24,7 @@ export default function InputBatchBars() {
   if (showFavoriteCollectionBatchBar) {
     return (
       <div className="flex justify-center mb-3">
-        <div className="bg-popover backdrop-blur shadow-[0_8px_30px_rgb(0,0,0,0.12)] dark:shadow-lg rounded-full flex items-center p-1 border border-line pointer-events-auto">
+        <div className="bg-popover backdrop-blur shadow-float rounded-full flex items-center p-1 border border-line pointer-events-auto">
           <TooltipButton
             onClick={clearFavoriteCollectionSelection}
             className="p-2 text-fg-secondary hover:text-fg transition-colors"
@@ -32,10 +32,10 @@ export default function InputBatchBars() {
           >
             <CloseIcon className="w-5 h-5" />
           </TooltipButton>
-          <div className="w-px h-5 bg-gray-200 dark:bg-white/20 mx-1"></div>
+          <div className="w-px h-5 bg-line mx-1"></div>
           <TooltipButton
             onClick={onSelectAllVisibleFavoriteCollections}
-            className="p-2 text-blue-500 dark:text-blue-400 hover:text-blue-600 dark:hover:text-blue-300 transition-colors"
+            className="p-2 text-tone-blue hover:text-tone-blue-strong transition-colors"
             tooltip="全选收藏夹"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
@@ -45,7 +45,7 @@ export default function InputBatchBars() {
           </TooltipButton>
           <TooltipButton
             onClick={onInvertVisibleFavoriteCollections}
-            className="p-2 text-purple-500 dark:text-purple-400 hover:text-purple-600 dark:hover:text-purple-300 transition-colors"
+            className="p-2 text-tone-purple hover:text-tone-purple-strong transition-colors"
             tooltip="反选收藏夹"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
@@ -53,18 +53,18 @@ export default function InputBatchBars() {
               <path d="M8 12h8M13 9l3 3-3 3" />
             </svg>
           </TooltipButton>
-          <div className="w-px h-5 bg-gray-200 dark:bg-white/20 mx-1"></div>
+          <div className="w-px h-5 bg-line mx-1"></div>
           <TooltipButton
             onClick={onDownloadSelectedFavoriteCollections}
-            className="p-2 text-green-500 dark:text-green-400 hover:text-green-600 dark:hover:text-green-300 transition-colors"
+            className="p-2 text-tone-green hover:text-tone-green-strong transition-colors"
             tooltip="下载选中"
           >
             <DownloadIcon className="w-5 h-5" />
           </TooltipButton>
-          <div className="w-px h-5 bg-gray-200 dark:bg-white/20 mx-1"></div>
+          <div className="w-px h-5 bg-line mx-1"></div>
           <TooltipButton
             onClick={onDeleteSelectedFavoriteCollections}
-            className="p-2 text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 transition-colors"
+            className="p-2 text-tone-red hover:text-tone-red-strong transition-colors"
             tooltip="删除选中"
           >
             <TrashIcon className="w-5 h-5" />
@@ -80,7 +80,7 @@ export default function InputBatchBars() {
 
   return (
     <div className="flex justify-center mb-3">
-      <div className="bg-popover backdrop-blur shadow-[0_8px_30px_rgb(0,0,0,0.12)] dark:shadow-lg rounded-full flex items-center p-1 border border-line pointer-events-auto">
+      <div className="bg-popover backdrop-blur shadow-float rounded-full flex items-center p-1 border border-line pointer-events-auto">
         <TooltipButton
           onClick={clearSelection}
           className="p-2 text-fg-secondary hover:text-fg transition-colors"
@@ -88,10 +88,10 @@ export default function InputBatchBars() {
         >
           <CloseIcon className="w-5 h-5" />
         </TooltipButton>
-        <div className="w-px h-5 bg-gray-200 dark:bg-white/20 mx-1"></div>
+        <div className="w-px h-5 bg-line mx-1"></div>
         <TooltipButton
           onClick={onSelectAllVisibleTasks}
-          className="p-2 text-blue-500 dark:text-blue-400 hover:text-blue-600 dark:hover:text-blue-300 transition-colors"
+          className="p-2 text-tone-blue hover:text-tone-blue-strong transition-colors"
           tooltip="全选任务"
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
@@ -101,7 +101,7 @@ export default function InputBatchBars() {
         </TooltipButton>
         <TooltipButton
           onClick={onInvertVisibleTasks}
-          className="p-2 text-purple-500 dark:text-purple-400 hover:text-purple-600 dark:hover:text-purple-300 transition-colors"
+          className="p-2 text-tone-purple hover:text-tone-purple-strong transition-colors"
           tooltip="反选任务"
         >
           <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
@@ -109,30 +109,30 @@ export default function InputBatchBars() {
             <path d="M8 12h8M13 9l3 3-3 3" />
           </svg>
         </TooltipButton>
-        <div className="w-px h-5 bg-gray-200 dark:bg-white/20 mx-1"></div>
+        <div className="w-px h-5 bg-line mx-1"></div>
         {onToggleFavorite && (
           <>
             <TooltipButton
               onClick={onToggleFavorite}
-              className="p-2 text-yellow-500 dark:text-yellow-400 hover:text-yellow-600 dark:hover:text-yellow-300 transition-colors"
+              className="p-2 text-tone-yellow hover:text-tone-yellow-strong transition-colors"
               tooltip="编辑收藏夹"
             >
               <FavoriteIcon filled={allSelectedFavorited} className="w-5 h-5" />
             </TooltipButton>
-            <div className="w-px h-5 bg-gray-200 dark:bg-white/20 mx-1"></div>
+            <div className="w-px h-5 bg-line mx-1"></div>
           </>
         )}
         <TooltipButton
           onClick={onDownloadSelected}
-          className="p-2 text-green-500 dark:text-green-400 hover:text-green-600 dark:hover:text-green-300 transition-colors"
+          className="p-2 text-tone-green hover:text-tone-green-strong transition-colors"
           tooltip="下载选中"
         >
           <DownloadIcon className="w-5 h-5" />
         </TooltipButton>
-        <div className="w-px h-5 bg-gray-200 dark:bg-white/20 mx-1"></div>
+        <div className="w-px h-5 bg-line mx-1"></div>
         <TooltipButton
           onClick={onDeleteSelected}
-          className="p-2 text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 transition-colors"
+          className="p-2 text-tone-red hover:text-tone-red-strong transition-colors"
           tooltip="删除选中"
         >
           <TrashIcon className="w-5 h-5" />

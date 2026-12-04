@@ -169,8 +169,8 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
 
       <div className={`${SETTING_DANGER_CARD_CLASS} space-y-4`}>
         <div className="flex items-center gap-2 mb-1">
-          <TrashIcon className="w-4 h-4 text-red-600 dark:text-red-400/90" />
-          <h4 className="text-sm font-bold text-red-600 dark:text-red-400/90">清除数据</h4>
+          <TrashIcon className="w-4 h-4 text-tone-red" />
+          <h4 className="text-sm font-bold text-tone-red">清除数据</h4>
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-3">
           <Checkbox

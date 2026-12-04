@@ -576,7 +576,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
         </div>
         <div className="flex flex-none items-center gap-2">
           {hasMask && (
-            <button onClick={handleRemoveMask} disabled={isSaving} className="flex h-10 items-center rounded-xl bg-fill px-4 text-sm font-medium text-fg-body transition hover:bg-red-500/[0.1] hover:text-red-600 disabled:opacity-50 dark:hover:bg-red-500/[0.16] dark:hover:text-red-400">
+            <button onClick={handleRemoveMask} disabled={isSaving} className="flex h-10 items-center rounded-xl bg-fill px-4 text-sm font-medium text-fg-body transition hover:bg-danger-hover hover:text-tone-red disabled:opacity-50">
               移除遮罩
             </button>
           )}
