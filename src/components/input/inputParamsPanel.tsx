@@ -1,4 +1,4 @@
-import { useCallback, useState, type ComponentProps } from 'react'
+import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import type { ApiProfile, BatchPromptMode, TaskParams } from '../../types'
 import { stopBatchPrompts, useStore } from '../../store'
 import { DEFAULT_BATCH_PROMPT_CONCURRENCY } from '../../lib/batchPrompts'
@@ -24,49 +24,61 @@ const CONTROL_DISABLED_CLASS = 'px-3 py-1.5 rounded-xl border border-transparent
 
 const SELECT_CLASS = 'px-3 py-1.5 rounded-xl border border-transparent bg-fill hover:bg-fill-hover text-xs transition-all duration-200'
 
-function ParameterSelect({ disabledReason, ...props }: ComponentProps<typeof Select> & { disabledReason?: string }) {
-  const hint = useHintTooltip({ enabled: () => Boolean(disabledReason) })
+function HintBox({
+  hint,
+  className,
+  focusable = false,
+  clickToShow = true,
+  children,
+}: {
+  hint?: string
+  className: string
+  focusable?: boolean
+  clickToShow?: boolean
+  children: ReactNode | ((onMenuOpenChange: (open: boolean) => void) => ReactNode)
+}) {
+  const tooltip = useHintTooltip({ enabled: () => Boolean(hint) })
+  const onMenuOpenChange = useCallback((open: boolean) => {
+    if (open) tooltip.hide()
+  }, [tooltip.hide])
+  useEffect(() => {
+    if (!hint) tooltip.hide()
+  }, [hint, tooltip.hide])
+  const content = typeof children === 'function' ? children(onMenuOpenChange) : children
+  if (!hint) return <div className={className}>{content}</div>
   return (
     <div
-      className="relative max-sm:flex-auto sm:shrink-0"
-      onMouseEnter={hint.show}
-      onMouseLeave={hint.hide}
-      onTouchStart={hint.startTouch}
-      onTouchEnd={hint.clearTimer}
-      onTouchCancel={hint.hide}
-      onClick={disabledReason ? hint.show : undefined}
-      onFocus={hint.show}
-      onBlur={hint.hide}
-      tabIndex={disabledReason ? 0 : undefined}
+      className={className}
+      onMouseEnter={tooltip.show}
+      onMouseLeave={tooltip.hide}
+      onTouchStart={tooltip.startTouch}
+      onTouchEnd={tooltip.clearTimer}
+      onTouchCancel={tooltip.hide}
+      onClick={clickToShow ? tooltip.show : undefined}
+      onFocus={focusable ? tooltip.show : undefined}
+      onBlur={focusable ? tooltip.hide : undefined}
+      tabIndex={focusable ? 0 : undefined}
     >
-      <Select {...props} disabled={Boolean(disabledReason)} className={disabledReason ? CHIP_DISABLED_CLASS : CHIP_CLASS} />
-      <ButtonTooltip visible={hint.visible} text={disabledReason} />
+      {content}
+      <ButtonTooltip visible={tooltip.visible} text={hint} />
     </div>
   )
 }
 
-function ImageSearchToggle({ label, hint: hintText, checked, reason, onToggle }: { label: string; hint: string; checked: boolean; reason?: string; onToggle: () => void }) {
-  const hint = useHintTooltip()
+function ParameterSelect({ disabledReason, ...props }: ComponentProps<typeof Select> & { disabledReason?: string }) {
   return (
-    <div
-      className={ROW_CLASS}
-      onMouseEnter={hint.show}
-      onMouseLeave={hint.hide}
-      onTouchStart={hint.startTouch}
-      onTouchEnd={hint.clearTimer}
-      onTouchCancel={hint.hide}
-      onClick={reason ? hint.show : undefined}
-      onFocus={hint.show}
-      onBlur={hint.hide}
-      tabIndex={reason ? 0 : undefined}
-    >
+    <HintBox hint={disabledReason} focusable={Boolean(disabledReason)} clickToShow={Boolean(disabledReason)} className="relative max-sm:flex-auto sm:shrink-0">
+      <Select {...props} disabled={Boolean(disabledReason)} className={disabledReason ? CHIP_DISABLED_CLASS : CHIP_CLASS} />
+    </HintBox>
+  )
+}
+
+function ImageSearchToggle({ label, hint: hintText, checked, reason, onToggle }: { label: string; hint: string; checked: boolean; reason?: string; onToggle: () => void }) {
+  return (
+    <HintBox hint={reason ?? hintText} focusable={Boolean(reason)} clickToShow={Boolean(reason)} className={ROW_CLASS}>
       <span className={ROW_LABEL_CLASS}>{label}</span>
       <Switch label={label} checked={checked} disabled={Boolean(reason)} onChange={() => onToggle()} />
-      <ButtonTooltip
-        visible={hint.visible}
-        text={reason ?? hintText}
-      />
-    </div>
+    </HintBox>
   )
 }
 
@@ -77,6 +89,7 @@ function FrameInput({ label, field, spec }: {
 }) {
   const param = useNumberParam(spec, field)
   const [focused, setFocused] = useState(false)
+  const reason = param.input.trim() ? param.reason : undefined
   return (
     <>
       <NumberParamInput
@@ -87,7 +100,7 @@ function FrameInput({ label, field, spec }: {
         blurOnEnter
         className="w-28 px-3 py-1.5 rounded-xl border border-transparent bg-fill focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200"
       />
-      <ButtonTooltip visible={focused} text={param.input.trim() ? param.reason : undefined} />
+      <ButtonTooltip visible={focused && Boolean(reason)} text={reason} />
     </>
   )
 }
@@ -134,49 +147,32 @@ export default function InputParamsPanel({
   const nLimitHint = useHintTooltip({ autoHideMs: 2000 })
   const streamConcurrentHint = useHintTooltip({ enabled: () => streamConcurrentByN })
   const compressionHint = useHintTooltip()
-  const moderationDisabled = Boolean(parameterControls.moderation.disabledReason)
-  const moderationHint = useHintTooltip({ enabled: () => moderationDisabled })
-  const complexityHint = useHintTooltip({ enabled: () => Boolean(parameterControls.complexity.disabledReason) })
-  const sizeHint = useHintTooltip({ enabled: () => Boolean(parameterControls.size.disabledReason || autoSizeReason) || activeProfile.codexCli })
-  const qualityHint = useHintTooltip({ enabled: () => Boolean(parameterControls.quality.disabledReason) })
-  const transparentOutputHint = useHintTooltip()
-  const onTransparentOutputMenuOpenChange = useCallback((open: boolean) => {
-    if (open) transparentOutputHint.hide()
-  }, [transparentOutputHint.hide])
 
   // 折叠时也展示弹层内每一项的当前值，不支持的参数不显示
   const thinkingReason = parameterControls.thinking_level.disabledReason
-  const thinkingHint = useHintTooltip({ enabled: () => Boolean(thinkingReason) })
   const complexityReason = parameterControls.complexity.disabledReason
   const qualityDisabled = Boolean(parameterControls.quality.disabledReason)
   const formatDisabled = Boolean(parameterControls.output_format.disabledReason)
-  const formatHint = useHintTooltip({ enabled: () => formatDisabled })
+  const moderationDisabled = Boolean(parameterControls.moderation.disabledReason)
+  const sizeHintText = parameterControls.size.disabledReason ?? autoSizeReason
+    ?? (activeProfile.codexCli ? 'Codex CLI 不支持尺寸参数，此处设置仅基于提示词工程' : undefined)
   const thinkingValue = params.thinking_level ?? 'auto'
   const background = params.background ?? 'auto'
+  const backgroundHintText = parameterControls.background.disabledReason ?? parameterControls.background.hint
   const backgroundProps = {
     value: background,
     disabled: Boolean(parameterControls.background.disabledReason),
     options: parameterControls.background.options ?? [],
     onChange: (val: string) => setParams(getImageParameterPatch(params, { background: val as TaskParams['background'] })),
-    onOpenChange: onTransparentOutputMenuOpenChange,
-  }
-  const backgroundHintEvents = {
-    onMouseEnter: transparentOutputHint.show,
-    onMouseLeave: transparentOutputHint.hide,
-    onTouchStart: transparentOutputHint.startTouch,
-    onTouchEnd: transparentOutputHint.clearTimer,
-    onTouchCancel: transparentOutputHint.hide,
-    onClick: transparentOutputHint.show,
   }
   const transparentControl = parameterControls.transparent_output
+  const transparentHintText = transparentControl.disabledReason ?? transparentControl.hint
   const transparentProps = {
     value: String(params.transparent_output),
     onChange: (value: string) => setParams({ transparent_output: value === 'true' }),
     options: transparentControl.options ?? [],
     disabled: Boolean(transparentControl.disabledReason),
-    onOpenChange: onTransparentOutputMenuOpenChange,
   }
-  const backgroundHint = <ButtonTooltip visible={transparentOutputHint.visible} text={parameterControls.background.disabledReason ?? parameterControls.background.hint} />
   const inlineFormat = spec.output.family === 'seedream'
   const inlineTransparent = spec.output.family === 'grok'
   const more = {
@@ -243,15 +239,7 @@ export default function InputParamsPanel({
         </>
       )}
       {spec.sizePolicy.mode !== 'aspect-ratio' && (
-        <div
-          className="relative max-sm:flex-auto sm:shrink-0"
-          onMouseEnter={sizeHint.show}
-          onMouseLeave={sizeHint.hide}
-          onTouchStart={sizeHint.startTouch}
-          onTouchEnd={sizeHint.clearTimer}
-          onTouchCancel={sizeHint.hide}
-          onClick={sizeHint.show}
-        >
+        <HintBox hint={sizeHintText} className="relative max-sm:flex-auto sm:shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -264,22 +252,10 @@ export default function InputParamsPanel({
             {prefix('尺寸')}
             <span className="font-mono">{params.size}</span>
           </button>
-          <ButtonTooltip
-            visible={sizeHint.visible}
-            text={parameterControls.size.disabledReason ?? autoSizeReason ?? 'Codex CLI 不支持尺寸参数，此处设置仅基于提示词工程'}
-          />
-        </div>
+        </HintBox>
       )}
       {parameterControls.quality.visible && (
-        <div
-          className="relative max-sm:flex-auto sm:shrink-0"
-          onMouseEnter={qualityHint.show}
-          onMouseLeave={qualityHint.hide}
-          onTouchStart={qualityHint.startTouch}
-          onTouchEnd={qualityHint.clearTimer}
-          onTouchCancel={qualityHint.hide}
-          onClick={qualityHint.show}
-        >
+        <HintBox hint={parameterControls.quality.disabledReason} className="relative max-sm:flex-auto sm:shrink-0">
           <Select
             value={params.quality}
             onChange={(value) => setParams({ quality: value as TaskParams['quality'] })}
@@ -289,11 +265,7 @@ export default function InputParamsPanel({
             menuClassName="min-w-max"
             className={qualityDisabled ? CHIP_DISABLED_CLASS : CHIP_CLASS}
           />
-          <ButtonTooltip
-            visible={qualityDisabled && qualityHint.visible}
-            text={parameterControls.quality.disabledReason}
-          />
-        </div>
+        </HintBox>
       )}
       <label
         className={`relative flex items-center max-sm:flex-auto sm:shrink-0 ${parameterControls.n.disabledReason ? CHIP_DISABLED_CLASS : `${CHIP_CLASS} cursor-text`}`}
@@ -347,10 +319,11 @@ export default function InputParamsPanel({
         />
       )}
       {inlineFormat && parameterControls.background.visible && (
-        <div className="relative max-sm:flex-auto sm:shrink-0" {...backgroundHintEvents}>
-          <Select {...backgroundProps} prefix={prefix('背景')} className={CHIP_CLASS} />
-          {backgroundHint}
-        </div>
+        <HintBox hint={backgroundHintText} className="relative max-sm:flex-auto sm:shrink-0">
+          {(onOpenChange) => (
+            <Select {...backgroundProps} onOpenChange={onOpenChange} prefix={prefix('背景')} className={CHIP_CLASS} />
+          )}
+        </HintBox>
       )}
       {parameterControls.watermark.visible && (
         <ParameterSelect
@@ -362,32 +335,17 @@ export default function InputParamsPanel({
         />
       )}
       {inlineTransparent && transparentControl.visible && (
-        <div
-          className="relative max-sm:flex-auto sm:shrink-0"
-          onMouseEnter={transparentOutputHint.show}
-          onMouseLeave={transparentOutputHint.hide}
-          onTouchStart={transparentOutputHint.startTouch}
-          onTouchEnd={transparentOutputHint.clearTimer}
-          onTouchCancel={transparentOutputHint.hide}
-          onClick={transparentOutputHint.show}
-        >
-          <Select {...transparentProps} prefix={prefix('透明背景')} menuClassName="min-w-max" className={transparentProps.disabled ? CHIP_DISABLED_CLASS : CHIP_CLASS} />
-          <ButtonTooltip visible={transparentOutputHint.visible} text={transparentControl.disabledReason ?? transparentControl.hint} />
-        </div>
+        <HintBox hint={transparentHintText} className="relative max-sm:flex-auto sm:shrink-0">
+          {(onOpenChange) => (
+            <Select {...transparentProps} onOpenChange={onOpenChange} prefix={prefix('透明背景')} menuClassName="min-w-max" className={transparentProps.disabled ? CHIP_DISABLED_CLASS : CHIP_CLASS} />
+          )}
+        </HintBox>
       )}
       {Object.values(more).some(Boolean) && (
         // 按 5rem 参与换行判断，再伸展到摘要全宽：空间不足时先截断摘要，连 5rem 都放不下才换行
         <ParamPopoverChip label="更多" summary={moreSummary} className="sm:basis-20 sm:grow sm:max-w-max">
           {more.thinking && (
-            <div
-              className={ROW_CLASS}
-              onMouseEnter={thinkingHint.show}
-              onMouseLeave={thinkingHint.hide}
-              onTouchStart={thinkingHint.startTouch}
-              onTouchEnd={thinkingHint.clearTimer}
-              onTouchCancel={thinkingHint.hide}
-              onClick={thinkingHint.show}
-            >
+            <HintBox hint={thinkingReason} className={ROW_CLASS}>
               <span className={ROW_LABEL_CLASS}>思考等级</span>
               <div className="w-28">
                 <Select
@@ -398,8 +356,7 @@ export default function InputParamsPanel({
                   className={thinkingReason ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
                 />
               </div>
-              <ButtonTooltip visible={Boolean(thinkingReason) && thinkingHint.visible} text={thinkingReason} />
-            </div>
+            </HintBox>
           )}
           {more.googleSearch && (
             <ImageSearchToggle
@@ -420,35 +377,19 @@ export default function InputParamsPanel({
             />
           )}
           {more.transparent && (
-            <div
-              className={ROW_CLASS}
-              onMouseEnter={transparentOutputHint.show}
-              onMouseLeave={transparentOutputHint.hide}
-              onTouchStart={transparentOutputHint.startTouch}
-              onTouchEnd={transparentOutputHint.clearTimer}
-              onTouchCancel={transparentOutputHint.hide}
-              onClick={transparentOutputHint.show}
-            >
-              <span className={ROW_LABEL_CLASS}>透明背景</span>
-              <div className="w-28">
-                <Select {...transparentProps} className={transparentProps.disabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS} />
-              </div>
-              <ButtonTooltip
-                visible={transparentOutputHint.visible}
-                text={transparentControl.disabledReason ?? transparentControl.hint}
-              />
-            </div>
+            <HintBox hint={transparentHintText} className={ROW_CLASS}>
+              {(onOpenChange) => (
+                <>
+                  <span className={ROW_LABEL_CLASS}>透明背景</span>
+                  <div className="w-28">
+                    <Select {...transparentProps} onOpenChange={onOpenChange} className={transparentProps.disabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS} />
+                  </div>
+                </>
+              )}
+            </HintBox>
           )}
           {more.complexity && (
-            <div
-              className={ROW_CLASS}
-              onMouseEnter={complexityHint.show}
-              onMouseLeave={complexityHint.hide}
-              onTouchStart={complexityHint.startTouch}
-              onTouchEnd={complexityHint.clearTimer}
-              onTouchCancel={complexityHint.hide}
-              onClick={complexityHint.show}
-            >
+            <HintBox hint={complexityReason} className={ROW_CLASS}>
               <span className={ROW_LABEL_CLASS}>复杂度</span>
               <div className="w-28">
                 <Select
@@ -461,22 +402,10 @@ export default function InputParamsPanel({
                   className={complexityReason ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
                 />
               </div>
-              <ButtonTooltip
-                visible={Boolean(complexityReason) && complexityHint.visible}
-                text={complexityReason}
-              />
-            </div>
+            </HintBox>
           )}
           {more.format && (
-            <div
-              className={ROW_CLASS}
-              onMouseEnter={formatHint.show}
-              onMouseLeave={formatHint.hide}
-              onTouchStart={formatHint.startTouch}
-              onTouchEnd={formatHint.clearTimer}
-              onTouchCancel={formatHint.hide}
-              onClick={formatHint.show}
-            >
+            <HintBox hint={parameterControls.output_format.disabledReason} className={ROW_CLASS}>
               <span className={ROW_LABEL_CLASS}>格式</span>
               <div className="w-28">
                 <Select
@@ -490,8 +419,7 @@ export default function InputParamsPanel({
                   className={formatDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
                 />
               </div>
-              <ButtonTooltip visible={formatDisabled && formatHint.visible} text={parameterControls.output_format.disabledReason} />
-            </div>
+            </HintBox>
           )}
           {more.frameCount && (
             <div className={ROW_CLASS}>
@@ -506,13 +434,16 @@ export default function InputParamsPanel({
             </div>
           )}
           {more.background && (
-            <div className={ROW_CLASS} {...backgroundHintEvents}>
-              <span className={ROW_LABEL_CLASS}>背景</span>
-              <div className="w-28">
-                <Select {...backgroundProps} className={SELECT_CLASS} />
-              </div>
-              {backgroundHint}
-            </div>
+            <HintBox hint={backgroundHintText} className={ROW_CLASS}>
+              {(onOpenChange) => (
+                <>
+                  <span className={ROW_LABEL_CLASS}>背景</span>
+                  <div className="w-28">
+                    <Select {...backgroundProps} onOpenChange={onOpenChange} className={SELECT_CLASS} />
+                  </div>
+                </>
+              )}
+            </HintBox>
           )}
           {more.compression && (
             <div
@@ -547,15 +478,7 @@ export default function InputParamsPanel({
             </div>
           )}
           {more.moderation && (
-            <div
-              className={ROW_CLASS}
-              onMouseEnter={moderationHint.show}
-              onMouseLeave={moderationHint.hide}
-              onTouchStart={moderationHint.startTouch}
-              onTouchEnd={moderationHint.clearTimer}
-              onTouchCancel={moderationHint.hide}
-              onClick={moderationHint.show}
-            >
+            <HintBox hint={parameterControls.moderation.disabledReason} className={ROW_CLASS}>
               <span className={ROW_LABEL_CLASS}>审核</span>
               <div className="w-28">
                 <Select
@@ -568,11 +491,7 @@ export default function InputParamsPanel({
                   className={moderationDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
                 />
               </div>
-              <ButtonTooltip
-                visible={moderationDisabled && moderationHint.visible}
-                text={parameterControls.moderation.disabledReason}
-              />
-            </div>
+            </HintBox>
           )}
         </ParamPopoverChip>
       )}

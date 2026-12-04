@@ -19,20 +19,23 @@ export default function ViewportTooltip({ visible, children, className = '' }: V
     placement: 'top' | 'bottom'
   } | null>(null)
 
+  const hasContent = children !== null && children !== undefined && typeof children !== 'boolean'
+    && (typeof children !== 'string' || children.trim().length > 0)
+
   // Global dismiss: when any modal opens, suppress the tooltip even if
   // the parent still passes visible=true.  Reset when visible goes back
   // to false (so the next hover cycle works normally).
   const [suppressed, setSuppressed] = useState(false)
 
   useEffect(() => {
-    if (!visible) {
+    if (!visible || !hasContent) {
       setSuppressed(false)
       return
     }
     return onDismissTooltips(() => setSuppressed(true))
-  }, [visible])
+  }, [visible, hasContent])
 
-  const effectiveVisible = visible && !suppressed
+  const effectiveVisible = visible && hasContent && !suppressed
 
   // 检查锚点中心是否仍在最上层可命中（未被弹窗等遮挡）
   const isAnchorExposed = (anchor: HTMLElement, rect: DOMRect) => {
