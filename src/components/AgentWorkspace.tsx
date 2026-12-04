@@ -1,6 +1,9 @@
 import { Fragment, useEffect, useMemo, useState, useRef, useCallback, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { AgentMessage, AgentRound, TaskRecord } from '../types'
-import { editAgentRoundMessage, editOutputs, retryAgentMessage, removeTask, reuseConfig, useStore } from '../store'
+import {
+  deleteAgentAssistantMessage, deleteAgentConversation, deleteAgentRound,
+  editAgentRoundMessage, editOutputs, retryAgentMessage, removeTask, reuseConfig, useStore,
+} from '../store'
 import { getActiveAgentRounds, getAgentAssistantMessage, getAgentBranchLeafId, getAgentRoundPath, getConversationSearchText, getAgentConversationTaskIds, getAgentSiblingRounds } from '../lib/agentConversationState'
 import { ensureImageCached, getCachedImage } from '../lib/imageCache'
 import { getImageComments, getPromptMentionParts } from '../lib/promptImageMentions'
@@ -118,9 +121,6 @@ export default function AgentWorkspace() {
   const createConversation = useStore((s) => s.createAgentConversation)
   const setActiveConversationId = useStore((s) => s.setActiveAgentConversationId)
   const renameConversation = useStore((s) => s.renameAgentConversation)
-  const deleteConversation = useStore((s) => s.deleteAgentConversation)
-  const deleteAgentRound = useStore((s) => s.deleteAgentRound)
-  const deleteAgentAssistantMessage = useStore((s) => s.deleteAgentAssistantMessage)
   const sidebarCollapsed = useStore((s) => s.agentSidebarCollapsed)
   const setSidebarCollapsed = useStore((s) => s.setAgentSidebarCollapsed)
   const agentMobileHeaderVisible = useStore((s) => s.agentMobileHeaderVisible)
@@ -445,7 +445,7 @@ export default function AgentWorkspace() {
         : undefined,
       awaitAction: true,
       action: async (deleteGeneratedImages = false) => {
-        await deleteConversation(id, deleteGeneratedImages)
+        await deleteAgentConversation(id, deleteGeneratedImages)
       },
     })
   }

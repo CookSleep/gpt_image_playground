@@ -123,17 +123,16 @@ export function evaluateImageCapabilities(rules: readonly ImageModelRule[], data
       }
       for (const value of limit.excluded ?? []) if (typeof value === 'number') excluded.add(value)
     }
+    if (allowed) {
+      const valid = [...new Set(allowed)].filter((value) => value >= min && value <= max && !excluded.has(value)).sort((a, b) => a - b)
+      if (!valid.length) return { allowedValues: [] }
+      const lo = valid[0]
+      const hi = valid[valid.length - 1]
+      return valid.length === hi - lo + 1 ? { min: lo, max: hi } : { min: lo, max: hi, allowedValues: valid }
+    }
     while (excluded.has(min)) min++
     while (excluded.has(max)) max--
-    if (min > max) return { allowedValues: [] }
-    if (!allowed && ![...excluded].some((value) => value > min && value < max)) return { min, max }
-    const values = allowed ? [...new Set(allowed)].filter((value) => value >= min && value <= max).sort((a, b) => a - b)
-      : Array.from({ length: max - min + 1 }, (_, idx) => min + idx)
-    const valid = values.filter((value) => !excluded.has(value))
-    if (!valid.length) return { allowedValues: [] }
-    min = valid[0]
-    max = valid[valid.length - 1]
-    return valid.length === max - min + 1 ? { min, max } : { min, max, allowedValues: valid }
+    return min > max ? { allowedValues: [] } : { min, max }
   }
 
   return {

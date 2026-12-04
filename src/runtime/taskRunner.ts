@@ -15,10 +15,10 @@ import { cacheImage, deleteCachedImage, ensureImageCached } from '../lib/imageCa
 import { syncActiveInputDraft } from '../lib/inputDraftState'
 import { getNewTaskFavoritePatch, getTaskFavoriteCollectionIds } from '../lib/favoriteState'
 import { createRunningTask, createTaskErrorPatch, createTaskDonePatch, getTaskAsyncJob, getTaskLifecycle, isTaskActive } from '../lib/taskState'
-import { useStore, genId, orderImagesWithMaskFirst, isAgentTask } from '../store/state'
+import { useStore, genId, orderImagesWithMaskFirst, isAgentTask, activeBatch, beginBatch, endBatch } from '../store/state'
 import { putTask } from '../store/persistence'
 import {
-  activeBatch, beginBatch, endBatch, getTaskApiProfile, getTaskApiProfileName, updateTaskInStore, showCodexCliPrompt,
+  getTaskApiProfile, getTaskApiProfileName, updateTaskInStore, showCodexCliPrompt,
   createOpenAITimeoutError, type TimeoutStreamingHintProfile, getApiRequestNetworkErrorHint, getRawErrorPayload,
   isTaskHiddenByPrivacyMode, showTaskFailureNotification, showTaskCompletionNotification, storeGalleryResult,
   persistTaskStreamPartialImage, deleteUnreferencedImageIds,

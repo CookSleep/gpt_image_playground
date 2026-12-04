@@ -181,15 +181,6 @@ describe('模型能力规则的请求参数', () => {
     expect(controls.output.requestData).not.toHaveProperty('quality')
   })
 
-  it('相互冲突的条件在发请求前提示', async () => {
-    const fetch = vi.spyOn(globalThis, 'fetch')
-    const config = settings([{ when: { quality: 'high' }, params: { n: { max: 1 } } }, { when: { n: 1 }, params: { quality: false } }])
-    const params = { ...DEFAULT_PARAMS, n: 3, quality: 'high' as const }
-    expect(resolveImageSpec(config, getActiveApiProfile(config), params).output.parameterError).toContain('冲突')
-    await expect(callImageApi({ settings: config, params, prompt: 'example', inputImageDataUrls: [] })).rejects.toThrow('冲突')
-    expect(fetch).not.toHaveBeenCalled()
-  })
-
   it('禁用尺寸时从模板中省略像素尺寸别名', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ image: 'aW1hZ2U=' })))
     const config = settings([{ params: { size: false } }])

@@ -77,7 +77,6 @@ function FrameInput({ label, field, spec }: {
 }) {
   const param = useNumberParam(spec, field)
   const [focused, setFocused] = useState(false)
-  const reason = param.reason ?? (param.atLimit ? `${label}最大为 ${param.control.max}` : undefined)
   return (
     <>
       <NumberParamInput
@@ -88,7 +87,7 @@ function FrameInput({ label, field, spec }: {
         blurOnEnter
         className="w-28 px-3 py-1.5 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06] focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200"
       />
-      <ButtonTooltip visible={focused} text={param.input.trim() ? reason : undefined} />
+      <ButtonTooltip visible={focused} text={param.input.trim() ? param.reason : undefined} />
     </>
   )
 }
@@ -125,8 +124,7 @@ export default function InputParamsPanel({
   const count = useNumberParam(spec, 'n', agentAutoImageCount)
   const compression = useNumberParam(spec, 'output_compression')
   const compressionReason = compression.control.disabledReason ?? compression.reason
-    ?? (compression.control.allowedValues ? `可选压缩率为 ${compression.control.allowedValues.join('、')}`
-      : compression.atLimit ? `最大压缩率为 ${compression.control.max}` : undefined)
+    ?? (compression.control.allowedValues ? `可选压缩率为 ${compression.control.allowedValues.join('、')}` : undefined)
   const streamConcurrentByN = !agentAutoImageCount && supportsResponsesApi(activeProfile.provider) && activeProfile.streamImages === true
     && Number(count.input) > 1 && spec.output.canSplit
   const nLimitHintText = count.control.disabledReason ?? count.reason
@@ -534,7 +532,6 @@ export default function InputParamsPanel({
                 param={compression}
                 onFocus={compressionHint.show}
                 onEdit={compressionHint.show}
-                onLimit={compressionHint.show}
                 onBlur={compressionHint.hide}
                 placeholder={parameterControls.output_compression.min !== undefined ? `${parameterControls.output_compression.min}-${parameterControls.output_compression.max}` : undefined}
                 className={`w-28 px-3 py-1.5 rounded-xl border border-transparent focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200 ${

@@ -1,9 +1,12 @@
-import type { InputImage } from '../types'
+import type { AppSettings, InputImage, TaskRecord } from '../types'
 import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { validateCustomProviderIds } from '../providers/customProviderSchema'
-import { mergeImportedSettings } from '../providers/presetMerge'
-import { getPresetConfig, getPresetProfile, getPresetProfileIds, getPresetProviderIds, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked } from '../lib/presetConfig'
+import { mergeImportedSettings, mergePresetImportedSettings } from '../providers/presetMerge'
+import {
+  enforcePresetConfigPolicy, getPresetConfig, getPresetProfile, getPresetProfileIds, getPresetProviderIds,
+  isPresetConfigDeletionPrevented, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProviderDeletionPrevented,
+} from '../lib/presetConfig'
 import {
   getAllTasks, clearTasks as dbClearTasks, getAllAgentConversations, getImage, getAllImageIds,
   putImage, putImageThumbnail, clearImages, storeImage,
@@ -37,11 +40,9 @@ import { pickSaveDir, saveFile, saveFileToDir, type SaveOptions } from '../lib/s
 import { endDataProgress, setDataProgressCancelable, startDataProgress, updateDataProgress, useSettingsDataTransfer } from '../lib/dataProgress'
 import { throwIfAborted } from '../lib/serverSentEvents'
 import { refreshSyncStatusFromStorage, resetLocalSyncBaseline } from '../lib/syncStateStorage'
-import { useStore, mergeImportedAgentConversations } from '../store/state'
-import { getPersistableTask, putTask, flushAgentConversations, initAgentConversationPersistence } from '../store/persistence'
-import {
-  endBatch, showSupportPromptForExistingLocalData, forgetImageSourceUrl, deleteStoredImageIfUnreferenced,
-} from '../store/helpers'
+import { useStore, mergeImportedAgentConversations, endBatch, forgetImageSourceUrl, deleteStoredImageIfUnreferenced, type AppState } from '../store/state'
+import { getPersistableTask, putTask, flushAgentConversations, initAgentConversationPersistence, persistMigratedProfileHistory } from '../store/persistence'
+import { showSupportPromptForExistingLocalData } from '../store/helpers'
 import { applyTaskDomainState, isSamePresetTarget, syncPresetVisibility } from './dataApply'
 import { clearTaskExecution } from './taskRunner'
 import { getAgentRoundControllerKey } from './agentHelpers'
@@ -213,7 +214,7 @@ export async function initStore(applyPresetSettings?: () => Promise<void>) {
 
   if (draftImageReadFailed) useStore.getState().showToast('部分草稿参考图读取失败，请刷新重试', 'error')
 
-  // 启动时只枚举 ID；候选孤立图片逐张核对，删除期间产生的新引用仍可恢复。
+  // 启动时只枚举 ID，逐张清理未被引用的孤立图片。
   const referencedIds = getReferencedImageIds(useStore.getState())
   for (const imgId of imageIds) {
     if (referencedIds.has(imgId)) continue
@@ -284,7 +285,7 @@ export async function clearData(
     })
     if (presetConfig) {
       useStore.setState({ settings: { ...DEFAULT_SETTINGS } })
-      await useStore.getState().setPresetImportedSettings(presetConfig)
+      await setPresetImportedSettings(presetConfig)
     } else {
       setSettings({ ...DEFAULT_SETTINGS })
     }
@@ -401,6 +402,84 @@ export interface ImportOptions {
   importTasks?: boolean
 }
 
+export async function setPresetImportedSettings(
+  importedSettings: Partial<AppSettings> | unknown,
+  transform?: (settings: AppSettings) => Partial<AppSettings>,
+) {
+  let updatedTasks: TaskRecord[] = []
+  const references: NonNullable<AppState['pendingProfileReferences']> = {}
+  useStore.setState((state) => {
+    const presetIds = getPresetProfileIds()
+    const presetProviderIds = getPresetProviderIds()
+    const dismissedPresetProfileIds = state.dismissedPresetProfileIds.filter((id) => presetIds.has(id))
+    const deletionPrevented = isPresetConfigDeletionPrevented()
+    const remainingPresetProfiles = (getPresetConfig()?.profiles ?? state.settings.profiles)
+      .filter((profile) => !dismissedPresetProfileIds.includes(profile.id))
+    const dismissedPresetProviderIds = state.dismissedPresetProviderIds
+      .filter((id) => presetProviderIds.has(id))
+    const effectiveDismissedPresetProviderIds = dismissedPresetProviderIds
+      .filter((id) => !isPresetProviderDeletionPrevented(id, remainingPresetProfiles))
+    const merged = mergePresetImportedSettings(state.settings, importedSettings, {
+      lockPresetParams: isPresetConfigParamsLocked(),
+      dismissedPresetProfileIds: deletionPrevented ? [] : dismissedPresetProfileIds,
+      dismissedPresetProviderIds: effectiveDismissedPresetProviderIds,
+      previousPresetConfig: state.previousPresetConfig,
+      usedPresetProfileIds: [
+        ...state.tasks.flatMap((task) => task.apiProfileId ? [task.apiProfileId] : []),
+        ...state.agentConversations.flatMap((conversation) => conversation.rounds.flatMap((round) => round.textProfile ? [round.textProfile.id] : [])),
+      ],
+    })
+    const settings = normalizeSettings(enforcePresetConfigPolicy(
+      normalizeSettings(transform?.(merged.settings) ?? merged.settings),
+      { dismissedPresetProviderIds: effectiveDismissedPresetProviderIds },
+    ))
+    const ids = merged.migratedProfileIds
+    const history: Partial<AppState> = {}
+    if (ids.size) {
+      const remapped = remapProfileHistory(state.tasks, state.agentConversations, (profileId, ...recordIds) => {
+        const id = ids.get(profileId)
+        if (id) references[JSON.stringify(recordIds)] = { from: profileId, to: id }
+        return id
+      })
+      if (Object.keys(references).length) {
+        Object.assign(history, remapped)
+        history.pendingProfileReferences = { ...state.pendingProfileReferences, ...references }
+        updatedTasks = remapped.tasks.filter((task, index) => task !== state.tasks[index])
+      }
+      const privacy = state.privacyMode
+      const snapshotId = privacy?.inputSnapshot.reusedTaskApiProfileId
+      if (privacy && snapshotId && ids.has(snapshotId)) {
+        history.privacyMode = { ...privacy, inputSnapshot: { ...privacy.inputSnapshot, reusedTaskApiProfileId: ids.get(snapshotId)! } }
+      }
+    }
+    const reusedId = ids.get(state.reusedTaskApiProfileId ?? '') ?? state.reusedTaskApiProfileId
+    const shouldClearReusedProfile = reusedId && settings.activeProfileId === reusedId
+    return {
+      settings,
+      ...history,
+      previousPresetConfig: getPresetConfig() ? merged.presetConfig : null,
+      dismissedPresetProfileIds,
+      dismissedPresetProviderIds,
+      reusedTaskApiProfileId: shouldClearReusedProfile ? null : reusedId,
+      ...(shouldClearReusedProfile
+        ? { reusedTaskApiProfileName: null, reusedTaskApiProfileMissing: false, reusedTaskApiModel: null }
+        : {}),
+    }
+  })
+  if (Object.keys(references).length) {
+    try {
+      await persistMigratedProfileHistory(updatedTasks)
+      useStore.setState((state) => {
+        const pending = Object.entries(state.pendingProfileReferences ?? {}).filter(([key, id]) => references[key] !== id)
+        return { pendingProfileReferences: pending.length ? Object.fromEntries(pending) : undefined }
+      })
+    } catch (err) {
+      console.warn('保存配置迁移后的历史记录失败', err)
+      useStore.getState().showToast('历史配置引用将在下次启动时重新保存', 'warning')
+    }
+  }
+}
+
 export async function restoreExplicitPresetConfig(ids: { providerIds: string[], profileIds: string[] }) {
   const presetProviderIds = getPresetProviderIds()
   const presetProfileIds = getPresetProfileIds()
@@ -412,7 +491,7 @@ export async function restoreExplicitPresetConfig(ids: { providerIds: string[], 
   for (const id of providerIds) state.restorePresetProvider(id)
   for (const id of profileIds) state.restorePresetProfile(id)
   const presetConfig = getPresetConfig()
-  if (presetConfig) await useStore.getState().setPresetImportedSettings(presetConfig)
+  if (presetConfig) await setPresetImportedSettings(presetConfig)
   return true
 }
 

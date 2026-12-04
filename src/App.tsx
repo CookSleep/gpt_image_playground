@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import type { SkillInfo } from './types'
-import { initStore, syncCloudData, useStore } from './store'
+import { initStore, setPresetImportedSettings, syncCloudData, useStore } from './store'
 import { isPresetConfigOnlyEnabled } from './lib/presetConfig'
 import { hasSyncContentSelected, validateSyncConnectionConfig } from './lib/syncConfig'
 import { clearUrlSettingParams, hasUrlSettingParams } from './lib/urlSettings'
@@ -185,9 +185,9 @@ export default function App() {
       setPresetConfig(importedSettings)
 
       if (importedSettings) {
-        await state.setPresetImportedSettings(importedSettings)
+        await setPresetImportedSettings(importedSettings)
       } else if (state.previousPresetConfig) {
-        await state.setPresetImportedSettings({ customProviders: [], profiles: [] })
+        await setPresetImportedSettings({ customProviders: [], profiles: [] })
       }
 
       const syncedState = useStore.getState()

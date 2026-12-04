@@ -3,18 +3,21 @@ import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './sett
 import { getImageModelFamily, supportsResponsesApi } from '../domain/image/modelCatalog'
 import { getProfileById } from '../providers/profileConfig'
 import { getTaskPromptText } from '../lib/promptImageMentions'
-import { getImage, getStoredImageThumbnail, putImage, putImageThumbnail, deleteImage, storeImage, storeImageWithSize } from '../lib/db'
+import { storeImage, storeImageWithSize } from '../lib/db'
 import { showBrowserNotification } from '../lib/browserNotification'
-import { cacheImage, cacheThumbnail, deleteImageCacheEntry } from '../lib/imageCache'
+import { cacheImage } from '../lib/imageCache'
 import { normalizeFavoritePatch } from '../lib/favoriteState'
 import type { CallApiResult } from '../providers/imagePipeline'
 import type { AgentApiResultImage } from '../lib/agentApi'
 import { removeKeyedBackgroundFromDataUrl } from '../lib/transparentImage'
-import { getGalleryResultFields, deriveAgentImageActualParams, normalizeTaskAsyncJob, getGeneratedImageCount, getTaskLifecycle } from '../lib/taskState'
+import { getGalleryResultFields, deriveAgentImageActualParams, getGeneratedImageCount, getTaskLifecycle } from '../lib/taskState'
 import { getReferencedImageIds } from '../lib/imageReferences'
 import { FetchConnectError, isTauri } from '../lib/platform'
 import { isPrivacyHiddenTask } from '../lib/privacyMode'
-import { countSuccessfulOutputImages, isAgentTask, SUPPORT_PROMPT_IMAGE_THRESHOLD, useStore, type AppState } from './state'
+import {
+  activeBatch, deleteStoredImageIfUnreferenced,
+  countSuccessfulOutputImages, isAgentTask, SUPPORT_PROMPT_IMAGE_THRESHOLD, useStore, type AppState,
+} from './state'
 import { putTask } from './persistence'
 
 const TIMEOUT_STREAMING_HINT = '也可尝试打开「流式传输」，并提高「请求中间步骤图像数」来维持连接。'
@@ -49,21 +52,6 @@ export function isTaskHiddenByPrivacyMode(task: TaskRecord) {
 
 export function isConversationHiddenByPrivacyMode(conversationId: string) {
   return Boolean(useStore.getState().privacyMode?.hiddenConversationIds.has(conversationId))
-}
-
-export let activeBatch: { id: symbol; taskIds: Set<string> } | null = null
-
-export function beginBatch(total: number) {
-  const id = Symbol()
-  activeBatch = { id, taskIds: new Set() }
-  useStore.getState().setBatchProgress({ total, started: 0, finished: 0 })
-  return id
-}
-
-export function endBatch(batchId: symbol | null = activeBatch?.id ?? null) {
-  if (!batchId || batchId !== activeBatch?.id) return
-  activeBatch = null
-  useStore.getState().setBatchProgress(null)
 }
 
 export function showTaskFailureNotification(task: TaskRecord) {
@@ -108,50 +96,6 @@ function maybeOpenSupportPrompt(previousTasks: TaskRecord[], nextTasks: TaskReco
   const nextCount = countSuccessfulOutputImages(nextTasks)
   if (previousCount <= SUPPORT_PROMPT_IMAGE_THRESHOLD && nextCount > SUPPORT_PROMPT_IMAGE_THRESHOLD) {
     useStore.setState({ supportPromptOpen: true })
-  }
-}
-
-export async function deleteImageIfUnreferenced(imageId: string) {
-  try {
-    await deleteStoredImageIfUnreferenced(imageId)
-  } catch {
-    // 清理是内存/存储优化，失败不影响替换结果。
-  }
-}
-
-export function forgetImageSourceUrl(imageId: string) {
-  if (!(imageId in useStore.getState().imageSourceUrls)) return
-  useStore.setState((s) => {
-    const imageSourceUrls = { ...s.imageSourceUrls }
-    delete imageSourceUrls[imageId]
-    return { imageSourceUrls }
-  })
-}
-
-export async function deleteStoredImageIfUnreferenced(imageId: string) {
-  if (getReferencedImageIds(useStore.getState()).has(imageId)) return
-  const [image, thumbnail] = await Promise.all([getImage(imageId), getStoredImageThumbnail(imageId)])
-  if (getReferencedImageIds(useStore.getState()).has(imageId)) return
-
-  await deleteImage(imageId)
-  if (!getReferencedImageIds(useStore.getState()).has(imageId)) {
-    deleteImageCacheEntry(imageId)
-    forgetImageSourceUrl(imageId)
-    return
-  }
-
-  if (image) {
-    await putImage(image)
-    cacheImage(image.id, image.dataUrl)
-  }
-  if (thumbnail) {
-    await putImageThumbnail(thumbnail)
-    cacheThumbnail(thumbnail.id, {
-      src: thumbnail.thumbnailDataUrl,
-      width: thumbnail.width,
-      height: thumbnail.height,
-      thumbnailVersion: thumbnail.thumbnailVersion,
-    })
   }
 }
 
@@ -316,7 +260,7 @@ export async function persistTaskStreamPartialImage(taskId: string, dataUrl: str
 export function updateTaskInStore(taskId: string, patch: Partial<TaskRecord>) {
   const { tasks, setTasks, defaultFavoriteCollectionId } = useStore.getState()
   const updated = tasks.map((t) =>
-    t.id === taskId ? normalizeTaskAsyncJob({ ...t, ...normalizeFavoritePatch(t, patch, defaultFavoriteCollectionId) }) : t,
+    t.id === taskId ? { ...t, ...normalizeFavoritePatch(t, patch, defaultFavoriteCollectionId) } : t,
   )
   const task = updated.find((t) => t.id === taskId)
   setTasks(updated)

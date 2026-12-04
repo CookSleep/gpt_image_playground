@@ -1,19 +1,21 @@
 import type { AgentConversation, TaskRecord, RemoteImageOutput } from '../types'
 import { getAgentTaskImageSlots, setAgentRoundOutputTaskIds } from '../lib/agentImageReferences'
 import {
-  deleteAgentRoundFromConversation, getAgentRoundDeletionTaskIds, getAgentRoundSubtreeIds,
+  deleteAgentRoundFromConversation, getAgentConversationTaskIds, getAgentRoundDeletionTaskIds, getAgentRoundSubtreeIds,
   getAgentSharedTaskIds, getActiveAgentRounds, getAgentBranchLeafId, getAgentSiblingRounds,
   isEmptyAgentConversation, remapAgentRoundMentionsForPathChange, remapAgentTaskReferencesAfterDeletion,
 } from '../lib/agentConversationState'
-import { agentDraftKey, reconcileAgentDraftsAfterDeletion, restoreAgentInputDraftState } from '../lib/inputDraftState'
+import { agentDraftKey, clearInputDraftState, reconcileAgentDraftsAfterDeletion, removeConversationInputDrafts, restoreAgentInputDraftState } from '../lib/inputDraftState'
 import { AGENT_STOPPED_MESSAGE, getGeneratedImageCount, getTaskOutputSlots } from '../lib/taskState'
 import { addTaskReferencedImageIds } from '../lib/imageReferences'
 import { recordSyncDeletion } from '../lib/syncStateStorage'
-import { useStore, type AppState, type AgentDeletionResult } from '../store/state'
+import { useStore, type AppState } from '../store/state'
 import { putTask } from '../store/persistence'
 import { deleteUnreferencedImageIds, taskMatchesFilterStatus, taskHasOutputErrors } from '../store/helpers'
-import { agentRuntime, getAgentRoundControllerKey, markAgentTaskDeletedWhileRunning, scrubAgentOutputPayloadsForDeletedTasks, persistTaskDeletionCleanup } from './agentHelpers'
+import { agentRuntime, getAgentRoundControllerKey, markAgentTaskDeletedWhileRunning, scrubAgentOutputPayloadsForDeletedTasks, persistTaskDeletionCleanup, stopAgentImageTasks } from './agentHelpers'
 import { clearTaskExecution } from './taskRunner'
+
+export type AgentDeletionResult = 'deleted' | 'deleted-with-warning' | 'running' | 'not-found'
 
 function hasRunningAgentDeletionWork(conversation: AgentConversation, roundIds: Set<string>, taskIds: Set<string>, state: AppState) {
   const preparing = agentRuntime.preparingAgentConversations.get(conversation.id)
@@ -340,4 +342,43 @@ export async function removeTask(task: TaskRecord) {
   const deletedCount = await removeTasks([task.id])
   if (deletedCount === 0) return
   useStore.getState().showToast('任务已删除', 'success')
+}
+
+export async function deleteAgentConversation(id: string, deleteRelatedTasks = false) {
+  const state = useStore.getState()
+  const conversation = state.agentConversations.find((item) => item.id === id)
+  if (!conversation) return
+  const taskIds = new Set(getAgentConversationTaskIds(conversation, state.tasks, state.agentConversations))
+  agentRuntime.preparingAgentConversations.delete(conversation.id)
+  agentRuntime.queuedAgentRecoveries.delete(conversation.id)
+  for (const round of conversation.rounds) {
+    agentRuntime.agentRoundControllers.get(getAgentRoundControllerKey(conversation.id, round.id))?.abort()
+  }
+  stopAgentImageTasks(state.tasks.filter((task) => taskIds.has(task.id)))
+  useStore.setState((latest) => {
+    const activeDeleted = latest.activeAgentConversationId === id
+    const privacy = latest.privacyMode
+    const snapshot = privacy?.inputSnapshot
+    return {
+      agentConversations: latest.agentConversations.filter((item) => item.id !== id),
+      agentInputDrafts: removeConversationInputDrafts(latest.agentInputDrafts, id),
+      ...(activeDeleted ? {
+        activeAgentConversationId: null,
+        agentEditingRoundId: null,
+        ...(latest.appMode === 'agent' ? clearInputDraftState() : {}),
+      } : {}),
+      ...(privacy && snapshot ? {
+        privacyMode: { ...privacy, inputSnapshot: {
+          ...snapshot,
+          agentInputDrafts: removeConversationInputDrafts(snapshot.agentInputDrafts, id),
+          ...(snapshot.activeAgentConversationId === id ? {
+            activeAgentConversationId: null, agentEditingRoundId: null,
+            ...(snapshot.appMode === 'agent' ? clearInputDraftState() : {}),
+          } : {}),
+        } },
+      } : {}),
+    }
+  })
+  if (deleteRelatedTasks) await removeMultipleTasks([...taskIds])
+  void recordSyncDeletion('agentConversations', [id])
 }

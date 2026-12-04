@@ -160,7 +160,7 @@ describe('参考图超限提示', () => {
     act(() => useStore.getState().setSettings({ profiles: [{ ...useStore.getState().settings.profiles[0], model: 'multiple' }] }))
     expect(input.max).toBe('4')
     act(() => useStore.getState().setParams({ n: 2 }))
-    for (const [invalid, hint] of [['9', '最大请求数量为 4'], ['0', '最小请求数量为 1'], ['1.5', '请求数量须为整数']]) {
+    for (const [invalid, hint] of [['9', '最大请求数量为 4'], ['0', '最小请求数量为 1'], ['1.5', '请输入整数']]) {
       act(() => {
         input.focus()
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, invalid)
@@ -274,7 +274,7 @@ describe('参考图超限提示', () => {
     act(() => more.click())
     const input = container.querySelector<HTMLInputElement>('[aria-label="压缩率"]')!
     expect(input.value).toBe('65')
-    for (const [draft, reason] of [['101', '压缩率须为'], ['65.5', '压缩率须为整数'], ['', '当前接口需要参数 output_compression']]) {
+    for (const [draft, reason] of [['101', '压缩率须为'], ['65.5', '请输入整数'], ['', '当前接口需要参数 output_compression']]) {
       act(() => {
         input.focus()
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, draft)

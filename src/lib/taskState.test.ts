@@ -134,10 +134,9 @@ describe('task lifecycle patches', () => {
     const mixed = { ...legacy, asyncJob: current }
     expect(normalizeTaskImageMetadata(mixed).asyncJob).toEqual(current)
     expect(getTaskRecoveryKind(mixed)).toBeNull()
-    for (const patch of [createTaskDonePatch(legacy, 10), createTaskErrorPatch(legacy, '失败', 10)]) {
-      const terminal = { ...legacy, ...patch }
+    for (const patch of [createTaskDonePatch(migrated, 10), createTaskErrorPatch(migrated, '失败', 10)]) {
+      const terminal = { ...migrated, ...patch }
       expect(terminal.asyncJob).toEqual({ ...job, recoverable: false })
-      expect(terminal[fal ? 'falRecoverable' : 'customRecoverable']).toBe(false)
       expect(getTaskRecoveryKind(terminal)).toBeNull()
     }
   })

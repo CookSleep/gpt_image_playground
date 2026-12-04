@@ -172,7 +172,7 @@ describe('preset config policy', () => {
     vi.stubEnv('VITE_PREVENT_PRESET_CONFIG_DELETION', 'true')
     const { createDefaultOpenAIProfile, DEFAULT_SETTINGS, normalizeSettings } = await import('../providers')
     const policy = await import('./presetConfig')
-    const { useStore } = await import('../store')
+    const { setPresetImportedSettings, useStore } = await import('../store')
     const provider = { id: 'preset-provider', name: 'Preset Provider', submit: { path: 'generate' } }
     const profile = createDefaultOpenAIProfile({ id: 'preset-profile', provider: provider.id })
     const preset = { customProviders: [provider], profiles: [profile] }
@@ -182,7 +182,7 @@ describe('preset config policy', () => {
       dismissedPresetProviderIds: [provider.id],
     })
 
-    await useStore.getState().setPresetImportedSettings(preset)
+    await setPresetImportedSettings(preset)
     useStore.getState().setSettings({ profiles: [profile] })
 
     const state = useStore.getState()

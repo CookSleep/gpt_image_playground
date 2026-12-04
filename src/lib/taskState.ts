@@ -57,34 +57,39 @@ export function getTaskOutputSlots(task: TaskRecord) {
 export const AGENT_STOPPED_MESSAGE = '已停止生成。'
 
 export function getTaskAsyncJob(task: TaskRecord): TaskAsyncJob | null {
-  if (typeof task.apiProvider !== 'string' || !task.apiProvider.trim()) return null
-  const fal = task.apiProvider === 'fal'
-  const job = task.asyncJob ?? (fal
-    ? { kind: 'fal', jobId: task.falRequestId, endpoint: task.falEndpoint, recoverable: task.falRecoverable }
-    : { kind: 'custom', jobId: task.customTaskId, recoverable: task.customRecoverable })
-  if ((job.kind !== 'fal' && job.kind !== 'custom') || fal !== (job.kind === 'fal')) return null
-  if (typeof job.jobId !== 'string' || !job.jobId.trim()) return null
-  const endpoint = typeof job.endpoint === 'string' && job.endpoint.trim() ? job.endpoint : undefined
-  const recoverable = job.recoverable === true && (job.kind !== 'fal' || Boolean(endpoint)) && task.status !== 'done' && task.error !== AGENT_STOPPED_MESSAGE
-  if (task.asyncJob && task.asyncJob.recoverable === recoverable && task.asyncJob.endpoint === endpoint) return task.asyncJob
-  return { kind: job.kind, jobId: job.jobId, ...(endpoint && { endpoint }), recoverable }
+  if (!task.apiProvider) return null
+  const isFal = task.apiProvider === 'fal'
+  if (task.asyncJob) {
+    const job = task.asyncJob
+    if (job.kind !== (isFal ? 'fal' : 'custom') || typeof job.jobId !== 'string' || !job.jobId.trim()) return null
+    const endpoint = typeof job.endpoint === 'string' && job.endpoint.trim() ? job.endpoint : undefined
+    if (job.endpoint === endpoint) return job
+    return { kind: job.kind, jobId: job.jobId, ...(endpoint && { endpoint }), recoverable: Boolean(job.recoverable && (!isFal || endpoint)) }
+  }
+  if (isFal) {
+    if (typeof task.falRequestId !== 'string' || !task.falRequestId.trim()) return null
+    const endpoint = typeof task.falEndpoint === 'string' && task.falEndpoint.trim() ? task.falEndpoint : undefined
+    return { kind: 'fal', jobId: task.falRequestId, ...(endpoint && { endpoint }), recoverable: Boolean(task.falRecoverable && endpoint) }
+  }
+  if (typeof task.customTaskId !== 'string' || !task.customTaskId.trim()) return null
+  return { kind: 'custom', jobId: task.customTaskId, recoverable: Boolean(task.customRecoverable) }
 }
 
-export function normalizeTaskAsyncJob(task: TaskRecord): TaskRecord {
+/** 仅在持久化加载/保存边界调用，将历史 fal* / custom* 字段归一到 asyncJob。 */
+function normalizeTaskAsyncJob(task: TaskRecord): TaskRecord {
   const job = getTaskAsyncJob(task) ?? undefined
-  if (task.asyncJob === job && !('falRequestId' in task || 'falEndpoint' in task || 'falRecoverable' in task ||
+  const normalizedJob = job && (task.status === 'done' || task.error === AGENT_STOPPED_MESSAGE) && job.recoverable
+    ? { ...job, recoverable: false }
+    : job
+  if (task.asyncJob === normalizedJob && !('falRequestId' in task || 'falEndpoint' in task || 'falRecoverable' in task ||
     'customTaskId' in task || 'customRecoverable' in task)) return task
   const { asyncJob, falRequestId, falEndpoint, falRecoverable, customTaskId, customRecoverable, ...record } = task
-  return job ? { ...record, asyncJob: job } : record
+  return normalizedJob ? { ...record, asyncJob: normalizedJob } : record
 }
 
 function getTerminalJobPatch(task: TaskRecord) {
   const job = getTaskAsyncJob(task)
-  return {
-    ...(job && { asyncJob: { ...job, recoverable: false } }),
-    ...('falRecoverable' in task && { falRecoverable: false }),
-    ...('customRecoverable' in task && { customRecoverable: false }),
-  }
+  return job ? { asyncJob: { ...job, recoverable: false } } : {}
 }
 
 export function createTaskDonePatch(task: TaskRecord, now: number) {
@@ -109,6 +114,7 @@ export function createTaskErrorPatch(task: TaskRecord, error: string, now: numbe
 
 /** fal.ai 轮询同时需要请求 ID 和队列端点。 */
 export function getRecoverableTaskJob(task: TaskRecord) {
+  if (task.status === 'done' || task.error === AGENT_STOPPED_MESSAGE) return null
   const job = getTaskAsyncJob(task)
   if (!job || (job.kind === 'fal' && !job.endpoint)) return null
   return task.status === 'running' || (task.status === 'error' && job.recoverable) ? job : null

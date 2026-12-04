@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { useStore } from '../store'
+import { deleteAgentConversation, useStore } from '../store'
 import type { AgentConversation } from '../types'
 import { getAgentConversationTaskIds, getConversationSearchText } from '../lib/agentConversationState'
 import { useVisibleAgentConversations } from '../hooks/usePrivacyMode'
@@ -45,7 +45,6 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
   const activeConversationId = useStore((s) => s.activeAgentConversationId)
   const setActiveConversationId = useStore((s) => s.setActiveAgentConversationId)
   const renameConversation = useStore((s) => s.renameAgentConversation)
-  const deleteConversation = useStore((s) => s.deleteAgentConversation)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const confirmDialogOpen = useStore((s) => Boolean(s.confirmDialog))
   const setAppMode = useStore((s) => s.setAppMode)
@@ -136,7 +135,7 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
         : undefined,
       awaitAction: true,
       action: async (deleteGeneratedImages = false) => {
-        await deleteConversation(id, deleteGeneratedImages)
+        await deleteAgentConversation(id, deleteGeneratedImages)
         if (conversations.length <= 1) {
           onClose()
         }

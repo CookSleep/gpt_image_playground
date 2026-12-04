@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_PARAMS } from '../../types'
-import { IMAGE_PARAMETER_SCHEMA, type resolveImageSpec } from '../../domain/image'
+import type { resolveImageSpec } from '../../domain/image'
 import { useStore } from '../../store'
 
 type NumberField = 'n' | 'output_compression' | 'frame_count' | 'frame_duration_ms'
@@ -10,10 +10,8 @@ export function useNumberParam(spec: ReturnType<typeof resolveImageSpec>, field:
   const control = spec.controls[field]
   const savedText = auto ? 'auto' : String(saved ?? '')
   const [draft, setDraft] = useState<string | null>(null)
-  const [atLimit, setAtLimit] = useState(false)
   useEffect(() => {
     setDraft(null)
-    setAtLimit(false)
   }, [savedText])
 
   const input = draft ?? savedText
@@ -21,11 +19,8 @@ export function useNumberParam(spec: ReturnType<typeof resolveImageSpec>, field:
   function parse(text: string) {
     const trimmed = text.trim()
     const value = trimmed ? Number(trimmed) : empty
-    if (trimmed && !Number.isInteger(value)) {
-      const label = field === 'n' ? '请求数量' : IMAGE_PARAMETER_SCHEMA[field].label
-      return { value, reason: `${label}须为整数` }
-    }
-    const reason = field === 'n' && value !== null && control.min !== undefined && value < control.min ? `最小请求数量为 ${control.min}`
+    const reason = trimmed && !Number.isInteger(value) ? '请输入整数'
+      : field === 'n' && value !== null && control.min !== undefined && value < control.min ? `最小请求数量为 ${control.min}`
       : field === 'n' && value !== null && control.max !== undefined && value > control.max ? `最大请求数量为 ${control.max}`
       : spec.output.valueReason(field, value)
     return { value, reason }
@@ -34,19 +29,16 @@ export function useNumberParam(spec: ReturnType<typeof resolveImageSpec>, field:
   const { value, reason } = parse(input)
   const edit = (text: string) => {
     setDraft(text)
-    setAtLimit(false)
     return Boolean(parse(text).reason)
   }
   const commit = () => {
     if (draft !== null && !control.disabledReason && !reason && value !== saved) {
-      const state = useStore.getState()
-      if (state.params[field] === saved) state.setParams({ [field]: value })
+      useStore.getState().setParams({ [field]: value })
     }
     setDraft(null)
-    setAtLimit(false)
   }
 
-  return { input, edit, reason, control, auto, atLimit, setAtLimit, commit }
+  return { input, edit, reason, control, auto, commit }
 }
 
 interface Props {
@@ -73,7 +65,6 @@ export default function NumberParamInput({
   const handleIncrease = (event: React.SyntheticEvent<HTMLInputElement>) => {
     if (param.control.max === undefined || Number(param.input) < param.control.max) return
     event.preventDefault()
-    param.setAtLimit(true)
     onLimit?.()
   }
 
@@ -95,11 +86,9 @@ export default function NumberParamInput({
         if (blurOnEnter && e.key === 'Enter') e.currentTarget.blur()
         if (e.key === 'ArrowUp' || e.key === '+') handleIncrease(e)
       }}
-      onWheel={(e) => {
-        if (e.currentTarget === document.activeElement && e.deltaY < 0) handleIncrease(e)
-      }}
       disabled={Boolean(param.control.disabledReason)}
       type={param.auto ? 'text' : 'number'}
+      step={param.auto ? undefined : 1}
       min={param.auto ? undefined : param.control.min}
       max={param.auto ? undefined : param.control.max}
       placeholder={placeholder}

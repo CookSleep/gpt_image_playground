@@ -4,17 +4,17 @@ import { createJSONStorage, persist } from 'zustand/middleware'
 import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, BatchProgress, PresetConfig, AppMode, SyncConfig, TaskParams, InputImage, MaskDraft, LightboxContext, SketchBoardRequest, TaskRecord, FavoriteCollection } from '../types'
 import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SYNC_CONFIG, normalizeSyncConfig } from '../lib/syncConfig'
-import { recordSyncDeletion } from '../lib/syncStateStorage'
 import { DEFAULT_SETTINGS, getAgentImageApiProfile, getAgentTextApiProfile, normalizeSettings } from './settingsSchema'
 import { isAgentTextApiProfile, validateApiProfile } from '../providers/profileConfig'
-import { remapProfileHistory } from '../lib/profileHistory'
-import { mergePresetImportedSettings } from '../providers/presetMerge'
-import { enforcePresetConfigPolicy, getPresetConfig, getPresetProfileIds, getPresetProviderIds, isPresetConfigDeletionPrevented, isPresetConfigParamsLocked, isPresetProviderDeletionPrevented } from '../lib/presetConfig'
+import { enforcePresetConfigPolicy, isPresetProviderDeletionPrevented } from '../lib/presetConfig'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { remapImageMentionsForOrder } from '../lib/promptImageMentions'
 import { getInputImageProfile, getImageEditSupport, isAgentTextModel, supportsResponsesApi } from '../domain/image'
-import { getAgentConversationTaskIds, isEmptyAgentConversation, selectAgentBranch } from '../lib/agentConversationState'
-import { agentDraftKey, getAgentDraftOwner, removeConversationInputDrafts, clearInputDraftState, restoreAgentInputDraftState, restoreGalleryInputDraftState, saveActiveAgentInputDrafts, saveGalleryInputDraft, syncActiveInputDraft, updateInputDraftImages } from '../lib/inputDraftState'
+import { isEmptyAgentConversation, selectAgentBranch } from '../lib/agentConversationState'
+import { agentDraftKey, getAgentDraftOwner, clearInputDraftState, restoreAgentInputDraftState, restoreGalleryInputDraftState, saveActiveAgentInputDrafts, saveGalleryInputDraft, syncActiveInputDraft, updateInputDraftImages } from '../lib/inputDraftState'
+import { deleteImage } from '../lib/db'
+import { deleteCachedImage, deleteImageCacheEntry } from '../lib/imageCache'
+import { getReferencedImageIds } from '../lib/imageReferences'
 import { DEFAULT_FAVORITE_COLLECTION_ID, createDefaultFavoriteCollection, ensureDefaultFavoriteCollection, normalizeFavoriteCollections, resolveDefaultFavoriteCollectionId } from '../lib/favoriteState'
 import { type PersistedAppState, createPersistedState, migratePersistedState, normalizePersistedState } from '../lib/persistedState'
 import { getGeneratedImageCount } from '../lib/taskState'
@@ -28,7 +28,6 @@ const AGENT_CONVERSATION_TITLE_MAX_LENGTH = 28
 const ERROR_TOAST_MAX_LENGTH = 80
 
 export type ToastType = 'info' | 'success' | 'warning' | 'error'
-export type AgentDeletionResult = 'deleted' | 'deleted-with-warning' | 'running' | 'not-found'
 
 export function getErrorToastMessage(message: string): string {
   const text = message.trim()
@@ -189,10 +188,6 @@ export interface AppState {
   pendingProfileReferences?: PersistedAppState['pendingProfileReferences']
   pendingTaskProviderMigration?: PersistedAppState['pendingTaskProviderMigration']
   setSettings: (s: Partial<AppSettings>) => void
-  setPresetImportedSettings: (
-    importedSettings: Partial<AppSettings> | unknown,
-    transform?: (settings: AppSettings) => Partial<AppSettings>,
-  ) => Promise<void>
   dismissedPresetProfileIds: string[]
   dismissPresetProfile: (id: string) => void
   restorePresetProfile: (id: string) => void
@@ -257,9 +252,6 @@ export interface AppState {
   setActiveAgentConversationId: (id: string | null) => void
   setActiveAgentRoundId: (conversationId: string, roundId: string | null) => void
   renameAgentConversation: (id: string, title: string) => void
-  deleteAgentConversation: (id: string, deleteRelatedTasks?: boolean) => Promise<void>
-  deleteAgentRound: (conversationId: string, roundId: string) => Promise<AgentDeletionResult>
-  deleteAgentAssistantMessage: (conversationId: string, messageId: string) => Promise<AgentDeletionResult>
   setAgentSidebarCollapsed: (collapsed: boolean) => void
   setAgentAssetTab: (tab: 'references' | 'outputs') => void
   setAgentAssetPanelCollapsed: (collapsed: boolean) => void
@@ -374,30 +366,45 @@ export interface AppState {
   togglePrivacyMode: () => void
 }
 
-export interface StoreRuntimeHooks {
-  persistMigratedProfileHistory: (tasks: TaskRecord[]) => Promise<void>
-  deleteAgentRound: AppState['deleteAgentRound']
-  deleteAgentAssistantMessage: AppState['deleteAgentAssistantMessage']
-  /** 在移除会话前取消准备、恢复和执行中的任务。 */
-  onAgentConversationDeleted: (conversation: AgentConversation, tasks: TaskRecord[]) => void
-  removeMultipleTasks: (taskIds: string[]) => Promise<void>
-  getPreparingConversations: () => Pick<ReadonlyMap<string, unknown>, 'has' | 'keys'>
-  /** 隐私模式只停止后续批量提交，退出时统一提示。 */
-  stopActiveBatch: () => void
-  deleteImageIfUnreferenced: (id: string) => Promise<void>
-  deleteCachedImage: (id: string) => void
+export const preparingAgentConversations = new Map<string, Set<string>>()
+
+export let activeBatch: { id: symbol; taskIds: Set<string> } | null = null
+
+export function beginBatch(total: number) {
+  const id = Symbol()
+  activeBatch = { id, taskIds: new Set() }
+  useStore.getState().setBatchProgress({ total, started: 0, finished: 0 })
+  return id
 }
 
-let runtimeHooks: StoreRuntimeHooks | undefined
-
-/** 应用入口在开放交互前注册运行时回调。 */
-export function registerStoreRuntimeHooks(hooks: StoreRuntimeHooks) {
-  runtimeHooks = hooks
+export function endBatch(batchId: symbol | null = activeBatch?.id ?? null) {
+  if (!batchId || batchId !== activeBatch?.id) return
+  activeBatch = null
+  useStore.getState().setBatchProgress(null)
 }
 
-function getRuntimeHooks() {
-  if (!runtimeHooks) throw new Error('尚未注册 Store 运行时回调')
-  return runtimeHooks
+export function forgetImageSourceUrl(imageId: string) {
+  if (!(imageId in useStore.getState().imageSourceUrls)) return
+  useStore.setState((s) => {
+    const imageSourceUrls = { ...s.imageSourceUrls }
+    delete imageSourceUrls[imageId]
+    return { imageSourceUrls }
+  })
+}
+
+export async function deleteStoredImageIfUnreferenced(imageId: string) {
+  if (getReferencedImageIds(useStore.getState()).has(imageId)) return
+  await deleteImage(imageId)
+  deleteImageCacheEntry(imageId)
+  forgetImageSourceUrl(imageId)
+}
+
+export async function deleteImageIfUnreferenced(imageId: string) {
+  try {
+    await deleteStoredImageIfUnreferenced(imageId)
+  } catch {
+    // 清理是内存/存储优化，失败不影响主流程。
+  }
 }
 
 const PERSIST_STORAGE_KEY = 'gpt-image-playground'
@@ -574,80 +581,6 @@ export const useStore = create<AppState>()(
             : {}),
         }
       }),
-      setPresetImportedSettings: async (importedSettings, transform) => {
-        let updatedTasks: TaskRecord[] = []
-        const references: NonNullable<AppState['pendingProfileReferences']> = {}
-        set((state) => {
-          const presetIds = getPresetProfileIds()
-          const presetProviderIds = getPresetProviderIds()
-          const dismissedPresetProfileIds = state.dismissedPresetProfileIds.filter((id) => presetIds.has(id))
-          const deletionPrevented = isPresetConfigDeletionPrevented()
-          const remainingPresetProfiles = (getPresetConfig()?.profiles ?? state.settings.profiles)
-            .filter((profile) => !dismissedPresetProfileIds.includes(profile.id))
-          const dismissedPresetProviderIds = state.dismissedPresetProviderIds
-            .filter((id) => presetProviderIds.has(id))
-          const effectiveDismissedPresetProviderIds = dismissedPresetProviderIds
-            .filter((id) => !isPresetProviderDeletionPrevented(id, remainingPresetProfiles))
-          const merged = mergePresetImportedSettings(state.settings, importedSettings, {
-            lockPresetParams: isPresetConfigParamsLocked(),
-            dismissedPresetProfileIds: deletionPrevented ? [] : dismissedPresetProfileIds,
-            dismissedPresetProviderIds: effectiveDismissedPresetProviderIds,
-            previousPresetConfig: state.previousPresetConfig,
-            usedPresetProfileIds: [
-              ...state.tasks.flatMap((task) => task.apiProfileId ? [task.apiProfileId] : []),
-              ...state.agentConversations.flatMap((conversation) => conversation.rounds.flatMap((round) => round.textProfile ? [round.textProfile.id] : [])),
-            ],
-          })
-          const settings = normalizeSettings(enforcePresetConfigPolicy(
-            normalizeSettings(transform?.(merged.settings) ?? merged.settings),
-            { dismissedPresetProviderIds: effectiveDismissedPresetProviderIds },
-          ))
-          const ids = merged.migratedProfileIds
-          const history: Partial<AppState> = {}
-          if (ids.size) {
-            const remapped = remapProfileHistory(state.tasks, state.agentConversations, (profileId, ...recordIds) => {
-              const id = ids.get(profileId)
-              if (id) references[JSON.stringify(recordIds)] = { from: profileId, to: id }
-              return id
-            })
-            if (Object.keys(references).length) {
-              Object.assign(history, remapped)
-              history.pendingProfileReferences = { ...state.pendingProfileReferences, ...references }
-              updatedTasks = remapped.tasks.filter((task, index) => task !== state.tasks[index])
-            }
-            const privacy = state.privacyMode
-            const snapshotId = privacy?.inputSnapshot.reusedTaskApiProfileId
-            if (privacy && snapshotId && ids.has(snapshotId)) {
-              history.privacyMode = { ...privacy, inputSnapshot: { ...privacy.inputSnapshot, reusedTaskApiProfileId: ids.get(snapshotId)! } }
-            }
-          }
-          const reusedId = ids.get(state.reusedTaskApiProfileId ?? '') ?? state.reusedTaskApiProfileId
-          const shouldClearReusedProfile = reusedId && settings.activeProfileId === reusedId
-          return {
-            settings,
-            ...history,
-            previousPresetConfig: getPresetConfig() ? merged.presetConfig : null,
-            dismissedPresetProfileIds,
-            dismissedPresetProviderIds,
-            reusedTaskApiProfileId: shouldClearReusedProfile ? null : reusedId,
-            ...(shouldClearReusedProfile
-              ? { reusedTaskApiProfileName: null, reusedTaskApiProfileMissing: false, reusedTaskApiModel: null }
-              : {}),
-          }
-        })
-        if (Object.keys(references).length) {
-          try {
-            await getRuntimeHooks().persistMigratedProfileHistory(updatedTasks)
-            set((state) => {
-              const pending = Object.entries(state.pendingProfileReferences ?? {}).filter(([key, id]) => references[key] !== id)
-              return { pendingProfileReferences: pending.length ? Object.fromEntries(pending) : undefined }
-            })
-          } catch (err) {
-            console.warn('保存配置迁移后的历史记录失败', err)
-            get().showToast('历史配置引用将在下次启动时重新保存', 'warning')
-          }
-        }
-      },
       dismissedCodexCliPrompts: [],
       dismissCodexCliPrompt: (key) => set((st) => ({
         dismissedCodexCliPrompts: st.dismissedCodexCliPrompts.includes(key)
@@ -682,7 +615,7 @@ export const useStore = create<AppState>()(
         })
         // 换了图片后旧标注对不上新图，随旧图一起清理
         for (const id of [removed?.id, removed?.markupImageId]) {
-          if (id) void getRuntimeHooks().deleteImageIfUnreferenced(id)
+          if (id) void deleteImageIfUnreferenced(id)
         }
       },
       setInputImageMarkup: (imageId, markupImageId) => {
@@ -698,7 +631,7 @@ export const useStore = create<AppState>()(
           })
           return syncActiveInputDraft(s, { inputImages })
         })
-        if (previousMarkupId) void getRuntimeHooks().deleteImageIfUnreferenced(previousMarkupId)
+        if (previousMarkupId) void deleteImageIfUnreferenced(previousMarkupId)
       },
       removeInputImage: (idx) =>
         set((s) => {
@@ -710,7 +643,7 @@ export const useStore = create<AppState>()(
         }),
       clearInputImages: () =>
         set((s) => {
-          for (const img of s.inputImages) getRuntimeHooks().deleteCachedImage(img.id)
+          for (const img of s.inputImages) deleteCachedImage(img.id)
           return syncActiveInputDraft(s, {
             ...updateInputDraftImages(s, []),
             maskDraft: null,
@@ -794,7 +727,7 @@ export const useStore = create<AppState>()(
       createAgentConversation: () => {
         const now = Date.now()
         const latestConversation = getLatestAgentConversation(get().agentConversations)
-        if (latestConversation && isEmptyAgentConversation(latestConversation) && !runtimeHooks?.getPreparingConversations().has(latestConversation.id)) {
+        if (latestConversation && isEmptyAgentConversation(latestConversation) && !preparingAgentConversations.has(latestConversation.id)) {
           set((state) => {
             const agentInputDrafts = saveActiveAgentInputDrafts(state)
             return {
@@ -865,41 +798,6 @@ export const useStore = create<AppState>()(
         }
       }),
       renameAgentConversation: (id, title) => set((state) => ({ agentConversations: state.agentConversations.map((c) => (c.id === id ? { ...c, title, updatedAt: Date.now() } : c)) })),
-      deleteAgentConversation: async (id, deleteRelatedTasks = false) => {
-        const state = get()
-        const conversation = state.agentConversations.find((item) => item.id === id)
-        if (!conversation) return
-        const taskIds = new Set(getAgentConversationTaskIds(conversation, state.tasks, state.agentConversations))
-        getRuntimeHooks().onAgentConversationDeleted(conversation, state.tasks.filter((task) => taskIds.has(task.id)))
-        set((latest) => {
-          const activeDeleted = latest.activeAgentConversationId === id
-          const privacy = latest.privacyMode
-          const snapshot = privacy?.inputSnapshot
-          return {
-            agentConversations: latest.agentConversations.filter((item) => item.id !== id),
-            agentInputDrafts: removeConversationInputDrafts(latest.agentInputDrafts, id),
-            ...(activeDeleted ? {
-              activeAgentConversationId: null,
-              agentEditingRoundId: null,
-              ...(latest.appMode === 'agent' ? clearInputDraftState() : {}),
-            } : {}),
-            ...(privacy && snapshot ? {
-              privacyMode: { ...privacy, inputSnapshot: {
-                ...snapshot,
-                agentInputDrafts: removeConversationInputDrafts(snapshot.agentInputDrafts, id),
-                ...(snapshot.activeAgentConversationId === id ? {
-                  activeAgentConversationId: null, agentEditingRoundId: null,
-                  ...(snapshot.appMode === 'agent' ? clearInputDraftState() : {}),
-                } : {}),
-              } },
-            } : {}),
-          }
-        })
-        if (deleteRelatedTasks) await getRuntimeHooks().removeMultipleTasks([...taskIds])
-        void recordSyncDeletion('agentConversations', [id])
-      },
-      deleteAgentRound: (conversationId, roundId) => getRuntimeHooks().deleteAgentRound(conversationId, roundId),
-      deleteAgentAssistantMessage: (conversationId, messageId) => getRuntimeHooks().deleteAgentAssistantMessage(conversationId, messageId),
       setAgentSidebarCollapsed: (agentSidebarCollapsed) => set({ agentSidebarCollapsed }),
       setAgentAssetTab: (agentAssetTab) => set({ agentAssetTab }),
       setAgentAssetPanelCollapsed: (agentAssetPanelCollapsed) => set({ agentAssetPanelCollapsed }),
@@ -1095,9 +993,9 @@ export const useStore = create<AppState>()(
         }
 
         const privacyMode = createPrivacyModeState(state, Date.now())
-        for (const id of runtimeHooks?.getPreparingConversations().keys() ?? []) privacyMode.hiddenConversationIds.add(id)
+        for (const id of preparingAgentConversations.keys()) privacyMode.hiddenConversationIds.add(id)
         // 继续批量会用旧提示词创建新的可见任务；已开始的任务继续执行
-        if (state.batchProgress) getRuntimeHooks().stopActiveBatch()
+        if (state.batchProgress) endBatch()
         dismissAllTooltips()
         // 导入导出进行中保留设置弹窗和其中的确认框，传输期间的限制与提示照旧，其余照常进入隐私模式
         const keepSettings = Boolean(useSettingsDataTransfer.getState().mode)

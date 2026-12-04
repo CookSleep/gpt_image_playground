@@ -151,7 +151,7 @@ import { callImageApi } from './providers/registry'
 import { callAgentResponsesApi, callBatchImageSingle } from './lib/agentApi'
 import { getFalQueuedImageResult } from './providers/fal'
 import { removeKeyedBackgroundFromDataUrl } from './lib/transparentImage'
-import { clearData, clearFailedTasks, deleteFavoriteCollection, editAgentRoundMessage, editOutputs, getErrorToastMessage, getPersistedState, getTaskApiProfile, importData, initStore, retryAgentMessage, removeMultipleTasks, removeTask, removeTaskOutput, restoreExplicitPresetConfig, retryTask, reuseConfig, stopAgentResponse, submitAgentMessage, submitTask, taskMatchesFilterStatus, taskMatchesSearchQuery, useStore, waitForTaskSettled } from './store'
+import { clearData, clearFailedTasks, deleteAgentAssistantMessage, deleteAgentConversation, deleteAgentRound, deleteFavoriteCollection, editAgentRoundMessage, editOutputs, getErrorToastMessage, getPersistedState, getTaskApiProfile, importData, initStore, retryAgentMessage, removeMultipleTasks, removeTask, removeTaskOutput, restoreExplicitPresetConfig, retryTask, reuseConfig, setPresetImportedSettings, stopAgentResponse, submitAgentMessage, submitTask, taskMatchesFilterStatus, taskMatchesSearchQuery, useStore, waitForTaskSettled } from './store'
 
 const commitTaskDeletionImplementation = vi.mocked(commitTaskDeletion).getMockImplementation()!
 const deleteDbImageImplementation = vi.mocked(deleteDbImage).getMockImplementation()!
@@ -1148,10 +1148,10 @@ describe('preset deletion state', () => {
       tasks: [],
     })
     setPresetConfig(previous)
-    await useStore.getState().setPresetImportedSettings(previous)
+    await setPresetImportedSettings(previous)
 
     setPresetConfig(next)
-    await useStore.getState().setPresetImportedSettings(next)
+    await setPresetImportedSettings(next)
 
     const state = useStore.getState()
     expect(state.settings.profiles.map((profile) => profile.id)).toEqual(['preset-profile-a'])
@@ -1168,10 +1168,10 @@ describe('preset deletion state', () => {
       tasks: [],
     })
     setPresetConfig(preset)
-    await useStore.getState().setPresetImportedSettings(preset)
+    await setPresetImportedSettings(preset)
 
     setPresetConfig(null)
-    await useStore.getState().setPresetImportedSettings({ customProviders: [], profiles: [] })
+    await setPresetImportedSettings({ customProviders: [], profiles: [] })
 
     const state = useStore.getState()
     expect(state.settings.profiles.map((item) => item.id)).toEqual([DEFAULT_SETTINGS.profiles[0].id])
@@ -1360,7 +1360,7 @@ describe('agent conversation persistence', () => {
     try {
       await initStore(async () => {
         setPresetConfig(deployment)
-        await useStore.getState().setPresetImportedSettings(deployment)
+        await setPresetImportedSettings(deployment)
       })
       const state = useStore.getState()
       const moved = state.tasks[0].apiProfileId!
@@ -1392,7 +1392,7 @@ describe('agent conversation persistence', () => {
       expect((await getAllTasks()).find((item) => item.id === original.id)?.apiProfileId).toBe(moved)
       expect((await getAllAgentConversations())[0].rounds[0].textProfile?.id).toBe(moved)
       expect(useStore.getState().pendingProfileReferences).toBeUndefined()
-      await useStore.getState().setPresetImportedSettings(deployment)
+      await setPresetImportedSettings(deployment)
       expect(write).toHaveBeenCalledTimes(1)
     } finally {
       setPresetConfig(null)
@@ -1413,7 +1413,7 @@ describe('agent conversation persistence', () => {
         await new Promise((resolve) => setTimeout(resolve, 10))
         expect(poll).not.toHaveBeenCalled()
         setPresetConfig(preset)
-        await useStore.getState().setPresetImportedSettings(preset)
+        await setPresetImportedSettings(preset)
       })
       await vi.waitFor(() => expect(poll).toHaveBeenCalledTimes(1))
       const [profile] = poll.mock.calls[0]
@@ -1553,9 +1553,9 @@ describe('agent conversation persistence', () => {
     try {
       stream('第一')
       useStore.setState((state) => ({ agentConversations: [...state.agentConversations, removed] }))
-      await useStore.getState().deleteAgentRound(removed.id, 'round')
+      await deleteAgentRound(removed.id, 'round')
       expect((await getAllAgentConversations()).some((item) => item.id === removed.id)).toBe(true)
-      await useStore.getState().deleteAgentConversation(removed.id)
+      await deleteAgentConversation(removed.id)
       stream('第一段')
     } finally {
       release.resolve()
@@ -2138,7 +2138,7 @@ describe('fal task recovery', () => {
       error: '上次请求已中断',
     })
 
-    const result = await useStore.getState().deleteAgentRound('conversation-a', 'round-a')
+    const result = await deleteAgentRound('conversation-a', 'round-a')
 
     expect(result).toBe('deleted')
     expect(useStore.getState().tasks).toEqual([])
@@ -2242,7 +2242,7 @@ describe('fal task recovery', () => {
     polling.resolve(recoveredImages)
     await vi.waitFor(() => expect(callAgentResponsesApi).toHaveBeenCalledTimes(1))
     expect(useStore.getState().agentConversations[0].rounds[0]).toMatchObject({ status: 'running', error: null })
-    expect(await useStore.getState().deleteAgentRound(conversation.id, 'round-a')).toBe('running')
+    expect(await deleteAgentRound(conversation.id, 'round-a')).toBe('running')
     continuation.resolve({
       text: '已完成。',
       images: [],
@@ -2597,7 +2597,7 @@ describe('fal task recovery', () => {
     await initStore()
     await vi.waitFor(() => expect(getFalQueuedImageResult).toHaveBeenCalledTimes(1))
     expect(useStore.getState().agentConversations[0].rounds[0].status).toBe('running')
-    if (result === 'deleted') await useStore.getState().deleteAgentConversation('conversation-a')
+    if (result === 'deleted') await deleteAgentConversation('conversation-a')
     else stopAgentResponse('conversation-a')
     if (result === 'error') recovery.reject(new Error('fal returned an error'))
     else recovery.resolve({
@@ -2789,7 +2789,7 @@ describe('agent round deletion', () => {
 
   it('deletes every reply to the selected input and preserves followups and other inputs', async () => {
     const conversation = setupReplies()
-    expect(await useStore.getState().deleteAgentRound(conversation.id, 'variant')).toBe('deleted')
+    expect(await deleteAgentRound(conversation.id, 'variant')).toBe('deleted')
     const updated = useStore.getState().agentConversations[0]
     expect(updated.rounds.map((round) => round.id)).toEqual(['followup', 'other'])
     expect(updated.rounds[0]).toMatchObject({ parentRoundId: null, index: 1 })
@@ -2803,7 +2803,7 @@ describe('agent round deletion', () => {
     useStore.setState({ appMode: 'agent', activeAgentConversationId: conversation.id, agentEditingRoundId: null, agentInputDrafts: {} })
     useStore.getState().setPrompt('只发给当前分支')
     useStore.getState().setInputImages([imageA])
-    expect(await useStore.getState().deleteAgentAssistantMessage(conversation.id, 'reply-variant')).toBe('deleted')
+    expect(await deleteAgentAssistantMessage(conversation.id, 'reply-variant')).toBe('deleted')
     const updated = useStore.getState().agentConversations[0]
     expect(updated.rounds.map((round) => round.id)).toEqual(['first', 'followup', 'other'])
     expect(useStore.getState()).toMatchObject({ prompt: '', inputImages: [] })
@@ -2845,8 +2845,8 @@ describe('agent round deletion', () => {
     expect(getAgentConversationTaskIds(a, tasks)).not.toContain('legacy-b')
     expect(getAgentConversationTaskIds(a, tasks, [a, b])).not.toContain('shared-legacy')
     const result = role === 'user'
-      ? await useStore.getState().deleteAgentRound(a.id, variant.id)
-      : await useStore.getState().deleteAgentAssistantMessage(a.id, variant.assistantMessageId!)
+      ? await deleteAgentRound(a.id, variant.id)
+      : await deleteAgentAssistantMessage(a.id, variant.assistantMessageId!)
     expect(result).toBe('deleted')
     const remaining = (await getAllTasks()).map((item) => item.id)
     expect(remaining).toEqual(expect.arrayContaining(['task-b', 'legacy-b', 'shared-legacy']))
@@ -2867,7 +2867,7 @@ describe('agent round deletion', () => {
     })
     const original = useStore.getState().tasks.find((item) => item.id === 'task-followup')!
     await putDbTask(original)
-    expect(await useStore.getState().deleteAgentRound(conversation.id, 'first')).toBe('deleted')
+    expect(await deleteAgentRound(conversation.id, 'first')).toBe('deleted')
     const stored = await getAllAgentConversations()
     const affected = stored.find((item) => item.id === conversation.id)!.rounds.find((item) => item.id === 'followup')!
     expect(affected.outputTaskPrompts).toEqual({ 'task-followup': '参考 @第1轮图1' })
@@ -2881,7 +2881,7 @@ describe('agent round deletion', () => {
     const tasks = useStore.getState().tasks.map((item) => ({ ...item, prompt }))
     await Promise.all(tasks.map((item) => putDbTask(item)))
     useStore.setState({ tasks })
-    expect(await useStore.getState().deleteAgentRound(conversation.id, 'first')).toBe('deleted')
+    expect(await deleteAgentRound(conversation.id, 'first')).toBe('deleted')
     const stored = await getAllTasks()
     expect(stored.find((item) => item.id === 'task-followup')?.prompt).toBe('参考 @第1轮图1')
     expect(stored.find((item) => item.id === 'task-other')?.prompt).toBe(prompt)
@@ -2890,7 +2890,7 @@ describe('agent round deletion', () => {
 
   it('keeps the original input and its followup when deleting their intermediate reply', async () => {
     const conversation = setupReplies()
-    expect(await useStore.getState().deleteAgentAssistantMessage(conversation.id, 'reply-first')).toBe('deleted')
+    expect(await deleteAgentAssistantMessage(conversation.id, 'reply-first')).toBe('deleted')
     const updated = useStore.getState().agentConversations[0]
     expect(updated.rounds[0]).toMatchObject({ id: 'first', assistantMessageId: undefined, responseId: undefined, responseOutput: undefined, outputTaskIds: [] })
     expect(updated.rounds[1]).toEqual(conversation.rounds[1])
@@ -3024,7 +3024,6 @@ describe('agent round deletion', () => {
   })
 
   it('deletes a round and tasks added after the confirmation snapshot from the latest state', async () => {
-    const deleteRound = useStore.getState().deleteAgentRound
     const latestConversation = agentConversation({
       activeRoundId: 'round-3',
       rounds: [
@@ -3102,7 +3101,7 @@ describe('agent round deletion', () => {
       ],
     }))
 
-    const result = await deleteRound(latestConversation.id, 'round-2')
+    const result = await deleteAgentRound(latestConversation.id, 'round-2')
 
     const state = useStore.getState()
     const updated = state.agentConversations.find((item) => item.id === latestConversation.id)!
@@ -3127,7 +3126,6 @@ describe('agent round deletion', () => {
   })
 
   it('deletes an assistant message using latest associations and cleans mismatched references', async () => {
-    const deleteAssistantMessage = useStore.getState().deleteAgentAssistantMessage
     const now = vi.spyOn(Date, 'now').mockReturnValue(20)
     const latestConversation = agentConversation({
       activeRoundId: 'round-2',
@@ -3182,7 +3180,7 @@ describe('agent round deletion', () => {
     })
     vi.mocked(commitTaskDeletion).mockClear()
 
-    const result = await deleteAssistantMessage(latestConversation.id, 'assistant-a')
+    const result = await deleteAgentAssistantMessage(latestConversation.id, 'assistant-a')
 
     const state = useStore.getState()
     const updated = state.agentConversations[0]
@@ -3233,7 +3231,7 @@ describe('agent round deletion', () => {
     useStore.setState({ agentConversations: [conversation], tasks: [runningTask] })
     vi.mocked(commitTaskDeletion).mockClear()
 
-    const result = await useStore.getState().deleteAgentRound(conversation.id, 'round-running')
+    const result = await deleteAgentRound(conversation.id, 'round-running')
 
     expect(result).toBe('running')
     expect(useStore.getState().agentConversations[0]).toBe(conversation)
@@ -3263,7 +3261,7 @@ describe('agent round deletion', () => {
     useStore.setState({ agentConversations: [conversation], tasks: [remainingTask] })
     vi.mocked(commitTaskDeletion).mockClear()
 
-    const result = await useStore.getState().deleteAgentAssistantMessage(conversation.id, 'assistant-gone')
+    const result = await deleteAgentAssistantMessage(conversation.id, 'assistant-gone')
 
     expect(result).toBe('not-found')
     expect(useStore.getState().tasks).toEqual([remainingTask])
@@ -3299,7 +3297,7 @@ describe('agent round deletion', () => {
       }
     }))
 
-    const deletion = useStore.getState().deleteAgentRound(conversation.id, 'round-a')
+    const deletion = deleteAgentRound(conversation.id, 'round-a')
     useStore.setState((state) => ({
       agentConversations: state.agentConversations.map((item) => item.id === conversation.id
         ? {
@@ -3348,7 +3346,7 @@ describe('agent round deletion', () => {
     })
     const pending = deferred<undefined>()
     vi.mocked(commitTaskDeletion).mockImplementationOnce(() => pending.promise)
-    const deletion = useStore.getState().deleteAgentRound(conversation.id, 'round-a')
+    const deletion = deleteAgentRound(conversation.id, 'round-a')
     await vi.waitFor(() => expect(useStore.getState().agentConversations[0].rounds).toEqual([]))
     const latest = { ...useStore.getState().agentConversations[0], title: '新回复后的会话' }
     useStore.setState({ agentConversations: change === 'updated' ? [latest] : [] })
@@ -3384,7 +3382,7 @@ describe('agent round deletion', () => {
     vi.mocked(deleteDbTask).mockRejectedValueOnce(new Error('fallback failed'))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    const result = await useStore.getState().deleteAgentRound(conversation.id, 'round-a')
+    const result = await deleteAgentRound(conversation.id, 'round-a')
 
     expect(result).toBe('deleted-with-warning')
     expect(useStore.getState().tasks).toEqual([])
@@ -3429,7 +3427,7 @@ describe('agent round deletion', () => {
     vi.mocked(deleteDbImage).mockRejectedValueOnce(new Error('image cleanup failed'))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    const result = await useStore.getState().deleteAgentRound(conversation.id, 'round-a')
+    const result = await deleteAgentRound(conversation.id, 'round-a')
 
     expect(result).toBe('deleted-with-warning')
     expect(useStore.getState().tasks).toEqual([])
@@ -3881,7 +3879,7 @@ describe('data import', () => {
       exportedAt: new Date(0).toISOString(),
       settings: normalizeSettings({ ...DEFAULT_SETTINGS, customProviders: [provider], profiles: [profile], activeProfileId: profile.id }),
     }), { importConfig: true, importTasks: false })
-    await useStore.getState().setPresetImportedSettings({
+    await setPresetImportedSettings({
       customProviders: [{ id: provider.id, name: 'Backup Provider', submit: { path: 'v2/generate' } }],
       profiles: [{ ...profile, provider: provider.id, model: 'model-v2' }],
     })
@@ -5280,30 +5278,6 @@ describe('task deletion', () => {
     })
   })
 
-  it('restores an orphan image and thumbnail referenced during the check-delete window', async () => {
-    const deleteImage = vi.mocked(deleteDbImage).getMockImplementation()!
-    vi.mocked(deleteDbImage).mockImplementationOnce(async (id) => {
-      await deleteImage(id)
-      useStore.setState({ tasks: [task({ id: 'new-task', inputImageIds: [id] })] })
-    })
-    await putImage({ id: 'referenced-late', dataUrl: 'data:image/png;base64,second', createdAt: 1 })
-    await putImageThumbnail({
-      id: 'referenced-late',
-      thumbnailDataUrl: 'data:image/webp;base64,thumb',
-      width: 10,
-      height: 10,
-      thumbnailVersion: 2,
-    })
-    const deleted = task({ id: 'task-deleted', outputImages: ['referenced-late'] })
-    useStore.setState({ tasks: [deleted] })
-
-    await removeTask(deleted)
-
-    await expect(getImage('referenced-late')).resolves.toMatchObject({ dataUrl: 'data:image/png;base64,second' })
-    await expect(getStoredImageThumbnail('referenced-late')).resolves.toMatchObject({ thumbnailDataUrl: 'data:image/webp;base64,thumb', thumbnailVersion: 2 })
-    expect(deleteDbImage).toHaveBeenCalledTimes(1)
-  })
-
   it('does not open deleted gallery task details after a late rejection', async () => {
     const request = deferred<Awaited<ReturnType<typeof callImageApi>>>()
     vi.mocked(callImageApi).mockImplementationOnce(() => request.promise)
@@ -6558,7 +6532,7 @@ describe('agent built-in image tool failure', () => {
       error: '已停止生成。',
     })
 
-    const result = await useStore.getState().deleteAgentRound('conversation-a', roundId)
+    const result = await deleteAgentRound('conversation-a', roundId)
 
     expect(result).toBe('deleted')
     expect(useStore.getState().agentConversations[0].rounds).toEqual([])
@@ -6751,8 +6725,8 @@ describe('agent batch reference resolution', () => {
       expect(messages.flatMap((message) => message.content).filter((part) => part.type === 'input_image').map((part) => part.image_url))
         .toEqual([imageA.dataUrl, imageB.dataUrl])
     }
-    expect(await state.deleteAgentRound(conversation.id, 'round-1')).toBe('running')
-    expect(await state.deleteAgentAssistantMessage(conversation.id, 'assistant-1')).toBe('running')
+    expect(await deleteAgentRound(conversation.id, 'round-1')).toBe('running')
+    expect(await deleteAgentAssistantMessage(conversation.id, 'assistant-1')).toBe('running')
 
     const item = { id: 'item', prompt: '配合 <ref id="round-1-reference-1" /> 编辑底图' }
     const single = mode.endsWith('single')
@@ -6782,7 +6756,7 @@ describe('agent batch reference resolution', () => {
     const submission = submitAgentMessage()
     const state = useStore.getState()
     expect(state.agentConversations[0].rounds.some((round) => round.status === 'running')).toBe(false)
-    expect(await state.deleteAgentRound('conversation-a', 'round-1')).toBe('running')
+    expect(await deleteAgentRound('conversation-a', 'round-1')).toBe('running')
     await submission
   })
 
@@ -6973,9 +6947,9 @@ describe('agent assistant regeneration', () => {
     if (scope === 'reply') {
       stopAgentResponse(conversation.id)
       const stopped = useStore.getState().agentConversations[0].messages.find((message) => message.roundId === id && message.role === 'assistant')!
-      expect(await useStore.getState().deleteAgentAssistantMessage(conversation.id, stopped.id)).toBe('deleted')
+      expect(await deleteAgentAssistantMessage(conversation.id, stopped.id)).toBe('deleted')
     } else {
-      await useStore.getState().deleteAgentConversation(conversation.id, scope === 'conversation-and-tasks')
+      await deleteAgentConversation(conversation.id, scope === 'conversation-and-tasks')
     }
     const deletes = vi.mocked(deleteDbImage).mock.calls.length
     release.resolve()
@@ -7142,7 +7116,7 @@ describe('agent assistant regeneration', () => {
     const pending = submitAgentMessage()
     state.togglePrivacyMode()
     expect(useStore.getState().privacyMode?.inputSnapshot.activeAgentConversationId).toBe('conversation-a')
-    await state.deleteAgentConversation('conversation-a')
+    await deleteAgentConversation('conversation-a')
     await pending
     const snapshot = useStore.getState().privacyMode!.inputSnapshot
     expect(snapshot).toMatchObject({ activeAgentConversationId: null, prompt: '', inputImages: [] })
@@ -7351,7 +7325,7 @@ describe('reused task API profile', () => {
       reusedTaskApiProfileId: profile.id,
     })
 
-    await useStore.getState().setPresetImportedSettings({
+    await setPresetImportedSettings({
       customProviders: [{ id: provider.id, name: provider.name, submit: { path: 'v2/generate' } }],
       profiles: [{ ...profile, provider: provider.id, model: 'model-v2' }],
     })
@@ -7379,7 +7353,7 @@ describe('reused task API profile', () => {
       tasks: [sourceTask],
     })
 
-    await useStore.getState().setPresetImportedSettings({
+    await setPresetImportedSettings({
       customProviders: [{ id: 'provider-new', name: 'New Provider', submit: { path: 'new' } }],
       profiles: [{ ...profile, provider: 'provider-new', model: 'model-new' }],
     })

@@ -46,9 +46,10 @@ describe('模型能力规则', () => {
       expect(result.valueReason('n', 4)).toBe(result.validate())
       expect(result.valueReason('n', 5)).toBeUndefined()
     }
-    const holes = evaluateImageCapabilities([{ params: { n: { excluded: [1, 3, 5] } } }], data)
-    expect(holes.range('n', 1, 5)).toEqual({ min: 2, max: 4, allowedValues: [2, 4] })
-    expect(holes.maxOutputImages).toBeUndefined()
+    const trimmed = evaluateImageCapabilities([{ params: { n: { excluded: [1, 3, 5] } } }], data)
+    expect(trimmed.range('n', 1, 5)).toEqual({ min: 2, max: 4 })
+    expect(trimmed.valueReason('n', 3)).toBeTruthy()
+    expect(trimmed.maxOutputImages).toBeUndefined()
     const empty = evaluateImageCapabilities([...rules, { params: { n: { min: 7 } } }], data)
     expect(empty.range('n', 1, 10)).toEqual({ allowedValues: [] })
     expect(empty.maxOutputImages).toBe(0)

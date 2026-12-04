@@ -91,8 +91,7 @@ function isCurrentRecovery(task: TaskRecord, signal?: AbortSignal) {
   const latest = useStore.getState().tasks.find((item) => item.id === task.id)
   const current = latest && getRecoverableTaskJob(latest)
   const job = getTaskAsyncJob(task)
-  return Boolean(current && job && current.kind === job.kind && current.jobId === job.jobId &&
-    current.endpoint === job.endpoint && latest?.apiProfileId === task.apiProfileId && latest?.apiProvider === task.apiProvider)
+  return Boolean(current && job && current.jobId === job.jobId)
 }
 
 async function completeRecoveredTask(task: TaskRecord, profile: ApiProfile, result: CallApiResult, signal?: AbortSignal) {

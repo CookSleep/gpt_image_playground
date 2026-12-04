@@ -329,9 +329,7 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
     const draft: Record<string, unknown> = requestFacts({
       ...input, ...searchPreferences, background: background === 'transparent' && !native ? 'opaque' : background,
     }, resolveDimensions())
-    let facts = draft
-    const seen = new Set<string>()
-    for (;;) {
+    function evaluatePass(facts: Record<string, unknown>) {
       let capability = evaluateImageCapabilities(rules, facts)
       const canSplit = canSplitImageRequest(profile, input.output_format, { request, rules, requestData: facts, maxOutputImages: capability.maxOutputImages })
       if (singleImage && !canSplit) {
@@ -382,22 +380,32 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
         complexity: choices.complexity.value, background: requestBackground,
         transparent_output: selectedTransparent && !transparentReason, thinking_level: thinkingLevel,
       }, dimensions, disabledReason)
-      const changed = Object.keys(facts).length !== Object.keys(next).length || Object.keys(next).some((key) => facts[key] !== next[key])
-      // 数量、可选字段和默认质量都可能是另一条规则的条件。
-      const state = changed ? JSON.stringify(next) : undefined
-      if (!state || seen.has(state)) {
-        const ratioError = aspect_ratio && !disabledReason('aspect_ratio') ? valueReason('aspect_ratio', aspect_ratio) : undefined
-        const resolutionError = resolution && !disabledReason('resolution') ? valueReason('resolution', resolution) : undefined
-        return {
-          ...dimensions, ratioError, resolutionError, dimensionError: ratioError ?? resolutionError,
-          requestData: facts, capability, choices, searchValues, disabledReason, valueReason, count, canSplit,
-          requestedBackground: background, requestedTransparent: transparent,
-          background: selectedBackground, backgroundOptions, requestBackground, transparent: selectedTransparent,
-          transparentReason, thinking, thinkingLevel, conflict: state ? '当前模型的参数限制冲突' : undefined,
-        }
+      return {
+        dimensions, capability, choices, searchValues, disabledReason, valueReason, count, canSplit,
+        background: selectedBackground, backgroundOptions, requestBackground, transparent: selectedTransparent,
+        transparentReason, thinking, thinkingLevel, next,
       }
-      seen.add(state)
-      facts = next
+    }
+    let facts = draft
+    let final = evaluatePass(facts)
+    // 禁用字段和收窄后的数量会影响条件匹配，最多再按规整后的参数重算两轮。
+    for (let pass = 0; pass < 2; pass++) {
+      const changed = Object.keys(facts).length !== Object.keys(final.next).length
+        || Object.keys(final.next).some((key) => facts[key] !== final.next[key])
+      if (!changed) break
+      facts = final.next
+      final = evaluatePass(facts)
+    }
+    const ratioError = aspect_ratio && !final.disabledReason('aspect_ratio') ? final.valueReason('aspect_ratio', aspect_ratio) : undefined
+    const resolutionError = resolution && !final.disabledReason('resolution') ? final.valueReason('resolution', resolution) : undefined
+    return {
+      ...final.dimensions, ratioError, resolutionError, dimensionError: ratioError ?? resolutionError,
+      requestData: facts, capability: final.capability, choices: final.choices, searchValues: final.searchValues,
+      disabledReason: final.disabledReason, valueReason: final.valueReason, count: final.count, canSplit: final.canSplit,
+      requestedBackground: background, requestedTransparent: transparent,
+      background: final.background, backgroundOptions: final.backgroundOptions, requestBackground: final.requestBackground,
+      transparent: final.transparent, transparentReason: final.transparentReason,
+      thinking: final.thinking, thinkingLevel: final.thinkingLevel,
     }
   }
   const ratio = sizeMode === 'seedream' && params.aspect_ratio === 'custom' ? 'custom'
@@ -492,7 +500,7 @@ export function getImageOutputOptions(settings: AppSettings, profile: ApiProfile
   const detailError = (['quality', 'complexity', 'moderation'] as const).map((key) =>
     choices[key].error ?? (!explicit || explicit[key] !== undefined ? choices[key].requestedError : undefined),
   ).find(Boolean)
-  const parameterError = current.conflict ?? current.invalidSize ?? (current.promptSize ? current.valueReason('size', current.promptSize) : undefined) ?? detailError ?? current.dimensionError ?? current.requestedDimensionError
+  const parameterError = current.invalidSize ?? (current.promptSize ? current.valueReason('size', current.promptSize) : undefined) ?? detailError ?? current.dimensionError ?? current.requestedDimensionError
     ?? (current.requestedBackground && !context.agent && !disabledReason('background') && !backgroundOptions.length ? '当前接口没有可用的背景选项' : undefined)
     ?? (!thinking.reason && !thinking.levels.length && valueReason('thinking_level', 'auto') ? '当前接口没有可用的思考等级' : undefined)
   return {
