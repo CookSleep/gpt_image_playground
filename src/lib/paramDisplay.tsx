@@ -23,8 +23,8 @@ export function ActualValueBadge({ value, className = '', variant = 'highlight',
   const [tooltipVisible, setTooltipVisible] = useState(false)
   const touchTimerRef = useRef<number | null>(null)
   const colorClass = variant === 'normal'
-    ? 'bg-gray-100 text-gray-500 dark:bg-white/[0.04] dark:text-gray-400'
-    : 'bg-yellow-100 text-yellow-800 dark:bg-yellow-500/20 dark:text-yellow-300'
+    ? 'bg-fill text-fg-muted'
+    : 'bg-tint-yellow-strong text-yellow-800 dark:text-yellow-300'
 
   useEffect(() => () => {
     if (touchTimerRef.current != null) window.clearTimeout(touchTimerRef.current)
@@ -104,19 +104,19 @@ export function DetailParamValue({ task, paramKey, className = '', actualParams,
     if (isAutoResolved) {
       return (
         <span className={`inline-flex items-center gap-1 ${className}`}>
-          <span className="text-gray-700 dark:text-gray-300">{requestedValue}</span>
-          <span className="text-gray-300 dark:text-gray-600">|</span>
+          <span className="text-fg-body">{requestedValue}</span>
+          <span className="text-fg-disabled">|</span>
           <ActualValueBadge value={displayValue} variant="normal" className="rounded px-1 py-0.5" tooltip={tooltip} />
         </span>
       )
     }
-    return <span className={`text-gray-700 dark:text-gray-300 ${className}`}>{displayValue}</span>
+    return <span className={`text-fg-body ${className}`}>{displayValue}</span>
   }
 
   return (
     <span className={`inline-flex items-center gap-1 ${className}`}>
-      <span className="text-gray-700 dark:text-gray-300">{requestedValue}</span>
-      <span className="text-gray-300 dark:text-gray-600">|</span>
+      <span className="text-fg-body">{requestedValue}</span>
+      <span className="text-fg-disabled">|</span>
       <ActualValueBadge value={displayValue} className="rounded px-1 py-0.5" tooltip={tooltip} />
     </span>
   )

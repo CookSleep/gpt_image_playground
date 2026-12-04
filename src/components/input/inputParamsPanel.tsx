@@ -16,13 +16,13 @@ import ParamPopoverChip, { CHIP_BASE_CLASS, CHIP_IDLE_CLASS } from './paramPopov
 import NumberParamInput, { useNumberParam } from './NumberParamInput'
 
 const CHIP_CLASS = `${CHIP_BASE_CLASS} ${CHIP_IDLE_CLASS}`
-const CHIP_DISABLED_CLASS = 'h-8 px-3.5 rounded-full bg-black/[0.03] dark:bg-white/[0.04] opacity-50 cursor-not-allowed text-xs text-gray-700 dark:text-gray-200'
+const CHIP_DISABLED_CLASS = 'h-8 px-3.5 rounded-full bg-fill-subtle opacity-50 cursor-not-allowed text-xs text-fg-body'
 // 与下拉框同高，开关行和下拉框行的间距保持一致
 const ROW_CLASS = 'relative flex min-h-[30px] items-center justify-between gap-3'
-const ROW_LABEL_CLASS = 'text-gray-500 dark:text-gray-400'
-const CONTROL_DISABLED_CLASS = 'px-3 py-1.5 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.04] opacity-50 cursor-not-allowed text-xs transition-all duration-200'
+const ROW_LABEL_CLASS = 'text-fg-muted'
+const CONTROL_DISABLED_CLASS = 'px-3 py-1.5 rounded-xl border border-transparent bg-fill opacity-50 cursor-not-allowed text-xs transition-all duration-200'
 
-const SELECT_CLASS = 'px-3 py-1.5 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] text-xs transition-all duration-200'
+const SELECT_CLASS = 'px-3 py-1.5 rounded-xl border border-transparent bg-fill hover:bg-fill-hover text-xs transition-all duration-200'
 
 function ParameterSelect({ disabledReason, ...props }: ComponentProps<typeof Select> & { disabledReason?: string }) {
   const hint = useHintTooltip({ enabled: () => Boolean(disabledReason) })
@@ -85,7 +85,7 @@ function FrameInput({ label, field, spec }: {
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         blurOnEnter
-        className="w-28 px-3 py-1.5 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06] focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200"
+        className="w-28 px-3 py-1.5 rounded-xl border border-transparent bg-fill focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200"
       />
       <ButtonTooltip visible={focused} text={param.input.trim() ? param.reason : undefined} />
     </>
@@ -204,7 +204,7 @@ export default function InputParamsPanel({
     more.compression && !parameterControls.output_compression.disabledReason && `压缩 ${compression.input || '默认'}`,
     more.moderation && !moderationDisabled && `审核 ${params.moderation}`,
   ].filter(Boolean).join(' · ')
-  const prefix = (text: string) => <span className="mr-1.5 text-gray-400 dark:text-gray-500">{text}</span>
+  const prefix = (text: string) => <span className="mr-1.5 text-fg-faint">{text}</span>
 
   const batchSummary = batchProgress
     ? `${batchProgress.finished}/${batchProgress.total}`
@@ -536,8 +536,8 @@ export default function InputParamsPanel({
                 placeholder={parameterControls.output_compression.min !== undefined ? `${parameterControls.output_compression.min}-${parameterControls.output_compression.max}` : undefined}
                 className={`w-28 px-3 py-1.5 rounded-xl border border-transparent focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200 ${
                   parameterControls.output_compression.disabledReason
-                    ? 'bg-black/[0.03] dark:bg-white/[0.04] opacity-50 cursor-not-allowed'
-                    : 'bg-black/[0.04] dark:bg-white/[0.06]'
+                    ? 'bg-fill-subtle opacity-50 cursor-not-allowed'
+                    : 'bg-fill'
                   }`}
               />
               <ButtonTooltip
@@ -628,7 +628,7 @@ export default function InputParamsPanel({
                       : undefined}
                     onCommit={(value) => onBatchChange({ batchPromptConcurrency: value })}
                     className={`w-28 px-3 py-1.5 rounded-xl border border-transparent focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200 ${
-                      batchProgress ? 'bg-black/[0.03] dark:bg-white/[0.04] opacity-50 cursor-not-allowed' : 'bg-black/[0.04] dark:bg-white/[0.06]'
+                      batchProgress ? 'bg-fill-subtle opacity-50 cursor-not-allowed' : 'bg-fill'
                     }`}
                   />
                 </div>
@@ -638,7 +638,7 @@ export default function InputParamsPanel({
                   不限制并发时会同时发出全部请求，提示词较多时可能导致{isTauri ? '客户端' : '浏览器'}卡顿甚至崩溃，也容易触发服务商限流。
                 </p>
               )}
-              <p className="text-[11px] leading-relaxed text-gray-400 dark:text-gray-500">
+              <p className="text-[11px] leading-relaxed text-fg-faint">
                 提示词之间空两行分隔，当前共 {batchPromptCount} 条；参考图和参数对每条提示词都生效。
               </p>
             </>

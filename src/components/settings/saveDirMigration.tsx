@@ -10,11 +10,11 @@ import { TooltipButton } from '../TooltipButton'
 // 与首次保存询问弹窗中的地址框一致；更改数据目录的确认框也使用
 export function PathBox({ rows }: { rows: Array<[string, string]> }) {
   return (
-    <div data-selectable-text className="space-y-1.5 rounded-xl bg-black/[0.03] px-3 py-2.5 text-xs leading-relaxed dark:bg-white/[0.04]">
+    <div data-selectable-text className="space-y-1.5 rounded-xl bg-fill-subtle px-3 py-2.5 text-xs leading-relaxed">
       {rows.map(([label, path]) => (
         <div key={label} className="flex gap-3">
-          <span className="shrink-0 text-gray-400 dark:text-gray-500">{label}</span>
-          <span className="min-w-0 break-all text-gray-600 dark:text-gray-300">{path}</span>
+          <span className="shrink-0 text-fg-faint">{label}</span>
+          <span className="min-w-0 break-all text-fg-secondary">{path}</span>
         </div>
       ))}
     </div>
@@ -33,13 +33,13 @@ function IssueList({ title, items }: { title: string, items: MoveIssue[] }) {
   }
   return (
     <div className="space-y-1.5">
-      <div className="text-xs font-medium text-gray-600 dark:text-gray-300">{title}</div>
-      <div className="relative overflow-hidden rounded-xl bg-black/[0.03] dark:bg-white/[0.04]">
+      <div className="text-xs font-medium text-fg-secondary">{title}</div>
+      <div className="relative overflow-hidden rounded-xl bg-fill-subtle">
         <ul data-selectable-text className="custom-scrollbar ios-rounded-scroll-fix max-h-48 rounded-xl space-y-2 overflow-y-auto overscroll-contain py-2.5 pl-3 pr-10 text-xs leading-relaxed">
           {items.map((item, idx) => (
             <li key={idx}>
-              <div className="break-all text-gray-600 dark:text-gray-300">{item.path}</div>
-              <div className="break-all text-gray-400 dark:text-gray-500">{item.error}</div>
+              <div className="break-all text-fg-secondary">{item.path}</div>
+              <div className="break-all text-fg-faint">{item.error}</div>
             </li>
           ))}
         </ul>
@@ -47,7 +47,7 @@ function IssueList({ title, items }: { title: string, items: MoveIssue[] }) {
           tooltip="复制全部路径"
           onClick={copy}
           wrapperClassName="absolute right-1.5 top-1.5 inline-flex"
-          className="rounded-lg p-1.5 text-gray-400 transition hover:bg-black/[0.05] hover:text-gray-600 dark:text-gray-500 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+          className="rounded-lg p-1.5 text-fg-faint transition hover:bg-fill-hover hover:text-fg-secondary"
         >
           <CopyIcon className="h-3.5 w-3.5" />
         </TooltipButton>
@@ -100,7 +100,7 @@ export async function changeSaveDirWithMigration() {
     content: (
       <div className="space-y-3">
         <PathBox rows={[['原地址', prev.path], ['新地址', change.path]]} />
-        <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+        <p className="text-xs leading-relaxed text-fg-muted">
           <span className="font-medium text-amber-600 dark:text-amber-400">文件夹里的所有内容都会移走</span>
           ，包括与本应用无关的文件。重名的自动加序号，{prev.keepSource ? '原文件夹会保留。' : '原文件夹移空后删除。'}
         </p>

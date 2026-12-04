@@ -1004,7 +1004,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
                 )}
               </TooltipButton>
               {showShapeMenu && (
-                <div className="absolute left-1/2 top-full z-30 mt-2 grid w-max -translate-x-1/2 grid-cols-4 gap-1 rounded-2xl border border-gray-200/80 bg-white/95 p-1.5 shadow-xl backdrop-blur-md animate-fade-in dark:border-white/[0.08] dark:bg-gray-800/95">
+                <div className="absolute left-1/2 top-full z-30 mt-2 grid w-max -translate-x-1/2 grid-cols-4 gap-1 rounded-2xl border border-line bg-popover p-1.5 shadow-xl backdrop-blur-md animate-fade-in">
                   {SKETCH_SHAPES.map((item) => (
                     <TooltipButton
                       key={item}
@@ -1012,7 +1012,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
                       className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
                         tool === 'shape' && shape === item
                           ? 'bg-blue-50 text-blue-500 dark:bg-blue-500/15 dark:text-blue-400'
-                          : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/[0.08]'
+                          : 'text-fg-secondary hover:bg-fill'
                       }`}
                       onClick={() => {
                         setShape(item)
@@ -1051,7 +1051,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
       />
 
       {/* 画布区域：整个区域都是缩放视口，放大后画布可铺满 */}
-      <div className="relative min-h-0 flex-1 bg-gray-100/70 dark:bg-black/25">
+      <div className="relative min-h-0 flex-1 bg-sunken">
         <div
           ref={viewRef}
           className="absolute inset-0 flex touch-none select-none items-center justify-center overflow-hidden py-4 pl-16 pr-4 sm:px-20 sm:py-6"
@@ -1084,7 +1084,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
                   transformOrigin: '0 0',
                 }}
               >
-                <div className="absolute inset-0 overflow-hidden rounded-lg shadow-sm ring-1 ring-black/5 dark:ring-white/10" style={{ background: paperColor }}>
+                <div className="absolute inset-0 overflow-hidden rounded-lg shadow-sm ring-1 ring-edge" style={{ background: paperColor }}>
                   <canvas
                     ref={canvasRef}
                     width={docSize.width}
@@ -1152,7 +1152,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
           )}
         </div>
         {!isReady && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center text-sm text-gray-500 dark:text-gray-400">
+          <div className="absolute inset-0 z-20 flex items-center justify-center text-sm text-fg-muted">
             正在载入底图...
           </div>
         )}
@@ -1225,7 +1225,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
         <button
           onClick={handleConfirm}
           disabled={!canConfirm || isSaving}
-          className="flex h-10 flex-none items-center gap-1.5 rounded-xl bg-blue-500 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-blue-600 active:bg-blue-700 disabled:opacity-50"
+          className="flex h-10 flex-none items-center gap-1.5 rounded-xl btn-primary px-4 text-sm font-medium shadow-sm transition active:bg-blue-700 disabled:opacity-50"
         >
           <CheckIcon />
           {isSaving ? '保存中...' : '完成'}

@@ -67,8 +67,8 @@ export function FavoriteCollectionsView() {
   return (
     <div data-favorite-collections-root className="relative min-h-[50vh]">
       {filteredCards.length === 0 ? (
-        <div className="py-32 text-center text-gray-400 dark:text-gray-500">
-          <FavoriteIcon className="mx-auto mb-4 h-12 w-12 text-gray-300 dark:text-gray-600" />
+        <div className="py-32 text-center text-fg-faint">
+          <FavoriteIcon className="mx-auto mb-4 h-12 w-12 text-fg-disabled" />
           <p className="text-sm">{cards.length === 0 ? '还没有收藏的图片' : '没有找到匹配的收藏夹'}</p>
         </div>
       ) : (

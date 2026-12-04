@@ -31,7 +31,7 @@ export function Checkbox({ checked, onChange, label, tone = 'primary', className
           <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.5l3.5 3.5L19 6.5" />
         </svg>
       </div>
-      {label && <span className="text-[13px] font-medium text-gray-700 dark:text-gray-300 group-hover:text-gray-900 dark:group-hover:text-gray-100 transition-colors select-none">{label}</span>}
+      {label && <span className="text-sm font-medium text-fg-body group-hover:text-fg transition-colors select-none">{label}</span>}
     </label>
   )
 }

@@ -361,7 +361,7 @@ export default function ReferenceImageStrip({
           className={`relative w-[52px] h-[52px] rounded-xl overflow-hidden shadow-sm cursor-grab active:cursor-grabbing select-none ${overLimit || maskUnavailable ? 'grayscale opacity-40' : ''} ${
             isMaskTarget || commentCount > 0 || img.markupImageId
               ? 'border-2 border-blue-500'
-              : 'border border-gray-200 dark:border-white/[0.08]'
+              : 'border border-line'
           }`}
           onClick={() => {
             if (suppressImageClickRef.current) return
@@ -384,11 +384,11 @@ export default function ReferenceImageStrip({
             </span>
           )}
           {commentCount > 0 && <CommentBadge count={commentCount} className={isMaskTarget ? 'left-1 top-[18px]' : 'left-1 top-1'} />}
-          <span className="absolute bottom-1 left-1 flex h-4 w-4 items-center justify-center rounded-full bg-black/55 text-[9px] font-semibold text-white backdrop-blur-sm z-10 pointer-events-none">
+          <span className="absolute bottom-1 left-1 flex h-4 w-4 items-center justify-center rounded-full bg-scrim text-[9px] font-semibold text-white backdrop-blur-sm z-10 pointer-events-none">
             {idx + 1}
           </span>
           <button
-            className="absolute inset-0 w-full h-full bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer z-20 focus:outline-none border-none"
+            className="absolute inset-0 w-full h-full bg-scrim opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer z-20 focus:outline-none border-none"
             onClick={(e) => {
               e.stopPropagation()
               if (suppressImageClickRef.current) return
@@ -401,7 +401,7 @@ export default function ReferenceImageStrip({
         </div>
         {!isMaskTarget && (
           <span
-            className="absolute right-0 top-0 flex h-5 w-5 translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-red-500 text-white opacity-0 shadow-md transition-opacity hover:bg-red-600 group-hover:opacity-100 z-30"
+            className="absolute right-0 top-0 flex h-5 w-5 translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full btn-danger opacity-0 shadow-md transition-opacity group-hover:opacity-100 z-30"
             onClick={(e) => {
               e.stopPropagation()
               removeInputImage(idx)
@@ -425,7 +425,7 @@ export default function ReferenceImageStrip({
           action: () => clearInputImages(),
         })
       }
-      className="w-[52px] h-[52px] rounded-xl border border-dashed border-gray-300 dark:border-white/[0.08] flex flex-col items-center justify-center gap-0.5 text-gray-400 dark:text-gray-500 hover:text-red-600 hover:border-red-300 hover:bg-red-500/[0.1] dark:hover:bg-red-500/[0.16] transition-all cursor-pointer flex-shrink-0"
+      className="w-[52px] h-[52px] rounded-xl border border-dashed border-gray-300 dark:border-white/[0.08] flex flex-col items-center justify-center gap-0.5 text-fg-faint hover:text-red-600 hover:border-red-300 hover:bg-red-500/[0.1] dark:hover:bg-red-500/[0.16] transition-all cursor-pointer flex-shrink-0"
     >
       <TrashIcon className="w-4 h-4" />
       <span className="text-[8px] leading-none">{maskTargetImage ? '清空全部' : '清空'}</span>
@@ -469,7 +469,7 @@ export default function ReferenceImageStrip({
         </div>
       </div>
       {mobileCollapsed && (
-        <div className="text-xs text-gray-400 dark:text-gray-500 mb-2 ml-1">
+        <div className="text-xs text-fg-faint mb-2 ml-1">
           {maskDraft ? `1 张遮罩主图 · ${referenceImages.length} 张参考图` : `${inputImages.length} 张参考图`}
         </div>
       )}

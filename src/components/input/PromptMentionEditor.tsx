@@ -41,7 +41,7 @@ function AtImageOptionThumb({ option }: { option: AtImageOption }) {
   }, [option])
 
   return (
-    <span className="h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-gray-200/70 bg-gray-100 dark:border-white/[0.08] dark:bg-white/[0.04]">
+    <span className="h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-line bg-fill">
       {src && <img src={src} className="h-full w-full object-cover" alt="" />}
     </span>
   )
@@ -441,8 +441,8 @@ export default function PromptMentionEditor({
   return (
     <div className={`relative grid sm:[contain:inline-size]${promptExpanded ? ' min-h-0 flex-1' : ''}`}>
       {showAtImageMenu && (
-        <div style={{ left: `${menuLeft}px` }} className="absolute bottom-full z-50 mb-2 w-64 overflow-hidden rounded-2xl border border-transparent bg-white/95 p-1.5 shadow-xl ring-1 ring-black/5 backdrop-blur-xl dark:bg-gray-800/95 dark:ring-white/[0.06]">
-          <div className="px-2 pb-1 pt-0.5 text-[11px] text-gray-400 dark:text-gray-500">选择图片引用</div>
+        <div style={{ left: `${menuLeft}px` }} className="absolute bottom-full z-50 mb-2 w-64 overflow-hidden rounded-2xl border border-transparent bg-popover p-1.5 shadow-xl ring-1 ring-edge backdrop-blur-xl">
+          <div className="px-2 pb-1 pt-0.5 text-[11px] text-fg-faint">选择图片引用</div>
           <div className="max-h-56 overflow-y-auto custom-scrollbar">
             {atImageOptions.map((option, optionIndex) => (
               <button
@@ -455,13 +455,13 @@ export default function PromptMentionEditor({
                 onMouseEnter={() => setAtImageMenuIndex(optionIndex)}
                 className={`flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs transition-colors ${
                   optionIndex === atImageMenuIndex
-                    ? 'bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-300'
-                    : 'text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.06]'
+                    ? 'bg-tint-blue text-blue-600 dark:text-blue-300'
+                    : 'text-fg-body hover:bg-fill'
                   }`}
               >
                 <AtImageOptionThumb option={option} />
                 <span className="min-w-0 flex-1 truncate font-medium">{option.label}</span>
-                {option.type === 'agent-output' && <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-white/[0.06] dark:text-gray-400">历史</span>}
+                {option.type === 'agent-output' && <span className="shrink-0 rounded bg-fill px-1.5 py-0.5 text-[10px] text-fg-muted">历史</span>}
               </button>
             ))}
           </div>
@@ -518,10 +518,10 @@ export default function PromptMentionEditor({
           syncMentionTagSelection(el)
         }}
         aria-label={promptPlaceholder}
-        className={`col-start-1 row-start-1 min-h-[42px] w-full overflow-hidden ios-rounded-scroll-fix whitespace-pre-wrap break-words rounded-2xl border border-gray-200/60 bg-white/50 pl-4 pr-10 py-3 text-sm leading-relaxed shadow-sm outline-none transition-[border-color,box-shadow] duration-200 focus:ring-1 focus:ring-blue-300/40 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-gray-100 dark:focus:ring-blue-500/30${promptExpanded ? ' !h-full !overflow-y-auto' : ''}`}
+        className={`col-start-1 row-start-1 min-h-[42px] w-full overflow-hidden ios-rounded-scroll-fix whitespace-pre-wrap break-words rounded-2xl border border-line bg-white/50 pl-4 pr-10 py-3 text-sm leading-relaxed shadow-sm outline-none transition-[border-color,box-shadow] duration-200 focus:ring-1 focus:ring-blue-300/40 dark:bg-white/[0.03] text-fg dark:focus:ring-blue-500/30${promptExpanded ? ' !h-full !overflow-y-auto' : ''}`}
       />
       {prompt.length === 0 && (
-        <div className={`prompt-placeholder col-start-1 row-start-1 pointer-events-none pl-4 pr-10 py-3 text-sm leading-relaxed text-gray-400 dark:text-gray-500${
+        <div className={`prompt-placeholder col-start-1 row-start-1 pointer-events-none pl-4 pr-10 py-3 text-sm leading-relaxed text-fg-faint${
           isMobile && mobileCollapsed ? ' truncate' : ''
         }`}>
           {promptPlaceholder}
@@ -542,7 +542,7 @@ export default function PromptMentionEditor({
               setClearPromptHover(false)
               handleClearPrompt()
             }}
-            className="flex items-center justify-center rounded-full p-1 text-gray-400 transition-all duration-200 hover:bg-gray-100 hover:text-gray-600 focus:outline-none dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+            className="flex items-center justify-center rounded-full p-1 text-fg-faint transition-all duration-200 hover:bg-fill hover:text-fg-secondary focus:outline-none"
             aria-label="清空文本"
           >
             <CloseIcon className="w-3.5 h-3.5" />
@@ -562,7 +562,7 @@ export default function PromptMentionEditor({
               setExpandPromptHover(false)
               onToggleExpanded()
             }}
-            className="flex items-center justify-center rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 focus:outline-none dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+            className="flex items-center justify-center rounded-md p-1 text-fg-faint transition-colors hover:bg-fill hover:text-fg-secondary focus:outline-none"
             aria-label={promptExpanded ? '恢复输入框' : '展开输入框'}
             aria-pressed={promptExpanded}
           >

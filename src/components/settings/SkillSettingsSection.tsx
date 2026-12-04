@@ -11,13 +11,13 @@ export const SKILL_LABEL: Record<SkillTarget, string> = {
   agents: 'Codex 等',
 }
 
-const SECTION_TITLE = 'text-sm font-bold text-gray-800 dark:text-gray-100'
-const ROW_DESC = 'text-xs text-gray-500 dark:text-gray-500'
-const CARD = 'overflow-hidden rounded-2xl bg-black/[0.04] divide-y divide-black/[0.05] dark:bg-white/[0.06] dark:divide-white/[0.06]'
-const ICON_TILE = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-gray-600 shadow-sm dark:bg-white/[0.08] dark:text-gray-300 dark:shadow-none max-sm:self-start'
-const SUBTITLE = 'mt-0.5 block text-xs text-gray-500 dark:text-gray-400'
+const SECTION_TITLE = 'text-sm font-bold text-fg'
+const ROW_DESC = 'text-xs leading-relaxed text-fg-muted'
+const CARD = 'overflow-hidden rounded-2xl bg-fill divide-y divide-line'
+const ICON_TILE = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg raised text-fg-secondary max-sm:self-start'
+const SUBTITLE = 'mt-0.5 block text-xs text-fg-muted'
 const SUBTITLE_WARN = 'mt-0.5 block text-xs text-amber-600 dark:text-amber-400/90'
-const SMALL_BUTTON = 'rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white/[0.08] dark:text-gray-200 dark:shadow-none dark:hover:bg-white/[0.12]'
+const SMALL_BUTTON = 'rounded-lg raised px-3 py-1.5 text-xs font-medium text-fg-body transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-white/[0.12]'
 
 /** 卡片中的一行：图标、名称、下方的路径或状态说明，右侧为操作；手机宽度下操作移到文字下方 */
 function Row({ icon, title, path, note, warn, children }: { icon: ReactNode; title: string; path?: string; note?: string; warn?: boolean; children: ReactNode }) {
@@ -26,7 +26,7 @@ function Row({ icon, title, path, note, warn, children }: { icon: ReactNode; tit
     <div className="flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 max-sm:flex-wrap max-sm:gap-y-2">
       <span className={ICON_TILE}>{icon}</span>
       <span className="min-w-0 flex-1">
-        <span className="block text-sm text-gray-800 dark:text-gray-100">{title}</span>
+        <span className="block text-sm text-fg">{title}</span>
         {path && (
           <span data-selectable-text className={`${SUBTITLE} truncate max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]`} {...tooltip.handlers}>
             {path}

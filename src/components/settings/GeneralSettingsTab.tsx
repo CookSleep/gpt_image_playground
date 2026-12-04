@@ -105,7 +105,7 @@ export default function GeneralSettingsTab({
   return (
     <div className="space-y-8">
       <section className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">输入</h4>
+        <h4 className="text-sm font-bold text-fg">输入</h4>
         <SettingRow
           className="hidden sm:block"
           label="任务提交方式"
@@ -195,7 +195,7 @@ export default function GeneralSettingsTab({
         />
       </section>
       <section className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">任务与下载</h4>
+        <h4 className="text-sm font-bold text-fg">任务与下载</h4>
         <SettingRow
           label="复用配置时临时复用该任务的 API 配置"
           control={(
@@ -318,7 +318,7 @@ export default function GeneralSettingsTab({
         )}
       </section>
       <section className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">通知</h4>
+        <h4 className="text-sm font-bold text-fg">通知</h4>
         <SettingRow
           label="任务完成或失败时发送系统通知"
           control={(
@@ -334,7 +334,7 @@ export default function GeneralSettingsTab({
         />
       </section>
       <section className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">隐私</h4>
+        <h4 className="text-sm font-bold text-fg">隐私</h4>
         <SettingRow
           label="隐私模式快捷键"
           control={(
@@ -348,7 +348,7 @@ export default function GeneralSettingsTab({
         />
       </section>
       <section className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">Agent 对话</h4>
+        <h4 className="text-sm font-bold text-fg">Agent 对话</h4>
         <SettingRow
           label="发送消息后自动滚动到底部"
           control={(
@@ -371,14 +371,14 @@ export default function GeneralSettingsTab({
           )}
           description={(
             <>
-              开启后，Agent 会被要求使用 <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-[0.9em] text-gray-700 dark:bg-white/10 dark:text-gray-200">$...$</code> 和 <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-[0.9em] text-gray-700 dark:bg-white/10 dark:text-gray-200">$$...$$</code> 输出数学公式，确保渲染效果正常。
+              开启后，Agent 会被要求使用 <code className="rounded bg-fill px-1 py-0.5 font-mono text-[0.9em] text-fg-body">$...$</code> 和 <code className="rounded bg-fill px-1 py-0.5 font-mono text-[0.9em] text-fg-body">$$...$$</code> 输出数学公式，确保渲染效果正常。
             </>
           )}
         />
       </section>
       {isTauri && <ProxySettingsSection />}
       <section className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">更新</h4>
+        <h4 className="text-sm font-bold text-fg">更新</h4>
         <SettingRow
           label="自动检查更新"
           control={(
@@ -393,7 +393,7 @@ export default function GeneralSettingsTab({
       </section>
       {isTauri && (
         <section className="space-y-4">
-          <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">诊断</h4>
+          <h4 className="text-sm font-bold text-fg">诊断</h4>
           <SettingRow
             label="写入日志文件"
             control={(

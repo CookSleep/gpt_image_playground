@@ -9,7 +9,7 @@ type Props = Pick<InputHTMLAttributes<HTMLInputElement>, 'value' | 'disabled' | 
 
 export default function ModelIdInput(props: Props) {
   const [expanded, setExpanded] = useState(false)
-  const className = 'block w-full rounded-xl border border-transparent bg-black/[0.04] pl-3 pr-10 py-2.5 text-sm text-gray-700 outline-none transition-[border-color] focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50'
+  const className = 'block w-full rounded-xl border border-transparent bg-fill pl-3 pr-10 py-2.5 text-sm text-fg-body outline-none transition-[border-color] focus:border-blue-300 dark:focus:border-blue-500/50'
   const inputProps = {
     value: props.value,
     disabled: props.disabled,
@@ -42,7 +42,7 @@ export default function ModelIdInput(props: Props) {
       <TooltipButton
         tooltip={expanded ? '恢复输入框' : '展开输入框'}
         wrapperClassName="absolute right-2 top-2"
-        className="flex items-center justify-center rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 focus:outline-none dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+        className="flex items-center justify-center rounded-md p-1 text-fg-faint transition-colors hover:bg-fill hover:text-fg-secondary focus:outline-none"
         onClick={() => setExpanded((value) => !value)}
       >
         {expanded ? <CollapseIcon className="h-4 w-4" /> : <ExpandIcon className="h-4 w-4" />}

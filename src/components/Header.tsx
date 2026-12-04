@@ -188,18 +188,18 @@ export default function Header() {
 
   return (
     <>
-      <header data-no-drag-select className={`safe-area-top pr-[var(--page-scrollbar-width)] fixed top-0 left-0 right-0 z-40 bg-white/80 dark:bg-gray-950/80 backdrop-blur border-b border-gray-200 dark:border-white/[0.08] transition-transform duration-300 ease-in-out ${appMode === 'agent' && !agentMobileHeaderVisible ? '-translate-y-full sm:translate-y-0' : 'translate-y-0'}`}>
+      <header data-no-drag-select className={`safe-area-top pr-[var(--page-scrollbar-width)] fixed top-0 left-0 right-0 z-40 bg-white/80 dark:bg-gray-950/80 backdrop-blur border-b border-line transition-transform duration-300 ease-in-out ${appMode === 'agent' && !agentMobileHeaderVisible ? '-translate-y-full sm:translate-y-0' : 'translate-y-0'}`}>
         <div className="safe-area-x safe-header-inner max-w-7xl mx-auto flex items-center justify-between relative">
           <div className="flex-1 min-w-0 pr-2 flex items-center gap-2">
             <h1 className="inline-flex min-w-0 items-start relative mr-2">
               {showFavoriteCollectionTitle ? (
                 <>
-                  <span className="min-w-0 truncate text-[17px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:hidden">{favoriteCollectionTitle}</span>
+                  <span className="min-w-0 truncate text-[17px] font-bold tracking-tight text-fg sm:hidden">{favoriteCollectionTitle}</span>
                   <a
                     href="https://github.com/CookSleep/gpt_image_playground"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hidden text-lg font-bold tracking-tight text-gray-800 transition-colors hover:text-gray-600 dark:text-gray-100 dark:hover:text-gray-300 sm:inline"
+                    className="hidden text-lg font-bold tracking-tight text-fg transition-colors hover:text-fg-secondary sm:inline"
                   >
                     GPT Image Playground
                   </a>
@@ -209,7 +209,7 @@ export default function Header() {
                   href="https://github.com/CookSleep/gpt_image_playground"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[17px] sm:text-lg font-bold tracking-tight text-gray-800 dark:text-gray-100 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                  className="text-[17px] sm:text-lg font-bold tracking-tight text-fg hover:text-fg-secondary transition-colors"
                 >
                   GPT Image Playground
                 </a>
@@ -220,7 +220,7 @@ export default function Header() {
                   tooltip={`新版本 ${latestRelease.tag}`}
                   onClick={() => setUpdateModalOpen(true)}
                   wrapperClassName="absolute -right-1 -top-1 translate-x-full -translate-y-1/4 inline-flex"
-                  className="px-1 py-0.5 rounded-[4px] border border-red-500/30 text-[9px] font-black bg-red-500 text-white hover:bg-red-600 transition-all animate-fade-in leading-none shadow-sm before:absolute before:left-0 before:-right-[9px] before:-inset-y-[9px] before:content-['']"
+                  className="px-1 py-0.5 rounded-[4px] border border-red-500/30 text-[9px] font-black btn-danger transition-all animate-fade-in leading-none shadow-sm before:absolute before:left-0 before:-right-[9px] before:-inset-y-[9px] before:content-['']"
                 >
                   NEW
                 </TooltipButton>
@@ -231,7 +231,7 @@ export default function Header() {
                 <TooltipButton
                   tooltip="历史任务"
                   onClick={() => setShowHistoryModal((visible) => !visible)}
-                  className="p-1.5 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/[0.04] rounded-lg transition-colors"
+                  className="p-1.5 text-fg-muted hover:text-fg hover:bg-fill rounded-lg transition-colors"
                 >
                   <HistoryIcon className="w-5 h-5" />
                 </TooltipButton>
@@ -242,7 +242,7 @@ export default function Header() {
                   setAppMode('agent')
                   createConversation()
                 }}
-                className="p-1.5 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/[0.04] rounded-lg transition-colors"
+                className="p-1.5 text-fg-muted hover:text-fg hover:bg-fill rounded-lg transition-colors"
               >
                 <EditIcon className="w-5 h-5" />
               </TooltipButton>
@@ -262,7 +262,7 @@ export default function Header() {
                     useStore.getState().setAgentEditingConversationId(activeConversation.id)
                   }, 0)
                 }}
-                className="text-sm font-semibold text-gray-700 dark:text-gray-300 truncate hover:bg-gray-100 dark:hover:bg-white/[0.04] px-2 py-1 rounded transition-colors"
+                className="text-sm font-semibold text-fg-body truncate hover:bg-fill px-2 py-1 rounded transition-colors"
               >
                 {activeConversation.title || 'Agent'}
               </button>
@@ -270,23 +270,23 @@ export default function Header() {
           )}
           {showFavoriteCollectionTitle && (
             <div className="absolute left-1/2 top-1/2 hidden max-w-[30%] -translate-x-1/2 -translate-y-1/2 sm:flex">
-              <div className="truncate rounded px-2 py-1 text-sm font-semibold text-gray-700 dark:text-gray-300">
+              <div className="truncate rounded px-2 py-1 text-sm font-semibold text-fg-body">
                 {favoriteCollectionTitle}
               </div>
             </div>
           )}
-          <div className="hidden sm:flex items-center gap-1 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06] p-1 mr-4">
+          <div className="hidden sm:flex items-center gap-1 rounded-xl border border-transparent bg-fill p-1 mr-4">
             <button
               type="button"
               onClick={() => setAppMode('gallery')}
-              className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${appMode === 'gallery' ? 'bg-white dark:bg-white/[0.12] text-gray-900 dark:text-white shadow-sm font-medium' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'}`}
+              className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${appMode === 'gallery' ? 'raised text-fg font-medium' : 'text-fg-muted hover:text-fg'}`}
             >
               画廊
             </button>
             <button
               type="button"
               onClick={() => setAppMode('agent')}
-              className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${appMode === 'agent' ? 'bg-white dark:bg-white/[0.12] text-gray-900 dark:text-white shadow-sm font-medium' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'}`}
+              className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${appMode === 'agent' ? 'raised text-fg font-medium' : 'text-fg-muted hover:text-fg'}`}
             >
               Agent
             </button>
@@ -300,9 +300,9 @@ export default function Header() {
                   dismissAllTooltips()
                   void handleInstallClick()
                 }}
-                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
+                className="p-2 rounded-lg hover:bg-fill transition-colors"
               >
-                <InstallIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
+                <InstallIcon className="w-5 h-5 text-fg-secondary" />
               </TooltipButton>
             )}
             {/* 窄屏时按钮区空间不足，同样不显示 */}
@@ -316,10 +316,10 @@ export default function Header() {
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => dismissAllTooltips()}
-                  className="block p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
+                  className="block p-2 rounded-lg hover:bg-fill transition-colors"
                   aria-label="下载客户端"
                 >
-                  <DesktopDownloadIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
+                  <DesktopDownloadIcon className="w-5 h-5 text-fg-secondary" />
                 </a>
                 <ViewportTooltip visible={clientTooltip.visible} className="whitespace-nowrap">
                   下载客户端
@@ -332,9 +332,9 @@ export default function Header() {
                 ariaLabel="云同步"
                 onClick={handleQuickSyncClick}
                 disabled={syncing}
-                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors disabled:opacity-50"
+                className="p-2 rounded-lg hover:bg-fill transition-colors disabled:opacity-50"
               >
-                <CloudSyncIcon className={`w-5 h-5 text-gray-600 dark:text-gray-400 ${syncing ? 'animate-pulse text-blue-500 dark:text-blue-400' : ''}`} />
+                <CloudSyncIcon className={`w-5 h-5 text-fg-secondary ${syncing ? 'animate-pulse text-blue-500 dark:text-blue-400' : ''}`} />
               </TooltipButton>
             )}
             <TooltipButton
@@ -343,33 +343,33 @@ export default function Header() {
                 dismissAllTooltips()
                 setShowHelp(true)
               }}
-              className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
+              className="p-2 rounded-lg hover:bg-fill transition-colors"
             >
-              <HelpCircleIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
+              <HelpCircleIcon className="w-5 h-5 text-fg-secondary" />
             </TooltipButton>
             <TooltipButton
               tooltip="设置"
               onClick={() => setShowSettings(true)}
-              className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
+              className="p-2 rounded-lg hover:bg-fill transition-colors"
             >
-              <SettingsIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
+              <SettingsIcon className="w-5 h-5 text-fg-secondary" />
             </TooltipButton>
           </div>
         </div>
         {/* 这一行的高度与 index.css 的 --header-row2-height、下方占位块的第二行一致，改动尺寸时需同步 */}
         <div className={`safe-area-x sm:hidden overflow-hidden transition-all duration-300 ease-in-out ${appMode === 'gallery' && scrollDirection === 'down' ? 'max-h-0 opacity-0 pb-0' : 'max-h-20 opacity-100 pb-2'}`}>
-          <div className="grid grid-cols-2 gap-1 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06] p-1 mx-2">
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-transparent bg-fill p-1 mx-2">
             <button
               type="button"
               onClick={() => setAppMode('gallery')}
-              className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${appMode === 'gallery' ? 'bg-white dark:bg-white/[0.12] text-gray-900 dark:text-white shadow-sm font-medium' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'}`}
+              className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${appMode === 'gallery' ? 'raised text-fg font-medium' : 'text-fg-muted hover:text-fg'}`}
             >
               画廊
             </button>
             <button
               type="button"
               onClick={() => setAppMode('agent')}
-              className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${appMode === 'agent' ? 'bg-white dark:bg-white/[0.12] text-gray-900 dark:text-white shadow-sm font-medium' : 'text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'}`}
+              className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${appMode === 'agent' ? 'raised text-fg font-medium' : 'text-fg-muted hover:text-fg'}`}
             >
               Agent
             </button>
@@ -379,7 +379,7 @@ export default function Header() {
       
       {/* Agent 模式下顶栏上推隐藏时的提示；停在 --safe-area-top 下方，客户端不被标题栏挡住 */}
       <div className={`fixed top-0 left-0 right-0 pr-[var(--page-scrollbar-width)] z-30 flex justify-center pointer-events-none transition-all duration-300 ease-in-out sm:hidden ${appMode === 'agent' && hintVisible && !agentMobileHeaderVisible ? 'translate-y-[var(--safe-area-top)] opacity-100' : '-translate-y-full opacity-0'}`}>
-        <div className="bg-black/60 backdrop-blur-sm text-white text-xs px-3 py-1.5 rounded-b-xl shadow-lg">
+        <div className="bg-scrim-strong backdrop-blur-sm text-white text-xs px-3 py-1.5 rounded-b-xl shadow-lg">
           下拉展示顶栏
         </div>
       </div>

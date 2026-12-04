@@ -28,7 +28,7 @@ export function PasswordInput({
         <button
           type="button"
           onClick={() => setVisible((v) => !v)}
-          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-200"
+          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-fg-faint transition-colors hover:text-fg-secondary"
           tabIndex={-1}
           aria-label={visible ? hideLabel : showLabel}
         >

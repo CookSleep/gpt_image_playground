@@ -163,8 +163,8 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
 
   const buttonClass = (active: boolean) => {
     return `rounded-xl border px-3 py-2 text-sm transition ${active
-      ? 'border-blue-400 bg-blue-50 text-blue-600 dark:border-blue-500/50 dark:bg-blue-500/10 dark:text-blue-300'
-      : 'border-transparent bg-black/[0.04] text-gray-600 hover:bg-black/[0.07] dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1]'
+      ? 'border-blue-400 bg-tint-blue text-blue-600 dark:border-blue-500/50 dark:text-blue-300'
+      : 'border-transparent bg-fill text-fg-secondary hover:bg-fill-hover'
     }`
   }
 
@@ -175,19 +175,19 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
     >
-      <div className="absolute inset-0 bg-black/30 backdrop-blur-sm animate-overlay-in" />
+      <div className="modal-backdrop" />
       <div
         ref={modalRef}
-        className="relative z-10 w-full max-w-md rounded-3xl border border-white/50 bg-white/95 p-5 shadow-2xl ring-1 ring-black/5 animate-modal-in dark:border-white/[0.08] dark:bg-gray-900/95 dark:ring-white/10"
+        className="relative z-10 w-full max-w-md modal-panel p-5 animate-modal-in"
       >
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
-            <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">设置图像尺寸</h3>
-            <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">当前：{currentSize || 'auto'}</p>
+            <h3 className="text-base font-bold text-fg">设置图像尺寸</h3>
+            <p className="mt-1 text-xs text-fg-faint">当前：{currentSize || 'auto'}</p>
           </div>
           <button
             onClick={onClose}
-            className="rounded-full p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/[0.06] dark:hover:text-gray-200"
+            className="rounded-full p-1 text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
             aria-label="关闭"
           >
             <CloseIcon className="h-5 w-5" />
@@ -195,12 +195,12 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
         </div>
 
         <div className="space-y-6">
-          <div className="flex rounded-xl bg-gray-100/80 p-1 dark:bg-white/[0.04]">
+          <div className="flex rounded-xl bg-fill p-1">
             <div className="relative flex flex-1" {...disabledHintHandlers('auto', Boolean(autoDisabledReason))}>
               <button
                 onClick={() => setMode('auto')}
                 disabled={Boolean(autoDisabledReason)}
-                className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'auto' ? 'bg-white text-gray-800 shadow-sm dark:bg-gray-700 dark:text-gray-100' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
+                className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'auto' ? 'bg-white text-fg shadow-sm dark:bg-gray-700' : 'text-fg-muted hover:text-fg-body'}`}
               >
                 {tieredAuto ? '自动比例' : '自动'}
               </button>
@@ -210,13 +210,13 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
             </div>
             <button
               onClick={() => setMode('ratio')}
-              className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'ratio' ? 'bg-white text-gray-800 shadow-sm dark:bg-gray-700 dark:text-gray-100' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
+              className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'ratio' ? 'bg-white text-fg shadow-sm dark:bg-gray-700' : 'text-fg-muted hover:text-fg-body'}`}
             >
               按比例
             </button>
             <button
               onClick={() => setMode('resolution')}
-              className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'resolution' ? 'bg-white text-gray-800 shadow-sm dark:bg-gray-700 dark:text-gray-100' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}
+              className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'resolution' ? 'bg-white text-fg shadow-sm dark:bg-gray-700' : 'text-fg-muted hover:text-fg-body'}`}
             >
               自定义宽高
             </button>
@@ -226,12 +226,12 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
             {mode === 'auto' && (
               <div className="flex h-full animate-fade-in items-center justify-center pt-8 pb-4 text-center">
                 <div>
-                  <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-blue-50 text-blue-500 dark:bg-blue-500/10">
+                  <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-tint-blue text-blue-500">
                     <svg className="h-8 w-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
                     </svg>
                   </div>
-                  <h4 className="text-sm font-medium text-gray-800 dark:text-gray-200">{tieredAuto ? '自动比例' : '自动尺寸'}</h4>
+                  <h4 className="text-sm font-medium text-fg">{tieredAuto ? '自动比例' : '自动尺寸'}</h4>
                   {tieredAuto && (
                     <div className="mt-4 grid grid-cols-3 gap-2">
                       {sizePolicy.resolutionChoices.map((item) => {
@@ -245,7 +245,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                       })}
                     </div>
                   )}
-                  <p className="mt-2 text-xs text-gray-400 leading-relaxed dark:text-gray-500">
+                  <p className="mt-2 text-xs text-fg-faint leading-relaxed">
                     {tieredAuto ? '只指定分辨率档位，比例由模型根据提示词决定' : '不向模型传递具体的分辨率参数'}
                     {!tieredAuto && (
                       <>
@@ -261,7 +261,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
             {mode === 'ratio' && (
               <div className="space-y-5 animate-fade-in">
                 <section>
-                  <div className="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">基准分辨率</div>
+                  <div className="mb-2 text-xs font-medium text-fg-faint">基准分辨率</div>
                   <div className="grid grid-cols-3 gap-2">
                     {sizePolicy.resolutionChoices.map((item) => {
                       const currentReason = ratioReason(item, activeRatio, 'tier')
@@ -295,7 +295,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                 </section>
 
                 <section>
-                  <div className="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500">图像比例</div>
+                  <div className="mb-2 text-xs font-medium text-fg-faint">图像比例</div>
                   <div className="grid grid-cols-4 gap-2">
                     {presetRatios.map((aspect) => {
                       const [w, h] = aspect.split(':').map(Number)
@@ -332,7 +332,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
 
                 {ratio === 'custom' && (
                   <div className="block animate-fade-in">
-                    <span className="mb-2 block text-xs font-medium text-gray-400 dark:text-gray-500">输入自定义比例</span>
+                    <span className="mb-2 block text-xs font-medium text-fg-faint">输入自定义比例</span>
                     <input
                       aria-label="输入自定义比例"
                       value={customRatio}
@@ -340,8 +340,8 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                       placeholder="例如 5:4 / 2.39:1"
                       className={`w-full rounded-xl border px-3 py-2 text-sm outline-none transition ${
                         customRatioValid
-                          ? 'border-transparent bg-black/[0.04] text-gray-700 focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50'
-                          : 'border-red-300 bg-white/60 text-gray-700 focus:border-red-400 dark:border-red-500/40 dark:bg-white/[0.03] dark:text-gray-200'
+                          ? 'border-transparent bg-fill text-fg-body focus:border-blue-300 dark:focus:border-blue-500/50'
+                          : 'border-red-300 bg-white/60 text-fg-body focus:border-red-400 dark:border-red-500/40 dark:bg-white/[0.03]'
                       }`}
                     />
                   </div>
@@ -352,36 +352,36 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
             {mode === 'resolution' && (
               <div className="space-y-5 animate-fade-in">
                 <section>
-                  <div className="mb-4 text-xs font-medium text-gray-400 dark:text-gray-500">输入具体像素值</div>
+                  <div className="mb-4 text-xs font-medium text-fg-faint">输入具体像素值</div>
                   <div className="flex items-center gap-4">
                     <div className="flex-1">
-                      <span className="mb-1.5 block text-xs text-gray-500 dark:text-gray-400">宽度 (Width)</span>
+                      <span className="mb-1.5 block text-xs text-fg-muted">宽度 (Width)</span>
                       <input
                         type="number"
                         aria-label="宽度 (Width)"
                         value={customW}
                         onChange={(e) => setCustomW(e.target.value)}
-                        className="w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-2 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50"
+                        className="w-full rounded-xl border border-transparent bg-fill px-3 py-2 text-sm text-fg-body outline-none transition focus:border-blue-300 dark:focus:border-blue-500/50"
                         placeholder="例如 1024"
                       />
                     </div>
-                    <div className="mt-5 text-gray-300 dark:text-gray-600">
+                    <div className="mt-5 text-fg-disabled">
                       <CloseIcon className="h-4 w-4" />
                     </div>
                     <div className="flex-1">
-                      <span className="mb-1.5 block text-xs text-gray-500 dark:text-gray-400">高度 (Height)</span>
+                      <span className="mb-1.5 block text-xs text-fg-muted">高度 (Height)</span>
                       <input
                         type="number"
                         aria-label="高度 (Height)"
                         value={customH}
                         onChange={(e) => setCustomH(e.target.value)}
-                        className="w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-2 text-sm text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50"
+                        className="w-full rounded-xl border border-transparent bg-fill px-3 py-2 text-sm text-fg-body outline-none transition focus:border-blue-300 dark:focus:border-blue-500/50"
                         placeholder="例如 1024"
                       />
                     </div>
                   </div>
                 </section>
-                <div className="rounded-xl border border-transparent bg-black/[0.04] p-3 text-xs text-gray-600 dark:bg-white/[0.06] dark:text-gray-400">
+                <div className="rounded-xl border border-transparent bg-fill p-3 text-xs text-fg-secondary">
                   <div className="flex items-start gap-2">
                     <InfoCircleIcon className="mt-[2px] h-4 w-4 flex-shrink-0 text-blue-500" />
                     <div className="whitespace-pre-line leading-relaxed">{sizePolicy.limitText}</div>
@@ -391,10 +391,10 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
             )}
           </div>
 
-          <div className="rounded-2xl bg-gray-50 px-4 py-3 dark:bg-white/[0.03]">
-            <div className="text-xs text-gray-400 dark:text-gray-500">将使用</div>
+          <div className="rounded-2xl bg-fill-subtle px-4 py-3">
+            <div className="text-xs text-fg-faint">将使用</div>
             <div className="mt-1 flex items-center gap-2">
-              <span className="font-mono text-lg font-semibold text-gray-800 dark:text-gray-100">
+              <span className="font-mono text-lg font-semibold text-fg">
                 {previewSize ? selection.params.size : '尺寸无效'}
               </span>
               {isClamped && (
@@ -421,14 +421,14 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
         <div className="mt-5 flex gap-2">
           <button
             onClick={onClose}
-            className="flex-1 rounded-xl bg-gray-100 px-4 py-2.5 text-sm text-gray-600 transition hover:bg-gray-200 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1]"
+            className="flex-1 rounded-xl bg-fill px-4 py-2.5 text-sm text-fg-secondary transition hover:bg-fill-hover"
           >
             取消
           </button>
           <button
             onClick={applySize}
             disabled={!previewSize || Boolean(previewError)}
-            className="flex-1 rounded-xl bg-blue-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex-1 rounded-xl btn-primary px-4 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50"
           >
             确定
           </button>

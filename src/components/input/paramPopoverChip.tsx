@@ -4,7 +4,7 @@ import { usePopoverDismiss } from '../../hooks/usePopoverDismiss'
 import { ChevronDownIcon } from '../icons'
 
 export const CHIP_BASE_CLASS = 'h-8 px-3.5 rounded-full text-xs transition-colors duration-200 focus:outline-none'
-export const CHIP_IDLE_CLASS = 'bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] text-gray-700 dark:text-gray-200'
+export const CHIP_IDLE_CLASS = 'bg-fill hover:bg-fill-hover text-fg-body'
 const PANEL_WIDTH = 240
 const ACTIVE_CLASS = 'bg-blue-500/[0.1] dark:bg-blue-500/[0.16] hover:bg-blue-500/[0.14] dark:hover:bg-blue-500/[0.22] text-blue-600 dark:text-blue-400'
 
@@ -42,17 +42,17 @@ export default function ParamPopoverChip({
           setOpen((value) => !value)
         }}
         aria-expanded={open}
-        className={`flex w-full items-center gap-1 min-w-0 ${CHIP_BASE_CLASS} ${active ? ACTIVE_CLASS : CHIP_IDLE_CLASS} ${open && !active ? '!bg-black/[0.07] dark:!bg-white/[0.1]' : ''}`}
+        className={`flex w-full items-center gap-1 min-w-0 ${CHIP_BASE_CLASS} ${active ? ACTIVE_CLASS : CHIP_IDLE_CLASS} ${open && !active ? '!bg-fill-hover' : ''}`}
       >
         <span className="flex-shrink-0">{label}</span>
-        {summary && <span className={`flex-1 truncate text-left ${active ? 'opacity-75' : 'text-gray-400 dark:text-gray-500'}`}>· {summary}</span>}
-        <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 transition-transform duration-200 ${active ? '' : 'text-gray-400 dark:text-gray-500'} ${open ? 'rotate-180' : ''}`} />
+        {summary && <span className={`flex-1 truncate text-left ${active ? 'opacity-75' : 'text-fg-faint'}`}>· {summary}</span>}
+        <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 transition-transform duration-200 ${active ? '' : 'text-fg-faint'} ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
         <div
           ref={panelRef}
           style={{ width: PANEL_WIDTH }}
-          className={`absolute bottom-full ${alignRight ? 'right-0' : 'left-0'} z-40 mb-2 flex flex-col gap-2 rounded-xl bg-white/95 p-3 shadow-[0_8px_30px_rgb(0,0,0,0.12)] ring-1 ring-black/5 backdrop-blur-xl animate-dropdown-up dark:bg-gray-800/95 dark:shadow-[0_8px_30px_rgb(0,0,0,0.4)] dark:ring-white/[0.06]`}
+          className={`absolute bottom-full ${alignRight ? 'right-0' : 'left-0'} z-40 mb-2 flex flex-col gap-2 rounded-xl bg-popover p-3 shadow-[0_8px_30px_rgb(0,0,0,0.12)] ring-1 ring-edge backdrop-blur-xl animate-dropdown-up dark:shadow-[0_8px_30px_rgb(0,0,0,0.4)]`}
         >
           {children}
         </div>

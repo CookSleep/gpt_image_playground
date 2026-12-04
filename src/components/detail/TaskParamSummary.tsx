@@ -45,7 +45,7 @@ export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }:
   const responseValue = (key: keyof TaskParams, tooltip?: string) => (
     <DetailParamValue task={task} paramKey={key} actualParams={actual} className="font-medium" tooltip={tooltip} />
   )
-  const textValue = (value: ReactNode) => <span className="font-medium text-gray-700 dark:text-gray-300">{value}</span>
+  const textValue = (value: ReactNode) => <span className="font-medium text-fg-body">{value}</span>
   const cards: ParamCard[] = [
     { label: schema.aspect_ratio.label, visible: hasRatio, value: responseValue('aspect_ratio', '图片实际值') },
     { label: schema.resolution.label, visible: Boolean(params.resolution), value: responseValue('resolution', '图片实际值') },
@@ -77,7 +77,7 @@ export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }:
       value: <>
         {textValue(hasBackground ? backgroundText : String(transparent))}
         {failed && (
-          <span className="ml-1.5 rounded bg-red-50 px-1 py-0.5 text-[10px] font-medium uppercase leading-none text-red-600 dark:bg-red-500/10 dark:text-red-400">
+          <span className="ml-1.5 rounded bg-tint-red px-1 py-0.5 text-[10px] font-medium uppercase leading-none text-red-600 dark:text-red-400">
             failed
           </span>
         )}
@@ -103,26 +103,26 @@ export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }:
 
   return (
     <>
-      <h3 className="text-xs font-medium text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-2">
+      <h3 className="text-xs font-medium text-fg-faint uppercase tracking-wider mb-2">
         参数配置
       </h3>
       {showSourceInfo && (
-        <div className="mb-2 min-w-0 overflow-hidden rounded-lg bg-gray-50 px-3 py-2 text-xs dark:bg-white/[0.03]">
-          <span className="text-gray-400 dark:text-gray-500">来源</span>
+        <div className="mb-2 min-w-0 overflow-hidden rounded-lg bg-fill-subtle px-3 py-2 text-xs">
+          <span className="text-fg-faint">来源</span>
           <br />
           <div className="mt-0.5 overflow-x-auto hide-scrollbar whitespace-nowrap mask-edge-r pr-2">
-            <span className="font-medium text-gray-700 dark:text-gray-200">{task.apiProvider ? getApiProviderLabel(settings, task.apiProvider) : '未知'}</span>
-            <span className="text-gray-400 dark:text-gray-500"> · {task.apiProfileName || '未知'} · {task.apiModel || '未知'}</span>
+            <span className="font-medium text-fg-body">{task.apiProvider ? getApiProviderLabel(settings, task.apiProvider) : '未知'}</span>
+            <span className="text-fg-faint"> · {task.apiProfileName || '未知'} · {task.apiModel || '未知'}</span>
           </div>
         </div>
       )}
       <div className="grid grid-cols-2 gap-2 text-xs mb-4 min-w-0">
         {cards.filter((card) => card.visible).map((card) => (
-          <div key={card.label} className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2 min-w-0 overflow-hidden">
-            <span className="text-gray-400 dark:text-gray-500">{card.label}</span>
+          <div key={card.label} className="bg-fill-subtle rounded-lg px-3 py-2 min-w-0 overflow-hidden">
+            <span className="text-fg-faint">{card.label}</span>
             <br />
             {card.layout === 'inline' ? card.value : (
-              <div className={card.layout === 'wrap' ? 'mt-0.5 font-medium text-gray-700 dark:text-gray-300' : 'mt-0.5 overflow-x-auto hide-scrollbar whitespace-nowrap mask-edge-r pr-2'}>
+              <div className={card.layout === 'wrap' ? 'mt-0.5 font-medium text-fg-body' : 'mt-0.5 overflow-x-auto hide-scrollbar whitespace-nowrap mask-edge-r pr-2'}>
                 {card.value}
               </div>
             )}

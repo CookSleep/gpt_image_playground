@@ -103,7 +103,7 @@ export default function SearchBar() {
             className={`p-2.5 rounded-xl border transition-all ${
               filterFavorite
                 ? 'border-transparent bg-yellow-400/[0.15] dark:bg-yellow-500/[0.15] text-yellow-500'
-                : 'border-transparent bg-black/[0.04] dark:bg-white/[0.06] text-gray-400 hover:bg-black/[0.07] dark:hover:bg-white/[0.1]'
+                : 'border-transparent bg-fill text-fg-faint hover:bg-fill-hover'
             }`}
           >
             {activeFavoriteCollectionId ? <ChevronLeftIcon className="w-5 h-5" /> : <FavoriteIcon filled={filterFavorite} className="w-5 h-5" />}
@@ -113,7 +113,7 @@ export default function SearchBar() {
           <TooltipButton
             tooltip="管理收藏夹"
             onClick={openManageCollectionsModal}
-            className="p-2.5 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06] text-gray-400 hover:bg-black/[0.07] dark:hover:bg-white/[0.1] transition-all"
+            className="p-2.5 rounded-xl border border-transparent bg-fill text-fg-faint hover:bg-fill-hover transition-all"
           >
             <CollectionManageIcon className="w-5 h-5" />
           </TooltipButton>
@@ -130,7 +130,7 @@ export default function SearchBar() {
                   { label: '生成中', value: 'running' },
                   { label: '失败', value: 'error' },
                 ]}
-                className="px-3 py-2.5 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition"
+                className="px-3 py-2.5 rounded-xl border border-transparent bg-fill hover:bg-fill-hover text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition"
               />
             </div>
             {isFailedFilter && (
@@ -138,7 +138,7 @@ export default function SearchBar() {
                 tooltip={failedCount > 0 ? `清除 ${failedCount} 条失败记录` : '没有失败记录'}
                 onClick={handleClearFailed}
                 disabled={failedCount === 0}
-                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-transparent bg-black/[0.04] text-gray-400 transition-all hover:bg-black/[0.07] hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-black/[0.07] disabled:hover:text-gray-400 dark:bg-white/[0.06] dark:text-gray-500 dark:hover:bg-white/[0.1] dark:hover:text-gray-300 dark:disabled:hover:bg-gray-900 dark:disabled:hover:text-gray-500"
+                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-transparent bg-fill text-fg-faint transition-all hover:bg-fill-hover hover:text-fg-secondary focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-fill disabled:hover:text-fg-faint"
               >
                 <TrashIcon className="h-[18px] w-[18px]" />
               </TooltipButton>
@@ -147,14 +147,14 @@ export default function SearchBar() {
         )}
       </div>
       <div className="relative z-10 flex-1">
-        <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
+        <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-faint" />
         <input
           ref={inputRef}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           type="text"
           placeholder={inCollectionOverview ? '搜索收藏夹名称...' : '搜索提示词、参数...'}
-          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06] text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition"
+          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-transparent bg-fill text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 transition"
         />
       </div>
     </div>

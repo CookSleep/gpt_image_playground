@@ -87,12 +87,12 @@ export default function TaskGrid() {
 
   if (!filteredTasks.length) {
     return (
-      <div className="text-center py-20 text-gray-400 dark:text-gray-500">
+      <div className="text-center py-20 text-fg-faint">
         {searchQuery || filterFavorite ? (
           <p className="text-sm">没有找到匹配的任务</p>
         ) : (
           <>
-            <ImageIcon className="w-16 h-16 mx-auto mb-4 text-gray-200 dark:text-gray-700" strokeWidth={1} />
+            <ImageIcon className="w-16 h-16 mx-auto mb-4 text-fg-disabled" strokeWidth={1} />
             <p className="text-sm">输入提示词开始生成图片</p>
             {isTauri && !tasks.length && (
               <p className="mt-3 text-xs">

@@ -13,6 +13,41 @@
   --primary-foreground: 0 0% 100%;
   --sidebar: 240 5% 96%;
   --sidebar-foreground: 240 10% 10%;
+  /* 底层卡片、输入框、次要按钮用 fill，嵌套的说明块用 fill-subtle，悬停和选中用 fill-hover */
+  --fill-subtle: rgb(0 0 0 / 0.03);
+  --fill: rgb(0 0 0 / 0.04);
+  --fill-hover: rgb(0 0 0 / 0.07);
+  /* 弹窗和弹出菜单的半透明底色 */
+  --surface: rgb(255 255 255 / 0.95);
+  --popover: rgb(255 255 255 / 0.95);
+  /* 不透明的卡片底色，以及浮层外圈的细线 */
+  --card: rgb(255 255 255);
+  --edge: rgb(0 0 0 / 0.05);
+  /* 图片占位和画布等凹陷区域 */
+  --sunken: rgb(244 244 245);
+  --backdrop: rgb(0 0 0 / 0.25);
+  /* 分隔线和描边 */
+  --line: rgb(228 228 231);
+  /* 灰阶文字色，取 zinc 色板的 RGB 通道 */
+  --fg: 39 39 42;
+  --fg-body: 63 63 70;
+  --fg-secondary: 82 82 91;
+  --fg-muted: 113 113 122;
+  --fg-faint: 161 161 170;
+  --fg-disabled: 212 212 216;
+  /* 状态色浅底，对应 Tailwind 的 50 / 100 色阶 */
+  --tint-red: rgb(254 242 242);
+  --tint-red-strong: rgb(254 226 226);
+  --tint-green: rgb(240 253 244);
+  --tint-green-strong: rgb(220 252 231);
+  --tint-blue: rgb(239 246 255);
+  --tint-blue-strong: rgb(219 234 254);
+  --tint-yellow: rgb(254 252 232);
+  --tint-yellow-strong: rgb(254 249 195);
+  --tint-amber: rgb(255 251 235);
+  --tint-amber-strong: rgb(254 243 199);
+  --tint-purple: rgb(250 245 255);
+  --tint-purple-strong: rgb(243 232 255);
   /* 字体由 src/lib/fonts.ts 按设置覆盖并按需加载字体文件，这里是脚本运行前的初始值 */
   --font-ui-sans: 'HarmonyOS Sans SC', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'Maple Mono NF CN', 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
@@ -100,6 +135,69 @@ body.drag-selecting * {
   --primary-foreground: 0 0% 100%;
   --sidebar: 240 5% 12%;
   --sidebar-foreground: 0 0% 98%;
+  --fill-subtle: rgb(255 255 255 / 0.04);
+  --fill: rgb(255 255 255 / 0.06);
+  --fill-hover: rgb(255 255 255 / 0.1);
+  --surface: rgb(24 24 27 / 0.95);
+  --popover: rgb(39 39 42 / 0.95);
+  --card: rgb(24 24 27);
+  --edge: rgb(255 255 255 / 0.1);
+  --sunken: rgb(0 0 0 / 0.2);
+  --backdrop: rgb(0 0 0 / 0.45);
+  --line: rgb(255 255 255 / 0.08);
+  --fg: 244 244 245;
+  --fg-body: 228 228 231;
+  --fg-secondary: 212 212 216;
+  --fg-muted: 161 161 170;
+  --fg-faint: 113 113 122;
+  --fg-disabled: 82 82 91;
+  --tint-red: rgb(239 68 68 / 0.1);
+  --tint-red-strong: rgb(239 68 68 / 0.2);
+  --tint-green: rgb(34 197 94 / 0.1);
+  --tint-green-strong: rgb(34 197 94 / 0.2);
+  --tint-blue: rgb(59 130 246 / 0.1);
+  --tint-blue-strong: rgb(59 130 246 / 0.2);
+  --tint-yellow: rgb(234 179 8 / 0.1);
+  --tint-yellow-strong: rgb(234 179 8 / 0.2);
+  --tint-amber: rgb(245 158 11 / 0.1);
+  --tint-amber-strong: rgb(245 158 11 / 0.2);
+  --tint-purple: rgb(168 85 247 / 0.1);
+  --tint-purple-strong: rgb(168 85 247 / 0.2);
+}
+
+@layer components {
+  /* 弹窗背景遮罩 */
+  .modal-backdrop {
+    @apply absolute inset-0 bg-backdrop backdrop-blur-md;
+    animation: overlay-in 0.2s ease-out both;
+  }
+
+  /* 弹窗面板：半透明底色、高光描边、外圈细线和阴影 */
+  .modal-panel {
+    @apply rounded-3xl border border-white/50 bg-surface shadow-[0_8px_40px_rgb(0,0,0,0.12)] ring-1 ring-edge backdrop-blur-xl dark:border-white/[0.08] dark:shadow-[0_8px_40px_rgb(0,0,0,0.4)];
+  }
+
+  .btn-primary {
+    @apply bg-blue-500 text-white;
+  }
+
+  .btn-primary:hover:where(:not(:disabled)) {
+    @apply bg-blue-600;
+  }
+
+  .btn-danger {
+    @apply bg-red-500 text-white hover:bg-red-600;
+  }
+
+  /* 在填充底上凸起的白块：分段切换和导航的选中项、图标方块 */
+  .raised {
+    @apply bg-white shadow-sm dark:bg-white/10 dark:shadow-none;
+  }
+
+  /* 列表里就地重命名的输入框 */
+  .input-inline {
+    @apply rounded border border-blue-400/50 bg-white px-1.5 py-0 text-gray-900 shadow-sm outline-none focus:border-blue-500 dark:border-white/20 dark:bg-black/20 dark:text-white dark:focus:border-white/40;
+  }
 }
 
 /* 隐藏 number input 的增减按?*/

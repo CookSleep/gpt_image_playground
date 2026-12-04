@@ -9,6 +9,38 @@ export default {
       colors: {
         background: 'hsl(var(--background) / <alpha-value>)',
         border: 'hsl(var(--border) / <alpha-value>)',
+        // 半透明填充和浮层底色，深浅色由 index.css 中的变量切换
+        fill: {
+          DEFAULT: 'var(--fill)',
+          subtle: 'var(--fill-subtle)',
+          hover: 'var(--fill-hover)',
+        },
+        surface: 'var(--surface)',
+        popover: 'var(--popover)',
+        card: 'var(--card)',
+        edge: 'var(--edge)',
+        sunken: 'var(--sunken)',
+        backdrop: 'var(--backdrop)',
+        line: 'var(--line)',
+        // 灰阶文字：fg 用于标题和强调，其余依次减弱
+        fg: {
+          DEFAULT: 'rgb(var(--fg) / <alpha-value>)',
+          body: 'rgb(var(--fg-body) / <alpha-value>)',
+          secondary: 'rgb(var(--fg-secondary) / <alpha-value>)',
+          muted: 'rgb(var(--fg-muted) / <alpha-value>)',
+          faint: 'rgb(var(--fg-faint) / <alpha-value>)',
+          disabled: 'rgb(var(--fg-disabled) / <alpha-value>)',
+        },
+        // 状态色浅底：浅色为 50 / 100 色阶，深色为 500 色阶的 10% / 20%
+        tint: Object.fromEntries(['red', 'green', 'blue', 'yellow', 'amber', 'purple'].flatMap((hue) => [
+          [hue, `var(--tint-${hue})`],
+          [`${hue}-strong`, `var(--tint-${hue}-strong)`],
+        ])),
+        // 图片上的徽标、按钮和蒙层，深浅色模式相同
+        scrim: {
+          DEFAULT: 'rgb(0 0 0 / 0.5)',
+          strong: 'rgb(0 0 0 / 0.65)',
+        },
         gray: colors.zinc,
         foreground: 'hsl(var(--foreground) / <alpha-value>)',
         input: 'hsl(var(--input) / <alpha-value>)',

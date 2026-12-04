@@ -286,7 +286,7 @@ export default function InputBar() {
           setAttachHover(false)
           setShowUploadMenu(!showUploadMenu)
         }}
-        className="p-2.5 rounded-xl transition-all shadow-sm bg-gray-200 dark:bg-white/[0.06] hover:bg-gray-300 dark:hover:bg-white/[0.1] text-gray-500 dark:text-gray-300 hover:shadow"
+        className="p-2.5 rounded-xl transition-all shadow-sm bg-gray-200 dark:bg-white/[0.06] hover:bg-gray-300 dark:hover:bg-white/[0.1] text-fg-muted hover:shadow"
         aria-label={uploadImageTooltipText}
         aria-expanded={showUploadMenu}
       >
@@ -294,10 +294,10 @@ export default function InputBar() {
       </button>
 
       {showUploadMenu && (
-        <div className={`absolute bottom-full ${isMobile ? 'left-0' : 'right-0'} mb-2 w-32 bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-100 dark:border-gray-700 overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-2 duration-200`}>
+        <div className={`absolute bottom-full ${isMobile ? 'left-0' : 'right-0'} mb-2 w-32 bg-popover rounded-xl shadow-lg border border-line overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-2 duration-200`}>
           {isMobile && (
             <button
-              className="w-full px-4 py-3 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2 transition-colors"
+              className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
               onClick={() => {
                 setShowUploadMenu(false)
                 cameraInputRef.current?.click()
@@ -311,7 +311,7 @@ export default function InputBar() {
             </button>
           )}
           <button
-            className="w-full px-4 py-3 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2 transition-colors"
+            className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
             onClick={() => {
               setShowUploadMenu(false)
               fileInputRef.current?.click()
@@ -321,7 +321,7 @@ export default function InputBar() {
             上传图片
           </button>
           <button
-            className="w-full px-4 py-3 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2 transition-colors"
+            className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
             onClick={() => {
               setShowUploadMenu(false)
               setShowAddImageUrls(true)
@@ -331,7 +331,7 @@ export default function InputBar() {
             添加链接
           </button>
           <button
-            className="w-full px-4 py-3 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2 transition-colors"
+            className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
             onClick={() => {
               setShowUploadMenu(false)
               setSketchBoard({ baseImageSrc: null })
@@ -372,7 +372,7 @@ export default function InputBar() {
         <div className="sm:[contain:inline-size]">
           <InputBatchBars />
         </div>
-        <div ref={cardRef} className={`bg-white/70 dark:bg-gray-900/70 backdrop-blur-2xl border border-white/50 dark:border-white/[0.08] shadow-[0_8px_30px_rgb(0,0,0,0.08)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.3)] rounded-2xl sm:rounded-3xl p-3 sm:p-4 ring-1 ring-black/5 dark:ring-white/10${promptExpanded ? ' flex min-h-0 flex-1 flex-col' : ''}`}>
+        <div ref={cardRef} className={`bg-white/70 dark:bg-gray-900/70 backdrop-blur-2xl border border-white/50 dark:border-white/[0.08] shadow-[0_8px_30px_rgb(0,0,0,0.08)] dark:shadow-[0_8px_30px_rgb(0,0,0,0.3)] rounded-2xl sm:rounded-3xl p-3 sm:p-4 ring-1 ring-edge${promptExpanded ? ' flex min-h-0 flex-1 flex-col' : ''}`}>
           {/* 移动端拖动条 */}
           <div
             ref={handleRef}
@@ -446,10 +446,10 @@ export default function InputBar() {
                   aria-label={submitButtonAriaLabel}
                   className={`w-full flex items-center justify-center gap-2 py-2.5 sm:p-2.5 rounded-xl text-sm font-medium transition-all shadow-sm sm:hover:shadow ${
                     activeAgentIsRunning
-                      ? 'bg-red-500 text-white hover:bg-red-600'
+                      ? 'btn-danger'
                       : !hasSubmitApiConfig
                       ? 'bg-gray-300 dark:bg-white/[0.06] text-white cursor-pointer'
-                      : 'bg-blue-500 text-white hover:bg-blue-600 disabled:bg-gray-300 dark:disabled:bg-white/[0.04] disabled:opacity-50 disabled:cursor-not-allowed'
+                      : 'btn-primary disabled:bg-gray-300 dark:disabled:bg-white/[0.04] disabled:opacity-50 disabled:cursor-not-allowed'
                   }`}
                 >
                   {activeAgentIsRunning ? (

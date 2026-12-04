@@ -141,7 +141,7 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
         }`}
       >
         <span className="truncate">{prefix}<span style={selectedOption?.style}>{selectedOption?.label ?? value}</span></span>
-        <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 text-gray-400 dark:text-gray-500 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+        <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
         {showValueTooltips && (
           <ViewportTooltip visible={triggerTooltip.visible} className="max-w-[300px] break-words whitespace-pre-wrap">
             {selectedOption?.label ?? value}
@@ -209,16 +209,16 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
                   }}
                   className={`relative flex min-h-9 items-center justify-between gap-2 px-3 py-2 text-xs transition-colors ${option.disabledReason ? 'cursor-not-allowed' : 'cursor-pointer'} ${
                     option.disabledReason
-                      ? 'opacity-40 text-gray-700 dark:text-gray-300'
+                      ? 'opacity-40 text-fg-body'
                       : isDragged
-                      ? 'opacity-40 bg-gray-100 dark:bg-white/[0.04]'
+                      ? 'opacity-40 bg-fill'
                       : option.variant === 'action'
-                      ? 'font-semibold text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-500/10'
+                      ? 'font-semibold text-blue-600 hover:bg-tint-blue dark:text-blue-400'
                       : option.variant === 'danger'
                       ? 'font-semibold text-red-600 hover:bg-red-500/[0.1] dark:text-red-400/90 dark:hover:bg-red-500/[0.16]'
                       : option.value === value
-                      ? 'bg-black/[0.05] dark:bg-white/[0.08] text-blue-600 dark:text-blue-400 font-medium'
-                      : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/[0.06]'
+                      ? 'bg-fill-hover text-blue-600 dark:text-blue-400 font-medium'
+                      : 'text-fg-body hover:bg-fill'
                   }`}
                 >
                   {isOver && reorder.dropPosition === 'before' && (
@@ -237,7 +237,7 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
                       <div
                         {...reorder.getHandleProps(optionId)}
                         aria-label="拖拽排序"
-                        className="flex cursor-grab active:cursor-grabbing items-center justify-center text-gray-400 opacity-60 transition-opacity hover:opacity-100 dark:text-gray-500 touch-none select-none"
+                        className="flex cursor-grab active:cursor-grabbing items-center justify-center text-fg-faint opacity-60 transition-opacity hover:opacity-100 touch-none select-none"
                       >
                         <DragHandleIcon className="h-3.5 w-3.5" />
                       </div>
@@ -262,7 +262,7 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
                           wrapperClassName="relative flex h-5 w-5 shrink-0"
                           className={`flex h-5 w-5 shrink-0 items-center justify-center rounded transition ${action.variant === 'danger'
                             ? 'text-red-600 hover:bg-red-500/[0.1] dark:text-red-400/90 dark:hover:bg-red-500/[0.16]'
-                            : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/[0.08] dark:hover:text-gray-200'}`}
+                            : 'text-fg-faint hover:bg-fill hover:text-fg-secondary'}`}
                         >
                           {action.label === '编辑' ? (
                             <EditIcon className="w-3.5 h-3.5" />

@@ -91,8 +91,8 @@ export default function AgentSettingsTab({
             {(['apiConfigMode', 'textProfileId', 'imageProfileId'] as const).some(isPresetAgentFieldLocked) && (
               <div>部分选项由部署配置锁定。</div>
             )}
-            <div>原生：使用原生的 Responses API 配置，由模型调用 <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-[10px] dark:bg-white/[0.06]">image_generation</code> 工具生成图片。</div>
-            <div>混合：使用非原生的混合 API 配置，由文本模型调用自定义工具，请求图像模型生成图像，解决部分服务商/模型不支持 <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-[10px] dark:bg-white/[0.06]">image_generation</code> 工具的问题。</div>
+            <div>原生：使用原生的 Responses API 配置，由模型调用 <code className="rounded bg-fill px-1 py-0.5 font-mono text-[10px]">image_generation</code> 工具生成图片。</div>
+            <div>混合：使用非原生的混合 API 配置，由文本模型调用自定义工具，请求图像模型生成图像，解决部分服务商/模型不支持 <code className="rounded bg-fill px-1 py-0.5 font-mono text-[10px]">image_generation</code> 工具的问题。</div>
           </div>
         )}
       />
@@ -113,7 +113,7 @@ export default function AgentSettingsTab({
                     className={SETTING_SELECT_SM_CLASS}
                   />
                 ) : (
-                  <div className="w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-1.5 text-center text-xs text-gray-700 transition-all duration-200 dark:bg-white/[0.06] dark:text-gray-200">
+                  <div className="w-full rounded-xl border border-transparent bg-fill px-3 py-1.5 text-center text-xs text-fg-body transition-all duration-200">
                     没有可用配置
                   </div>
                 )}
@@ -137,7 +137,7 @@ export default function AgentSettingsTab({
                       className={SETTING_SELECT_SM_CLASS}
                     />
                   ) : (
-                    <div className="w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-1.5 text-center text-xs text-gray-700 transition-all duration-200 dark:bg-white/[0.06] dark:text-gray-200">
+                    <div className="w-full rounded-xl border border-transparent bg-fill px-3 py-1.5 text-center text-xs text-fg-body transition-all duration-200">
                       没有可用配置
                     </div>
                   )}
@@ -178,7 +178,7 @@ export default function AgentSettingsTab({
         )}
         description={(
           <>
-            启用 Responses API 的 <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-[10px] dark:bg-white/[0.06]">web_search</code> 工具。模型每次调用此工具会产生少量固定价格的额外计费。
+            启用 Responses API 的 <code className="rounded bg-fill px-1 py-0.5 font-mono text-[10px]">web_search</code> 工具。模型每次调用此工具会产生少量固定价格的额外计费。
           </>
         )}
       />

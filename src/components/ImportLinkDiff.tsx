@@ -26,7 +26,7 @@ function KeyReuseHint() {
         <path d="M12 9v4" />
         <path d="M12 17h.01" />
       </svg>
-      <ViewportTooltip visible={tooltip.visible} className="max-w-[16rem] leading-relaxed">
+      <ViewportTooltip visible={tooltip.visible} className="max-w-[16rem]">
         {KEY_REUSE_HINT}
       </ViewportTooltip>
     </button>
@@ -38,33 +38,33 @@ export default function ImportLinkDiff({ desc }: { desc: ReturnType<typeof descr
   return (
     <div className="space-y-3 text-sm">
       {desc.notes.map((note) => (
-        <p key={note} className="text-gray-500 dark:text-gray-400 break-all">{note}</p>
+        <p key={note} className="text-fg-muted break-all">{note}</p>
       ))}
       {desc.groups.map((group, idx) => (
-        <div key={idx} className="rounded-2xl border border-gray-200/70 p-3 dark:border-white/[0.08]">
-          <div className="mb-2 flex items-start gap-1.5 font-semibold text-gray-700 dark:text-gray-200">
+        <div key={idx} className="rounded-2xl border border-line p-3">
+          <div className="mb-2 flex items-start gap-1.5 font-semibold text-fg-body">
             <span className="min-w-0 break-all">{group.title}</span>
             {group.keyReuse && <KeyReuseHint />}
           </div>
           <div className="space-y-2">
             {group.rows.map((row) => (
               <div key={row.label}>
-                <div className="mb-1 text-xs text-gray-400 dark:text-gray-500">{row.label}</div>
+                <div className="mb-1 text-xs text-fg-faint">{row.label}</div>
                 <div className="overflow-hidden rounded-lg font-mono text-xs leading-relaxed">
                   {row.before && (
-                    <div className="flex gap-1.5 bg-red-50 px-2 py-1 text-red-600 dark:bg-red-500/10 dark:text-red-400">
+                    <div className="flex gap-1.5 bg-tint-red px-2 py-1 text-red-600 dark:text-red-400">
                       <span className="shrink-0 select-none">-</span>
                       <span className={valueClass(row.before)}>{row.before.text}</span>
                     </div>
                   )}
                   {row.after && (
-                    <div className="flex gap-1.5 bg-green-50 px-2 py-1 text-green-600 dark:bg-green-500/10 dark:text-green-400">
+                    <div className="flex gap-1.5 bg-tint-green px-2 py-1 text-green-600 dark:text-green-400">
                       <span className="shrink-0 select-none">+</span>
                       <span className={valueClass(row.after)}>{row.after.text}</span>
                     </div>
                   )}
                   {row.note && (
-                    <div className="bg-gray-50 px-2 py-1 font-sans text-gray-500 dark:bg-white/[0.04] dark:text-gray-400">
+                    <div className="bg-fill-subtle px-2 py-1 font-sans text-fg-muted">
                       {row.note}
                     </div>
                   )}

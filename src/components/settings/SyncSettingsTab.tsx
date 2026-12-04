@@ -16,14 +16,16 @@ import { useSyncStatus } from '../../lib/syncStateStorage'
 import { cleanupUnusedCloudImages, clearCloudSyncData, syncCloudData, testCloudSyncConnection, useStore } from '../../store'
 import { BoundedNumberInput } from '../BoundedNumberInput'
 import { Checkbox } from '../Checkbox'
-import { InfoCircleIcon } from '../icons'
+import { CloudSyncIcon, InfoCircleIcon, SettingsIcon, SparklesIcon, SpinnerIcon, TrashIcon } from '../icons'
 import { PasswordInput } from '../PasswordInput'
 import Select from '../Select'
 import { Switch } from '../Switch'
 import { TooltipButton } from '../TooltipButton'
 import {
-  SETTING_ACTION_BUTTON_CLASS,
-  SETTING_DANGER_BUTTON_CLASS,
+  SETTING_BLOCK_BUTTON_CLASS,
+  SETTING_BLOCK_DANGER_BUTTON_CLASS,
+  SETTING_CARD_CLASS,
+  SETTING_DANGER_CARD_CLASS,
   SETTING_INPUT_CLASS,
   SETTING_NUMBER_SM_CLASS,
   SETTING_SELECT_SM_CLASS,
@@ -53,9 +55,9 @@ function InfoHint({ text, label }: { text: string; label: string }) {
       tooltip={text}
       ariaLabel={label}
       showOnClick
-      tooltipClassName="w-64 max-w-[calc(100vw-1rem)] whitespace-normal text-left leading-relaxed"
+      tooltipClassName="w-64 max-w-[calc(100vw-1rem)] whitespace-normal text-left"
       wrapperClassName="relative inline-flex align-middle"
-      className="inline-flex rounded-full p-0.5 text-gray-400 transition hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+      className="inline-flex rounded-full p-0.5 text-fg-faint transition hover:text-fg-secondary"
     >
       <InfoCircleIcon className="h-3.5 w-3.5" />
     </TooltipButton>
@@ -132,9 +134,12 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
   }
 
   return (
-    <div className="space-y-8">
-      <section className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">同步设置</h4>
+    <div className="space-y-4">
+      <section className={`${SETTING_CARD_CLASS} space-y-4`}>
+        <div className="mb-1 flex items-center gap-2">
+          <SettingsIcon className="h-4 w-4 text-fg-body" />
+          <h4 className="text-sm font-bold text-fg">同步设置</h4>
+        </div>
 
         <SettingRow
           label="启用云同步"
@@ -180,7 +185,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
         />
 
         <div className="block">
-          <span className="mb-2 block text-sm text-gray-600 dark:text-gray-300">同步内容</span>
+          <span className="mb-2 block text-sm text-fg-secondary">同步内容</span>
           <div className="flex flex-wrap gap-x-6 gap-y-2.5">
             {!presetConfigOnly && (
               <Checkbox
@@ -198,8 +203,11 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
         </div>
       </section>
 
-      <section className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">存储服务</h4>
+      <section className={`${SETTING_CARD_CLASS} space-y-4`}>
+        <div className="mb-1 flex items-center gap-2">
+          <CloudSyncIcon className="h-4 w-4 text-fg-body" />
+          <h4 className="text-sm font-bold text-fg">存储服务</h4>
+        </div>
 
         <SettingRow
           label="存储协议"
@@ -221,7 +229,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
         {syncConfig.protocol === 's3' ? (
           <div className="space-y-4">
             <div className="block">
-              <div className="mb-1.5 flex items-center gap-1 text-sm text-gray-600 dark:text-gray-300">
+              <div className="mb-1.5 flex items-center gap-1 text-sm text-fg-secondary">
                 <label>服务端点（Endpoint）</label>
                 {!isTauri && (
                   <InfoHint
@@ -244,7 +252,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
               <div className="block">
-                <label className="mb-1.5 block text-sm text-gray-600 dark:text-gray-300">存储桶（Bucket）</label>
+                <label className="mb-1.5 block text-sm text-fg-secondary">存储桶（Bucket）</label>
                 <input
                   type="text"
                   value={syncConfig.s3.bucket}
@@ -257,7 +265,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 />
               </div>
               <div className="block">
-                <label className="mb-1.5 block text-sm text-gray-600 dark:text-gray-300">区域（Region）</label>
+                <label className="mb-1.5 block text-sm text-fg-secondary">区域（Region）</label>
                 <input
                   type="text"
                   value={syncConfig.s3.region}
@@ -273,7 +281,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="block">
-                <label className="mb-1.5 block text-sm text-gray-600 dark:text-gray-300">Access Key ID</label>
+                <label className="mb-1.5 block text-sm text-fg-secondary">Access Key ID</label>
                 <input
                   type="text"
                   value={syncConfig.s3.accessKeyId}
@@ -286,7 +294,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 />
               </div>
               <div className="block">
-                <label className="mb-1.5 block text-sm text-gray-600 dark:text-gray-300">Secret Access Key</label>
+                <label className="mb-1.5 block text-sm text-fg-secondary">Secret Access Key</label>
                 <PasswordInput
                   value={syncConfig.s3.secretAccessKey}
                   onChange={(e) => updateConfig({ s3: { ...syncConfig.s3, secretAccessKey: e.target.value } })}
@@ -301,7 +309,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
             </div>
 
             <div className="block">
-              <label className="mb-1.5 block text-sm text-gray-600 dark:text-gray-300">目录前缀（可选）</label>
+              <label className="mb-1.5 block text-sm text-fg-secondary">目录前缀（可选）</label>
               <div className="sm:max-w-xs">
                 <input
                   type="text"
@@ -338,7 +346,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
         ) : (
           <div className="space-y-4">
             <div className="block">
-              <div className="mb-1.5 flex items-center gap-1 text-sm text-gray-600 dark:text-gray-300">
+              <div className="mb-1.5 flex items-center gap-1 text-sm text-fg-secondary">
                 <label>WebDAV 目录地址</label>
                 {!isTauri && (
                   <InfoHint
@@ -361,7 +369,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="block">
-                <label className="mb-1.5 block text-sm text-gray-600 dark:text-gray-300">用户名（可选）</label>
+                <label className="mb-1.5 block text-sm text-fg-secondary">用户名（可选）</label>
                 <input
                   type="text"
                   value={syncConfig.webdav.username}
@@ -374,7 +382,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 />
               </div>
               <div className="block">
-                <label className="mb-1.5 block text-sm text-gray-600 dark:text-gray-300">密码或应用专用密码（可选）</label>
+                <label className="mb-1.5 block text-sm text-fg-secondary">密码或应用专用密码（可选）</label>
                 <PasswordInput
                   value={syncConfig.webdav.password}
                   onChange={(e) => updateConfig({ webdav: { ...syncConfig.webdav, password: e.target.value } })}
@@ -396,82 +404,93 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          {showLastSync && syncStatus.lastSyncAt && (
-            <span className="text-xs text-gray-500 dark:text-gray-500">
-              上次同步：{formatSyncTime(syncStatus.lastSyncAt)}{syncStatus.lastSyncSummary ? `（${syncStatus.lastSyncSummary}）` : ''}
-            </span>
-          )}
-          <div className="ml-auto flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleTest}
-              disabled={!canOperate}
-              className={SETTING_ACTION_BUTTON_CLASS}
-            >
-              {testing ? '测试中…' : '测试连接'}
-            </button>
-            <button
-              type="button"
-              onClick={handleSyncNow}
-              disabled={!canSync || syncStatus.syncing}
-              className="shrink-0 rounded-xl bg-blue-500 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {syncStatus.syncing ? '同步中…' : '立即同步'}
-            </button>
-          </div>
+        {showLastSync && syncStatus.lastSyncAt && (
+          <p data-selectable-text className="text-xs leading-relaxed text-fg-muted">
+            上次同步：{formatSyncTime(syncStatus.lastSyncAt)}{syncStatus.lastSyncSummary ? `（${syncStatus.lastSyncSummary}）` : ''}
+          </p>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={handleTest}
+            disabled={!canOperate}
+            className={SETTING_BLOCK_BUTTON_CLASS}
+          >
+            {testing ? (
+              <>
+                <SpinnerIcon className="h-4 w-4 animate-spin" />
+                测试中…
+              </>
+            ) : (
+              '测试连接'
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={handleSyncNow}
+            disabled={!canSync || syncStatus.syncing}
+            className="flex w-full items-center justify-center gap-2 rounded-xl btn-primary px-4 py-2.5 text-sm font-medium transition-all disabled:opacity-50"
+          >
+            {syncStatus.syncing ? (
+              <>
+                <SpinnerIcon className="h-4 w-4 animate-spin" />
+                同步中…
+              </>
+            ) : (
+              '立即同步'
+            )}
+          </button>
         </div>
       </section>
 
-      <section className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">云端维护</h4>
+      <section className={`${SETTING_CARD_CLASS} space-y-4`}>
+        <div className="mb-1 flex items-center gap-2">
+          <SparklesIcon className="h-4 w-4 text-fg-body" />
+          <h4 className="text-sm font-bold text-fg">清理云端未引用图片</h4>
+        </div>
+        <p className="text-xs leading-relaxed text-fg-muted">同步删除历史记录时会自动清理不再被引用的云端原图，此操作可手动扫描并清除因中断残留的孤立图片</p>
+        <button
+          type="button"
+          onClick={() => {
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+            setConfirmDialog({
+              title: '清理云端未引用图片',
+              message: '将扫描云端历史记录并清理不再被引用的孤立原图和临时文件。',
+              confirmText: '开始清理',
+              action: () => void cleanupUnusedCloudImages({ configOverride: useStore.getState().syncConfig }),
+            })
+          }}
+          disabled={!canOperate || syncStatus.syncing}
+          className={SETTING_BLOCK_BUTTON_CLASS}
+        >
+          开始清理
+        </button>
+      </section>
 
-        <SettingRow
-          label="清理云端未引用图片"
-          control={(
-            <button
-              type="button"
-              onClick={() => {
-                if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-                setConfirmDialog({
-                  title: '清理云端未引用图片',
-                  message: '将扫描云端历史记录并清理不再被引用的孤立原图和临时文件。',
-                  confirmText: '开始清理',
-                  action: () => void cleanupUnusedCloudImages({ configOverride: useStore.getState().syncConfig }),
-                })
-              }}
-              disabled={!canOperate || syncStatus.syncing}
-              className={SETTING_ACTION_BUTTON_CLASS}
-            >
-              开始清理
-            </button>
-          )}
-          description="同步删除历史记录时会自动清理不再被引用的云端原图，此操作可手动扫描并清除因中断残留的孤立图片。"
-        />
-
-        <SettingRow
-          label="清空云端数据"
-          control={(
-            <button
-              type="button"
-              onClick={() => {
-                if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-                setConfirmDialog({
-                  title: '清空云端数据',
-                  message: '确定要删除当前云端存储目录下的全部同步数据吗？此操作不可恢复，不会删除本机已保存的数据。',
-                  confirmText: '确认清空',
-                  tone: 'danger',
-                  action: () => void clearCloudSyncData({ configOverride: useStore.getState().syncConfig }),
-                })
-              }}
-              disabled={!canOperate || syncStatus.syncing}
-              className={SETTING_DANGER_BUTTON_CLASS}
-            >
-              清空云端
-            </button>
-          )}
-          description="删除当前云端存储目录下的全部同步数据，不影响本机已保存的数据。"
-        />
+      <section className={`${SETTING_DANGER_CARD_CLASS} space-y-4`}>
+        <div className="mb-1 flex items-center gap-2">
+          <TrashIcon className="h-4 w-4 text-red-600 dark:text-red-400/90" />
+          <h4 className="text-sm font-bold text-red-600 dark:text-red-400/90">清空云端数据</h4>
+        </div>
+        <p className="text-xs leading-relaxed text-red-600/70 dark:text-red-400/60">删除当前云端存储目录下的全部同步数据，不影响本机已保存的数据</p>
+        <button
+          type="button"
+          onClick={() => {
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+            setConfirmDialog({
+              title: '清空云端数据',
+              message: '确定要删除当前云端存储目录下的全部同步数据吗？此操作不可恢复，不会删除本机已保存的数据。',
+              confirmText: '确认清空',
+              tone: 'danger',
+              action: () => void clearCloudSyncData({ configOverride: useStore.getState().syncConfig }),
+            })
+          }}
+          disabled={!canOperate || syncStatus.syncing}
+          className={SETTING_BLOCK_DANGER_BUTTON_CLASS}
+        >
+          清空云端数据
+        </button>
       </section>
     </div>
   )

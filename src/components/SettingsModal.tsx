@@ -249,22 +249,22 @@ export default function SettingsModal() {
       onContextMenuCapture={blockDataTransferInteraction}
     >
       <div
-        className="absolute inset-0 bg-black/30 backdrop-blur-sm animate-overlay-in"
+        className="modal-backdrop"
         onClick={handleClose}
       />
       <div
-        className="relative z-10 w-full max-w-3xl rounded-3xl border border-white/50 bg-white/95 shadow-2xl ring-1 ring-black/5 animate-modal-in dark:border-white/[0.08] dark:bg-gray-900/95 dark:ring-white/10 flex h-[85vh] sm:h-[600px] flex-col overflow-hidden"
+        className="relative z-10 w-full max-w-3xl modal-panel animate-modal-in flex h-[85vh] sm:h-[600px] flex-col overflow-hidden"
       >
-        <div className="flex items-center justify-between shrink-0 p-5 border-b border-gray-100 dark:border-white/[0.08]">
-          <h3 className="text-lg font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
+        <div className="flex items-center justify-between shrink-0 p-5 border-b border-line">
+          <h3 className="text-base font-bold text-fg flex items-center gap-2">
             <SettingsIcon className="w-5 h-5 text-blue-500" />
             设置
           </h3>
           <div className="flex items-center gap-3">
-            <span className="text-sm text-gray-400 dark:text-gray-500 font-mono select-none">v{__APP_VERSION__}</span>
+            <span className="text-sm text-fg-faint font-mono select-none">v{__APP_VERSION__}</span>
             <button
               onClick={handleClose}
-              className="rounded-full p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/[0.06] dark:hover:text-gray-200"
+              className="rounded-full p-1 text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
               aria-label="关闭"
             >
               <CloseIcon className="h-5 w-5" />

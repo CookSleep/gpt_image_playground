@@ -19,15 +19,15 @@ interface AboutRowProps {
 
 /** 列表中的一行：有 href 时为外链，否则为按钮 */
 function AboutRow({ icon, title, subtitle, right, href, onClick, disabled, highlight }: AboutRowProps) {
-  const className = `flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors disabled:cursor-default ${highlight ? 'bg-blue-500/[0.08] hover:bg-blue-500/[0.12] focus-visible:bg-blue-500/[0.12] dark:bg-blue-500/[0.12] dark:hover:bg-blue-500/[0.16] dark:focus-visible:bg-blue-500/[0.16]' : 'hover:bg-black/[0.03] focus-visible:bg-black/[0.03] dark:hover:bg-white/[0.04] dark:focus-visible:bg-white/[0.04]'}`
+  const className = `flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors disabled:cursor-default ${highlight ? 'bg-blue-500/[0.08] hover:bg-blue-500/[0.12] focus-visible:bg-blue-500/[0.12] dark:bg-blue-500/[0.12] dark:hover:bg-blue-500/[0.16] dark:focus-visible:bg-blue-500/[0.16]' : 'hover:bg-fill-subtle focus-visible:bg-fill-subtle'}`
   const content = (
     <>
-      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${highlight ? 'bg-blue-500 text-white' : 'bg-white text-gray-600 shadow-sm dark:bg-white/[0.08] dark:text-gray-300 dark:shadow-none'}`}>
+      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${highlight ? 'bg-blue-500 text-white' : 'raised text-fg-secondary'}`}>
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block text-sm ${highlight ? 'font-medium text-blue-600 dark:text-blue-400' : 'text-gray-800 dark:text-gray-100'}`}>{title}</span>
-        {subtitle && <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">{subtitle}</span>}
+        <span className={`block text-sm ${highlight ? 'font-medium text-blue-600 dark:text-blue-400' : 'text-fg'}`}>{title}</span>
+        {subtitle && <span className="mt-0.5 block text-xs text-fg-muted">{subtitle}</span>}
       </span>
       {right}
     </>
@@ -49,18 +49,18 @@ function AboutRow({ icon, title, subtitle, right, href, onClick, disabled, highl
 /** 设置页样式的卡片：标题行下是以细线分隔的若干行 */
 function AboutCard({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06]">
-      <div className="flex items-center gap-2 px-4 pb-1 pt-4 text-gray-700 dark:text-gray-300">
+    <div className="overflow-hidden rounded-2xl border border-transparent bg-fill">
+      <div className="flex items-center gap-2 px-4 pb-1 pt-4 text-fg-body">
         {icon}
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">{title}</h4>
+        <h4 className="text-sm font-bold text-fg">{title}</h4>
       </div>
-      <div className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">{children}</div>
+      <div className="divide-y divide-line">{children}</div>
     </div>
   )
 }
 
-const CHEVRON = <ChevronRightIcon className="h-4 w-4 shrink-0 text-gray-400 dark:text-gray-500" />
-const EXTERNAL = <ExternalLinkIcon className="h-4 w-4 shrink-0 text-gray-400 dark:text-gray-500" />
+const CHEVRON = <ChevronRightIcon className="h-4 w-4 shrink-0 text-fg-faint" />
+const EXTERNAL = <ExternalLinkIcon className="h-4 w-4 shrink-0 text-fg-faint" />
 
 export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLicenses: () => void }) {
   const showToast = useStore((s) => s.showToast)
@@ -85,11 +85,11 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
 
   const hasUpdate = Boolean(latest && compareVersions(latest.version, __APP_VERSION__) > 0)
   const checkStatus = checking ? (
-    <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">正在检查…</span>
+    <span className="shrink-0 text-xs text-fg-muted">正在检查…</span>
   ) : checkError ? (
     <span className="shrink-0 text-xs text-red-500 dark:text-red-400">检查失败</span>
   ) : latest ? (
-    <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">已是最新版本</span>
+    <span className="shrink-0 text-xs text-fg-muted">已是最新版本</span>
   ) : null
 
   return (
@@ -122,9 +122,9 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
 
         > 本站点基于开源项目 [GPT Image Playground](https://github.com/CookSleep/gpt_image_playground) ([MIT](https://github.com/CookSleep/gpt_image_playground/blob/main/LICENSE)) 修改。
       */}
-      <div className="flex items-center gap-4 rounded-2xl border border-transparent bg-black/[0.04] p-4 dark:bg-white/[0.06]">
+      <div className="flex items-center gap-4 rounded-2xl border border-transparent bg-fill p-4">
         <div className="min-w-0 flex-1">
-          <h4 className="text-base font-bold text-gray-800 dark:text-gray-100">
+          <h4 className="text-base font-bold text-fg">
             <a
               href="https://github.com/CookSleep/gpt_image_playground"
               target="_blank"
@@ -134,17 +134,17 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
               GPT Image Playground
             </a>
           </h4>
-          <p className="mt-0.5 text-[13px] text-gray-500 dark:text-gray-400">
+          <p className="mt-0.5 text-sm text-fg-muted">
             <a
               href="https://github.com/CookSleep"
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded outline-none underline-offset-2 transition-colors hover:text-gray-700 hover:underline focus-visible:text-gray-700 focus-visible:underline focus-visible:ring-2 focus-visible:ring-blue-500/40 dark:hover:text-gray-200 dark:focus-visible:text-gray-200"
+              className="rounded outline-none underline-offset-2 transition-colors hover:text-fg-body hover:underline focus-visible:text-fg-body focus-visible:underline focus-visible:ring-2 focus-visible:ring-blue-500/40"
             >
               @CookSleep
             </a>
           </p>
-          <p data-selectable-text className="mt-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+          <p data-selectable-text className="mt-3 text-xs leading-relaxed text-fg-muted">
             本项目的成长离不开每一位用户的使用、反馈、贡献与支持，感谢一路有你。
           </p>
         </div>
@@ -155,7 +155,7 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
             rel="noopener noreferrer"
             aria-label="GitHub 仓库"
             onClick={() => githubTooltip.dismiss()}
-            className="rounded-lg p-1 text-gray-400 outline-none transition-colors hover:text-gray-700 focus-visible:text-gray-700 focus-visible:ring-2 focus-visible:ring-blue-500/40 dark:text-gray-500 dark:hover:text-gray-200 dark:focus-visible:text-gray-200"
+            className="rounded-lg p-1 text-fg-faint outline-none transition-colors hover:text-fg-body focus-visible:text-fg-body focus-visible:ring-2 focus-visible:ring-blue-500/40"
           >
             <GithubIcon className="h-6 w-6" />
           </a>
@@ -217,7 +217,7 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
         />
       </AboutCard>
 
-      <div className="divide-y divide-black/[0.05] overflow-hidden rounded-2xl border border-transparent bg-black/[0.04] dark:divide-white/[0.06] dark:bg-white/[0.06]">
+      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-transparent bg-fill">
         <AboutRow
           icon={(
             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

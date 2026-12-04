@@ -52,8 +52,8 @@ export default function ShortcutRecorder({ value, defaultValue, onChange }: Shor
         onBlur={() => setRecording(false)}
         className={`min-w-[7.5rem] shrink-0 rounded-xl border px-3 py-1.5 text-xs font-medium tabular-nums transition ${
           recording
-            ? 'border-blue-400 bg-blue-50 text-blue-600 dark:border-blue-400/60 dark:bg-blue-500/10 dark:text-blue-300'
-            : 'border-transparent bg-black/[0.04] text-gray-700 hover:bg-black/[0.07] dark:bg-white/[0.06] dark:text-gray-200 dark:hover:bg-white/[0.1]'
+            ? 'border-blue-400 bg-tint-blue text-blue-600 dark:border-blue-400/60 dark:text-blue-300'
+            : 'border-transparent bg-fill text-fg-body hover:bg-fill-hover'
         }`}
       >
         {recording ? '请按下快捷键' : value ? formatShortcut(value, IS_MAC) : '未设置'}

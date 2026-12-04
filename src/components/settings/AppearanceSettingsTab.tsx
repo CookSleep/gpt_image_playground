@@ -12,7 +12,7 @@ export default function AppearanceSettingsTab({ draft, commitSettings }: Appeara
   return (
     <div className="space-y-8">
       <section className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">颜色</h4>
+        <h4 className="text-sm font-bold text-fg">颜色</h4>
         <SettingRow
           label="颜色模式"
           control={(
@@ -33,7 +33,7 @@ export default function AppearanceSettingsTab({ draft, commitSettings }: Appeara
         />
       </section>
       <section className="space-y-4">
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">字体</h4>
+        <h4 className="text-sm font-bold text-fg">字体</h4>
         <FontSettingField
           slot="ui"
           label="界面字体"

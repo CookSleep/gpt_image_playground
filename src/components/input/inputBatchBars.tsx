@@ -24,10 +24,10 @@ export default function InputBatchBars() {
   if (showFavoriteCollectionBatchBar) {
     return (
       <div className="flex justify-center mb-3">
-        <div className="bg-white/90 dark:bg-gray-800/90 backdrop-blur shadow-[0_8px_30px_rgb(0,0,0,0.12)] dark:shadow-lg rounded-full flex items-center p-1 border border-gray-200/50 dark:border-white/10 pointer-events-auto">
+        <div className="bg-popover backdrop-blur shadow-[0_8px_30px_rgb(0,0,0,0.12)] dark:shadow-lg rounded-full flex items-center p-1 border border-line pointer-events-auto">
           <TooltipButton
             onClick={clearFavoriteCollectionSelection}
-            className="p-2 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition-colors"
+            className="p-2 text-fg-secondary hover:text-fg transition-colors"
             tooltip="取消选择"
           >
             <CloseIcon className="w-5 h-5" />
@@ -80,10 +80,10 @@ export default function InputBatchBars() {
 
   return (
     <div className="flex justify-center mb-3">
-      <div className="bg-white/90 dark:bg-gray-800/90 backdrop-blur shadow-[0_8px_30px_rgb(0,0,0,0.12)] dark:shadow-lg rounded-full flex items-center p-1 border border-gray-200/50 dark:border-white/10 pointer-events-auto">
+      <div className="bg-popover backdrop-blur shadow-[0_8px_30px_rgb(0,0,0,0.12)] dark:shadow-lg rounded-full flex items-center p-1 border border-line pointer-events-auto">
         <TooltipButton
           onClick={clearSelection}
-          className="p-2 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition-colors"
+          className="p-2 text-fg-secondary hover:text-fg transition-colors"
           tooltip="取消选择"
         >
           <CloseIcon className="w-5 h-5" />

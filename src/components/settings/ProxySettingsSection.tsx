@@ -59,10 +59,10 @@ export default function ProxySettingsSection() {
 
   return (
     <section className="space-y-4">
-      <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">网络</h4>
+      <h4 className="text-sm font-bold text-fg">网络</h4>
       <div className="block">
         <div className="mb-1 flex items-center justify-between gap-3">
-          <span className="block text-sm text-gray-600 dark:text-gray-300">网络代理</span>
+          <span className="block text-sm text-fg-secondary">网络代理</span>
           <div className="w-28 shrink-0">
             <Select
               value={mode}
@@ -100,7 +100,7 @@ export default function ProxySettingsSection() {
           </div>
         )}
         {error && <div data-selectable-text className="mb-1 text-xs text-red-500 dark:text-red-400">{error}</div>}
-        <div data-selectable-text className="text-xs text-gray-500 dark:text-gray-500">
+        <div data-selectable-text className="text-xs leading-relaxed text-fg-muted">
           {showInput
             ? '只支持 HTTP 代理，可带用户名和密码。本机地址始终直连。'
             : mode === 'none'

@@ -26,9 +26,9 @@ function SourceLink({ source }: { source: ImageSearchGrounding['sources'][number
           void openExternal(source.uri)
         }}
         onContextMenu={source.imageUri ? (e) => e.preventDefault() : undefined}
-        className="flex min-w-0 select-none items-center gap-1.5 rounded-lg bg-gray-50 px-3 py-2 text-gray-700 transition [-webkit-touch-callout:none] hover:bg-gray-100 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:bg-white/[0.06]"
+        className="flex min-w-0 select-none items-center gap-1.5 rounded-lg bg-fill-subtle px-3 py-2 text-fg-body transition [-webkit-touch-callout:none] hover:bg-fill"
       >
-        <LinkIcon className="h-3.5 w-3.5 shrink-0 text-gray-400 dark:text-gray-500" />
+        <LinkIcon className="h-3.5 w-3.5 shrink-0 text-fg-faint" />
         <span className="min-w-0 truncate font-medium">{source.title}</span>
       </a>
       {source.imageUri && (
@@ -123,15 +123,15 @@ export default function ImageSearchSources({ grounding }: { grounding?: ImageSea
   if (!items.length) return null
   return (
     <div className="mb-4" onClick={(e) => e.stopPropagation()}>
-      <h3 className="mb-2 text-xs font-medium text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+      <h3 className="mb-2 text-xs font-medium text-fg-faint uppercase tracking-wider">
         搜索来源
       </h3>
       <div className="space-y-2 text-xs">
         {items.map((item, index) => (
           <div key={index} className="space-y-2">
             {item.renderedContent && (
-              <div className="min-w-0 overflow-hidden rounded-lg bg-gray-50 px-3 py-2 dark:bg-white/[0.03]">
-                <span className="text-gray-400 dark:text-gray-500">搜索建议</span>
+              <div className="min-w-0 overflow-hidden rounded-lg bg-fill-subtle px-3 py-2">
+                <span className="text-fg-faint">搜索建议</span>
                 <SearchEntry content={item.renderedContent} index={index} />
               </div>
             )}

@@ -161,15 +161,15 @@ export default function DetailModal() {
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       onClick={() => setDetailTaskId(null)}
     >
-      <div className="absolute inset-0 bg-black/20 dark:bg-black/40 backdrop-blur-md animate-overlay-in" />
+      <div className="modal-backdrop" />
       <div
-        className="relative bg-white/90 dark:bg-gray-900/90 backdrop-blur-xl border border-white/50 dark:border-white/[0.08] rounded-3xl shadow-[0_8px_40px_rgb(0,0,0,0.12)] dark:shadow-[0_8px_40px_rgb(0,0,0,0.4)] max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col md:flex-row z-10 ring-1 ring-black/5 dark:ring-white/10 animate-modal-in"
+        className="relative modal-panel max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col md:flex-row z-10 animate-modal-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex h-14 items-center justify-end px-4 md:hidden">
           <button
             onClick={() => setDetailTaskId(null)}
-            className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-white/[0.06] transition text-gray-400"
+            className="p-1 rounded-full hover:bg-fill transition text-fg-faint"
             aria-label="关闭"
           >
             <CloseIcon className="w-6 h-6" />
@@ -195,7 +195,7 @@ export default function DetailModal() {
         <div className="md:w-1/2 w-full p-5 overflow-y-auto overscroll-contain flex flex-col">
           <button
             onClick={() => setDetailTaskId(null)}
-            className="absolute top-3 right-3 hidden p-1 rounded-full hover:bg-gray-100 dark:hover:bg-white/[0.06] transition text-gray-400 z-10 md:block"
+            className="absolute top-3 right-3 hidden p-1 rounded-full hover:bg-fill transition text-fg-faint z-10 md:block"
             aria-label="关闭"
           >
             <CloseIcon className="w-5 h-5" />
@@ -203,14 +203,14 @@ export default function DetailModal() {
 
           <div data-selectable-text className="flex-1">
             <div className="flex items-center gap-1.5 mb-2">
-              <h3 className="text-xs font-medium text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+              <h3 className="text-xs font-medium text-fg-faint uppercase tracking-wider">
                 输入内容
               </h3>
               {task.prompt && !showPendingPrompt && (
                 <TooltipButton
                   tooltip="复制提示词"
                   onClick={handleCopyPrompt}
-                  className="p-1 rounded text-gray-400 hover:bg-gray-100 dark:text-gray-500 dark:hover:bg-white/[0.06] transition"
+                  className="p-1 rounded text-fg-faint hover:bg-fill transition"
                 >
                   <CopyIcon className="h-4 w-4" />
                 </TooltipButton>
@@ -219,7 +219,7 @@ export default function DetailModal() {
                 <span className="relative inline-flex">
                   <button
                     type="button"
-                    className="p-1 rounded text-amber-500 hover:bg-amber-50 dark:text-yellow-300 dark:hover:bg-yellow-500/10 transition"
+                    className="p-1 rounded text-amber-500 hover:bg-tint-amber dark:text-yellow-300 transition"
                     onClick={handleShowPromptWarning}
                     aria-label="提示词已被改写"
                   >
@@ -232,11 +232,11 @@ export default function DetailModal() {
             </div>
             {showPendingPrompt ? (
               <div className="mb-4 leading-relaxed">
-                <p className="text-sm text-gray-700 dark:text-gray-300">正在生成……</p>
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">输入内容将在响应完成时接收</p>
+                <p className="text-sm text-fg-body">正在生成……</p>
+                <p className="mt-1 text-xs text-fg-muted">输入内容将在响应完成时接收</p>
               </div>
             ) : (
-              <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap mb-4">
+              <p className="text-sm text-fg-body leading-relaxed whitespace-pre-wrap mb-4">
                 {displayedPrompt || '(无提示词)'}
               </p>
             )}
@@ -253,14 +253,14 @@ export default function DetailModal() {
             {showReferenceSection && (
               <div className="mb-4">
                 <div className="flex items-center gap-1.5 mb-2">
-                  <h3 className="text-xs font-medium text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                  <h3 className="text-xs font-medium text-fg-faint uppercase tracking-wider">
                     参考图
                   </h3>
                   {allInputImageIds.length > 0 && (
                     <TooltipButton
                       tooltip="复制参考图"
                       onClick={handleCopyInputImage}
-                      className="p-1 rounded text-gray-400 hover:bg-gray-100 dark:text-gray-500 dark:hover:bg-white/[0.06] transition"
+                      className="p-1 rounded text-fg-faint hover:bg-fill transition"
                     >
                       <CopyIcon className="h-4 w-4" />
                     </TooltipButton>
@@ -277,7 +277,7 @@ export default function DetailModal() {
                         <div key={imgId} className="relative group inline-block">
                           <div
                             className={`relative w-16 h-16 rounded-lg overflow-hidden border cursor-pointer hover:opacity-80 transition ${
-                              isMaskTarget || commentCount > 0 || markupImageId ? 'border-blue-500 border-2 shadow-sm' : 'border-gray-200 dark:border-white/[0.08]'
+                              isMaskTarget || commentCount > 0 || markupImageId ? 'border-blue-500 border-2 shadow-sm' : 'border-line'
                             }`}
                             onClick={() => setLightboxImageId(imgId, allInputImageIds, task.prompt, inputMarkupIds, { type: 'history', maskTargetImageId: images.maskTargetId, maskImageId: task.maskImageId })}
                           >
@@ -303,7 +303,7 @@ export default function DetailModal() {
                   </div>
                 )}
                 {isAgentTask && (
-                  <div className={`${allInputImageIds.length > 0 ? 'mt-2 ' : ''}text-xs text-gray-500 dark:text-gray-400`}>
+                  <div className={`${allInputImageIds.length > 0 ? 'mt-2 ' : ''}text-xs text-fg-muted`}>
                     {allInputImageIds.length > 0 ? '由模型自主选择，可能包含其他图片' : '由模型自主选择'}
                   </div>
                 )}
@@ -315,14 +315,14 @@ export default function DetailModal() {
             <ImageSearchSources grounding={task.searchGrounding} />
 
             {/* 时间 */}
-            <div className={`text-xs text-gray-400 dark:text-gray-500 ${isTauri ? 'mb-2' : 'mb-4'}`}>
+            <div className={`text-xs text-fg-faint ${isTauri ? 'mb-2' : 'mb-4'}`}>
               <span>创建于 {formatTime(task.createdAt)}</span>
               {task.startedAt != null && task.startedAt > task.createdAt && (
                 <span className="relative ml-1 inline-flex align-middle">
                   <button
                     type="button"
                     {...retriedAtTooltip.handlers}
-                    className="inline-flex text-gray-400 transition hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+                    className="inline-flex text-fg-faint transition hover:text-fg-secondary"
                     aria-label="查看重试时间"
                   >
                     <InfoCircleIcon className="h-3.5 w-3.5" />
@@ -337,7 +337,7 @@ export default function DetailModal() {
 
             {/* 仅客户端：任务 ID 和图片 ID，可复制给使用命令行的 AI 工具，让它直接引用图片而不必重新上传 */}
             {isTauri && (
-              <div className="mb-2 space-y-0.5 text-xs leading-5 text-gray-400 dark:text-gray-500">
+              <div className="mb-2 space-y-0.5 text-xs leading-5 text-fg-faint">
                 {[
                   { label: '任务 ID', id: task.id, tooltip: copyTaskIdTooltip },
                   { label: '图片 ID', id: currentOutputImageId, tooltip: copyImageIdTooltip },
@@ -357,7 +357,7 @@ export default function DetailModal() {
                           )
                         }}
                         aria-label={`复制${label}`}
-                        className="flex h-5 w-6 items-center justify-center rounded hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/[0.06] dark:hover:text-gray-300 transition-colors"
+                        className="flex h-5 w-6 items-center justify-center rounded hover:bg-fill hover:text-fg-secondary transition-colors"
                       >
                         <CopyIcon className="h-3.5 w-3.5" />
                       </button>
@@ -372,10 +372,10 @@ export default function DetailModal() {
           </div>
 
           {/* 操作按钮 */}
-          <div className="grid grid-cols-4 sm:flex gap-2 pt-4 border-t border-gray-100 dark:border-white/[0.08]">
+          <div className="grid grid-cols-4 sm:flex gap-2 pt-4 border-t border-line">
             <button
               onClick={handleReuse}
-              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/20 transition text-sm font-medium whitespace-nowrap"
+              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-blue text-blue-600 dark:text-blue-400 hover:bg-tint-blue-strong transition text-sm font-medium whitespace-nowrap"
             >
               <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
@@ -385,14 +385,14 @@ export default function DetailModal() {
             <button
               onClick={handleEdit}
               disabled={!task.outputImages.length}
-              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-green-50 dark:bg-green-500/10 text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition text-sm font-medium whitespace-nowrap"
+              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-green text-green-600 dark:text-green-400 hover:bg-tint-green-strong disabled:opacity-40 disabled:cursor-not-allowed transition text-sm font-medium whitespace-nowrap"
             >
               <EditIcon className="w-4 h-4 flex-shrink-0" />
               编辑输出
             </button>
             <button
               onClick={handleDelete}
-              className={`${privacyMode ? 'col-span-4' : 'col-span-3'} sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 transition text-sm font-medium whitespace-nowrap`}
+              className={`${privacyMode ? 'col-span-4' : 'col-span-3'} sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-red text-red-600 dark:text-red-400 hover:bg-tint-red-strong transition text-sm font-medium whitespace-nowrap`}
             >
               <TrashIcon className="w-4 h-4 flex-shrink-0" />
               删除任务
@@ -404,8 +404,8 @@ export default function DetailModal() {
                 wrapperClassName="relative col-span-1 sm:flex-none sm:w-11 w-full flex"
                 className={`w-full flex items-center justify-center rounded-xl transition ${
                   task.isFavorite
-                    ? 'bg-yellow-50 text-yellow-500 hover:bg-yellow-100 dark:bg-yellow-500/10 dark:hover:bg-yellow-500/20'
-                    : 'bg-gray-50 text-gray-400 hover:bg-yellow-50 hover:text-yellow-500 dark:bg-white/[0.04] dark:hover:bg-yellow-500/10'
+                    ? 'bg-tint-yellow text-yellow-500 hover:bg-tint-yellow-strong'
+                    : 'bg-fill-subtle text-fg-faint hover:bg-tint-yellow hover:text-yellow-500'
                 }`}
               >
                 <FavoriteIcon filled={task.isFavorite} className="w-5 h-5" />

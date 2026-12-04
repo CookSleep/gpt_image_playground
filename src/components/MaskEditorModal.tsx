@@ -492,7 +492,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
       />
 
       {/* 画布区域：整个区域都是缩放视口，放大后图片可铺满 */}
-      <div ref={stageRef} className="relative min-h-0 flex-1 bg-gray-100/70 dark:bg-black/25">
+      <div ref={stageRef} className="relative min-h-0 flex-1 bg-sunken">
         <div
           ref={viewRef}
           className="absolute inset-0 flex touch-none select-none items-center justify-center overflow-hidden py-4 pl-16 pr-4 sm:px-20 sm:py-6"
@@ -514,7 +514,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
             }}
           >
             <div
-              className="absolute inset-0 overflow-hidden rounded-lg shadow-sm ring-1 ring-black/5 will-change-transform dark:ring-white/10"
+              className="absolute inset-0 overflow-hidden rounded-lg shadow-sm ring-1 ring-edge will-change-transform"
               style={{
                 transform: `matrix(${viewport.transform.scale}, 0, 0, ${viewport.transform.scale}, ${viewport.transform.x}, ${viewport.transform.y})`,
                 transformOrigin: '0 0',
@@ -534,7 +534,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
           </div>
         </div>
         {isLoading && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center text-sm text-gray-500 dark:text-gray-400">
+          <div className="absolute inset-0 z-20 flex items-center justify-center text-sm text-fg-muted">
             正在载入图片...
           </div>
         )}
@@ -556,11 +556,11 @@ function MaskEditor({ imageId }: { imageId: string }) {
       {/* 底部说明与操作 */}
       <div className="flex flex-none items-center justify-between gap-3 px-3 py-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-1.5 pl-1">
-          <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">编辑遮罩</span>
+          <span className="text-sm font-semibold text-fg">编辑遮罩</span>
           <span className="relative inline-flex" {...infoTooltip.handlers}>
             <button
               type="button"
-              className="flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-white/[0.08] dark:hover:text-gray-300"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
               aria-label="遮罩编辑说明"
               onClick={infoTooltip.show}
             >
@@ -568,7 +568,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </button>
-            <ViewportTooltip visible={infoTooltip.visible} className="w-64 leading-5">
+            <ViewportTooltip visible={infoTooltip.visible} className="w-64">
               <p>根据官方文档说明，此功能仅基于提示词，无法完全控制模型编辑区域。</p>
               <p className="mt-1.5">建议附加类似“只编辑遮罩区域”的提示词以提升模型指令遵循程度。</p>
             </ViewportTooltip>
@@ -576,14 +576,14 @@ function MaskEditor({ imageId }: { imageId: string }) {
         </div>
         <div className="flex flex-none items-center gap-2">
           {hasMask && (
-            <button onClick={handleRemoveMask} disabled={isSaving} className="flex h-10 items-center rounded-xl bg-gray-100 px-4 text-sm font-medium text-gray-700 transition hover:bg-red-500/[0.1] hover:text-red-600 disabled:opacity-50 dark:bg-white/[0.08] dark:text-gray-300 dark:hover:bg-red-500/20 dark:hover:text-red-400">
+            <button onClick={handleRemoveMask} disabled={isSaving} className="flex h-10 items-center rounded-xl bg-fill px-4 text-sm font-medium text-fg-body transition hover:bg-red-500/[0.1] hover:text-red-600 disabled:opacity-50 dark:hover:bg-red-500/[0.16] dark:hover:text-red-400">
               移除遮罩
             </button>
           )}
           <button
             onClick={handleSave}
             disabled={!isReady || isSaving}
-            className="flex h-10 items-center gap-1.5 rounded-xl bg-blue-500 px-4 text-sm font-medium text-white shadow-sm transition hover:bg-blue-600 active:bg-blue-700 disabled:opacity-50"
+            className="flex h-10 items-center gap-1.5 rounded-xl btn-primary px-4 text-sm font-medium shadow-sm transition active:bg-blue-700 disabled:opacity-50"
           >
             <CheckIcon />
             {isSaving ? '保存中...' : '保存'}

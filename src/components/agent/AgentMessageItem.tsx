@@ -58,18 +58,18 @@ function ChatImageThumb({ imageId, imageIndex, maskImageId, round }: { imageId: 
   return (
     <div
       className={`relative h-16 w-16 shrink-0 overflow-hidden rounded-lg shadow-sm cursor-pointer transition-opacity hover:opacity-90 ${
-        maskImageId || commentCount > 0 ? 'border-2 border-blue-500' : 'border border-gray-200 dark:border-white/[0.08]'
+        maskImageId || commentCount > 0 ? 'border-2 border-blue-500' : 'border border-line'
       }`}
       onClick={() => setLightboxImageId(imageId, round.inputImageIds, round.prompt, {}, { type: 'history', maskTargetImageId: round.maskTargetImageId ?? round.inputImageIds[0], maskImageId: round.maskImageId })}
     >
-      {src ? <img src={src} className="h-full w-full object-cover" alt="" /> : <div className="h-full w-full bg-gray-100 dark:bg-white/[0.04]" />}
+      {src ? <img src={src} className="h-full w-full object-cover" alt="" /> : <div className="h-full w-full bg-fill" />}
       {maskImageId && (
         <span className="absolute left-1 top-1 z-10 rounded bg-blue-500/90 px-1.5 py-0.5 text-[8px] font-bold leading-none tracking-wider text-white backdrop-blur-sm pointer-events-none">
           MASK
         </span>
       )}
       {commentCount > 0 && <CommentBadge count={commentCount} className={maskImageId ? 'left-1 top-[18px]' : 'left-1 top-1'} />}
-      <span className="absolute bottom-1 left-1 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-black/55 text-[9px] font-semibold text-white backdrop-blur-sm pointer-events-none">
+      <span className="absolute bottom-1 left-1 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-scrim text-[9px] font-semibold text-white backdrop-blur-sm pointer-events-none">
         {imageIndex + 1}
       </span>
     </div>
@@ -87,7 +87,7 @@ function AgentStreamingCursor() {
 
 function AgentWebSearchInlineStatus({ status }: { status: AgentWebSearchStatus }) {
   return (
-    <span className="inline-flex text-sm font-medium text-gray-500 dark:text-gray-400">
+    <span className="inline-flex text-sm font-medium text-fg-muted">
       <span className={status.completed ? undefined : 'agent-web-search-running-text'}>{status.text}</span>
     </span>
   )
@@ -253,13 +253,13 @@ export function AgentMessageItem({
         <article
           className={`relative flex min-w-[16rem] max-w-full flex-col rounded-2xl p-4 transition-all duration-200 ${
             isAssistant
-              ? 'bg-black/[0.04] dark:bg-white/[0.06] border border-transparent rounded-tl-sm hover:bg-black/[0.07] dark:hover:bg-white/[0.08]'
-              : `bg-gray-100 dark:bg-[#2A2D31] rounded-tr-sm ${isEditing ? 'ring-2 ring-blue-500/50 dark:ring-blue-400/50' : ''}`
+              ? 'bg-fill border border-transparent rounded-tl-sm hover:bg-fill-hover'
+              : `bg-gray-100 dark:bg-gray-800 rounded-tr-sm ${isEditing ? 'ring-2 ring-blue-500/50 dark:ring-blue-400/50' : ''}`
           }`}
         >
-          <div className="mb-2 flex items-center justify-between gap-4 text-sm text-gray-500 dark:text-gray-400">
+          <div className="mb-2 flex items-center justify-between gap-4 text-sm text-fg-muted">
             <span className="font-medium">
-              <span className={isAssistant ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-gray-700 dark:text-gray-200 font-semibold'}>{isAssistant ? 'Agent' : '用户'}</span> <span className="opacity-60 font-normal ml-1">· 第 {round?.index ?? '?'} 轮</span>
+              <span className={isAssistant ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-fg-body font-semibold'}>{isAssistant ? 'Agent' : '用户'}</span> <span className="opacity-60 font-normal ml-1">· 第 {round?.index ?? '?'} 轮</span>
             </span>
           </div>
 
@@ -294,12 +294,12 @@ export function AgentMessageItem({
                       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-[18px] h-[18px] mt-[1.5px] flex-shrink-0">
                         <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
                       </svg>
-                      <div className="whitespace-pre-wrap text-[14px] leading-relaxed break-words font-medium">
+                      <div className="whitespace-pre-wrap text-sm leading-relaxed break-words font-medium">
                         {mainErr}
                       </div>
                     </div>
                     {hints.length > 0 && (
-                      <div className="pl-[26px] mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed text-gray-500 dark:text-gray-400 break-words opacity-90">
+                      <div className="pl-[26px] mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-fg-muted break-words opacity-90">
                         <span className="font-medium">提示：</span>{hints.join('\n提示：')}
                       </div>
                     )}
@@ -311,7 +311,7 @@ export function AgentMessageItem({
               </ViewportTooltip>
             </div>
           ) : (
-            <div data-selectable-text className={`text-[15px] leading-relaxed text-gray-800 dark:text-gray-100 ${!isAssistant ? 'select-text' : ''}`}>
+            <div data-selectable-text className={`text-[15px] leading-relaxed text-fg ${!isAssistant ? 'select-text' : ''}`}>
               {isAssistant ? (
                 <>
                   {assistantBlocks.length > 0 ? assistantBlocks.map((block, blockIndex) => {
@@ -326,7 +326,7 @@ export function AgentMessageItem({
                     }
                     if (block.type === 'deleted-image-task') {
                       return (
-                        <div key={block.key} className="mt-4 w-full min-w-[16rem] max-w-sm rounded-xl bg-gray-50/50 dark:bg-white/[0.02] border border-dashed border-gray-200 dark:border-white/[0.08] p-4 flex min-h-[120px] flex-col items-center justify-center text-gray-400 dark:text-gray-500" onClick={(e) => e.stopPropagation()}>
+                        <div key={block.key} className="mt-4 w-full min-w-[16rem] max-w-sm rounded-xl bg-fill-subtle border border-dashed border-line p-4 flex min-h-[120px] flex-col items-center justify-center text-fg-faint" onClick={(e) => e.stopPropagation()}>
                           <TrashIcon className="w-6 h-6 mb-2 opacity-50" />
                           <span className="text-xs">[Image Removed]</span>
                         </div>
@@ -349,7 +349,7 @@ export function AgentMessageItem({
               ) : parts.some((part) => part.type === 'mention') ? (
                 <div className="whitespace-pre-wrap break-words">
                   {parts.map((part, i) =>
-                    part.type === 'text' ? <span key={i}>{part.text}</span> : <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-blue-100/50 text-blue-700 dark:bg-blue-500/30 dark:text-blue-300 text-xs font-medium mx-0.5 align-baseline">{part.text}</span>,
+                    part.type === 'text' ? <span key={i}>{part.text}</span> : <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-tint-blue-strong text-blue-700 dark:text-blue-300 text-xs font-medium mx-0.5 align-baseline">{part.text}</span>,
                   )}
                 </div>
               ) : (
@@ -363,7 +363,7 @@ export function AgentMessageItem({
           <div className={`mt-2 flex w-full min-w-fit items-center justify-between gap-3 px-1 transition-opacity duration-200 ${isEditing || hasBranches ? 'opacity-100' : 'opacity-100 lg:opacity-0 lg:group-hover:opacity-100'}`} onClick={(e) => e.stopPropagation()}>
             <div className="flex min-w-0 items-center gap-2">
               {isEditing && (
-                <div className="inline-flex items-center rounded-md bg-blue-100 px-2 py-1 text-xs text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">
+                <div className="inline-flex items-center rounded-md bg-tint-blue-strong px-2 py-1 text-xs text-blue-700 dark:text-blue-300">
                   <span className="truncate">正在编辑</span>
                   <AgentActionButton
                     tooltip="取消编辑"
@@ -378,13 +378,13 @@ export function AgentMessageItem({
                 </div>
               )}
             </div>
-            <div className="flex items-center gap-2 ml-auto text-gray-400">
+            <div className="flex items-center gap-2 ml-auto text-fg-faint">
               {round && renderBranchControls(round, message.role, siblingRounds)}
               {isStreamingAssistant ? null : isAssistant ? (
                 <>
                   <AgentActionButton
                     tooltip="复制输出文本"
-                    className={`p-1.5 rounded-md transition-colors ${message.content.trim() ? 'text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:text-gray-200 dark:hover:bg-white/[0.06]' : 'text-gray-300 dark:text-gray-600 opacity-50 cursor-not-allowed'}`}
+                    className={`p-1.5 rounded-md transition-colors ${message.content.trim() ? 'text-fg-faint hover:text-fg-body hover:bg-fill' : 'text-fg-disabled opacity-50 cursor-not-allowed'}`}
                     disabled={!message.content.trim()}
                     onClick={() => {
                       void handleCopyMessage(getAgentAssistantCopyContent(message.content, assistantBlocks), '输出文本已复制', '复制输出文本失败')
@@ -394,7 +394,7 @@ export function AgentMessageItem({
                   </AgentActionButton>
                   <AgentActionButton
                     tooltip="重新生成"
-                    className="p-1.5 rounded-md text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors"
+                    className="p-1.5 rounded-md text-fg-faint hover:text-blue-500 hover:bg-tint-blue transition-colors"
                     onClick={() => {
                       if (round) void retryAgentMessage(conversation.id, round.id, 'assistant')
                     }}
@@ -404,7 +404,7 @@ export function AgentMessageItem({
                   {!privacyMode && (
                     <AgentActionButton
                       tooltip={allRoundTasksFavorited ? '编辑收藏夹' : '收藏所有图片'}
-                      className={`p-1.5 rounded-md transition-colors ${hasRoundFavoriteTasks ? (allRoundTasksFavorited ? 'text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-500/10' : 'text-gray-400 hover:text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-500/10') : 'text-gray-300 dark:text-gray-600 opacity-50 cursor-not-allowed'}`}
+                      className={`p-1.5 rounded-md transition-colors ${hasRoundFavoriteTasks ? (allRoundTasksFavorited ? 'text-yellow-500 hover:bg-tint-yellow' : 'text-fg-faint hover:text-yellow-500 hover:bg-tint-yellow') : 'text-fg-disabled opacity-50 cursor-not-allowed'}`}
                       disabled={!hasRoundFavoriteTasks}
                       onClick={() => {
                         if (!hasRoundFavoriteTasks) return
@@ -416,7 +416,7 @@ export function AgentMessageItem({
                   )}
                   <AgentActionButton
                     tooltip="下载所有图片"
-                    className={`p-1.5 rounded-md transition-colors ${hasRoundTasks ? 'text-gray-400 hover:text-green-500 hover:bg-green-50 dark:hover:bg-green-500/10' : 'text-gray-300 dark:text-gray-600 opacity-50 cursor-not-allowed'}`}
+                    className={`p-1.5 rounded-md transition-colors ${hasRoundTasks ? 'text-fg-faint hover:text-green-500 hover:bg-tint-green' : 'text-fg-disabled opacity-50 cursor-not-allowed'}`}
                     disabled={!hasRoundTasks}
                     onClick={handleDownloadRoundImages}
                   >
@@ -436,7 +436,7 @@ export function AgentMessageItem({
                 <>
                   <AgentActionButton
                     tooltip="复制提示词"
-                    className="p-1.5 rounded-md hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-200/50 dark:hover:bg-white/[0.04] transition-colors"
+                    className="p-1.5 rounded-md hover:text-fg-body hover:bg-fill transition-colors"
                     onClick={() => {
                       // 与画廊一致，复制实际发送给接口的文字
                       void handleCopyMessage(round ? replaceAgentPromptImageReferencesForApi(message.content, round, getAgentRoundPath(conversation, round.id), tasks) : message.content)
@@ -446,7 +446,7 @@ export function AgentMessageItem({
                   </AgentActionButton>
                   <AgentActionButton
                     tooltip="重新发送"
-                    className="p-1.5 rounded-md hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors"
+                    className="p-1.5 rounded-md hover:text-blue-500 hover:bg-tint-blue transition-colors"
                     onClick={() => {
                       if (round) void retryAgentMessage(conversation.id, round.id, 'user')
                     }}
@@ -455,7 +455,7 @@ export function AgentMessageItem({
                   </AgentActionButton>
                   <AgentActionButton
                     tooltip="编辑"
-                    className="p-1.5 rounded-md hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-200/50 dark:hover:bg-white/[0.04] transition-colors"
+                    className="p-1.5 rounded-md hover:text-fg-body hover:bg-fill transition-colors"
                     onClick={() => {
                       if (round) void editAgentRoundMessage(conversation.id, round, message.content)
                     }}
@@ -490,11 +490,11 @@ export function AgentMessageItem({
       {card}
       {round.status === 'running' ? (
         <div className="mb-6 flex w-full flex-col items-start gap-2">
-          <article className="flex min-w-[16rem] max-w-[95%] flex-col rounded-2xl rounded-tl-sm border border-transparent bg-black/[0.04] p-4 dark:bg-white/[0.06] md:max-w-[85%] lg:max-w-[75%]">
-            <div className="mb-2 text-sm text-gray-500 dark:text-gray-400">
+          <article className="flex min-w-[16rem] max-w-[95%] flex-col rounded-2xl rounded-tl-sm border border-transparent bg-fill p-4 md:max-w-[85%] lg:max-w-[75%]">
+            <div className="mb-2 text-sm text-fg-muted">
               <span className="text-blue-600 dark:text-blue-400 font-semibold">Agent</span> <span className="ml-1 font-normal opacity-60">· 第 {round.index} 轮</span>
             </div>
-            <div className="inline-flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
+            <div className="inline-flex items-center gap-1.5 text-sm text-fg-muted">
               正在生成回复
               <span className="flex gap-1">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
@@ -506,7 +506,7 @@ export function AgentMessageItem({
           {controls}
         </div>
       ) : (
-        <div className="mb-6 flex items-center gap-2 px-1 text-sm text-gray-500">
+        <div className="mb-6 flex items-center gap-2 px-1 text-sm text-fg-muted">
           此分支暂无回复
           {controls}
         </div>

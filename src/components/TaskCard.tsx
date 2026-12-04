@@ -168,7 +168,7 @@ export default function TaskCard({
 
       <div
         ref={swipe.cardRef}
-        className={`relative bg-white dark:bg-gray-900 rounded-xl border overflow-hidden cursor-pointer touch-pan-y will-change-transform duration-200 hover:shadow-lg dark:hover:bg-gray-800/80 ${
+        className={`relative bg-card rounded-xl border overflow-hidden cursor-pointer touch-pan-y will-change-transform duration-200 hover:shadow-lg dark:hover:bg-gray-800/80 ${
           swipe.isSwiping ? '!bg-white dark:!bg-gray-900' : ''
         } ${
           !swipe.isSwiping ? 'transition-[box-shadow,border-color,background-color,transform]' : 'transition-[box-shadow,border-color,background-color]'
@@ -177,7 +177,7 @@ export default function TaskCard({
             ? 'border-blue-400 generating'
             : isSelected
             ? 'border-blue-500 shadow-md ring-2 ring-blue-500/50'
-            : 'border-gray-200 dark:border-white/[0.08] hover:border-gray-300 dark:hover:border-white/[0.18]'
+            : 'border-line hover:border-gray-300 dark:hover:border-white/[0.18]'
         }`}
         onClick={(e) => {
           if (swipe.shouldSuppressClick()) {
@@ -216,7 +216,7 @@ export default function TaskCard({
       )}
       <div className="flex h-40">
         {/* 左侧图片区域 */}
-        <div className="w-40 min-w-[10rem] h-full bg-gray-100 dark:bg-black/20 relative flex items-center justify-center overflow-hidden flex-shrink-0">
+        <div className="w-40 min-w-[10rem] h-full bg-sunken relative flex items-center justify-center overflow-hidden flex-shrink-0">
           {task.status === 'running' && streamPreviewSrc && (
             <>
               <img
@@ -236,7 +236,7 @@ export default function TaskCard({
           {task.status === 'running' && (!streamPreviewSrc || !streamPreviewLoaded) && (
             <div className="flex flex-col items-center gap-2">
               <SpinnerIcon className="w-8 h-8 text-blue-400 animate-spin" />
-              <span className="text-xs text-gray-400 dark:text-gray-500">生成中...</span>
+              <span className="text-xs text-fg-faint">生成中...</span>
             </div>
           )}
           {phase === 'recovering' && (
@@ -266,34 +266,34 @@ export default function TaskCard({
                 alt=""
               />
               {!outputWarning && outputSuccessCount > 1 && (
-                <span className="absolute bottom-1 right-1 bg-black/60 text-white text-xs px-1.5 py-0.5 rounded">
+                <span className="absolute bottom-1 right-1 bg-scrim-strong text-white text-xs px-1.5 py-0.5 rounded">
                   {outputSuccessCount}
                 </span>
               )}
             </>
           )}
           {task.status === 'done' && outputWarning && (
-            <div className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-center ${thumbSrc ? 'bg-black/60 text-yellow-300' : 'text-amber-600 dark:text-amber-400'}`}>
+            <div className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-center ${thumbSrc ? 'bg-scrim-strong text-yellow-300' : 'text-amber-600 dark:text-amber-400'}`}>
               <ExclamationIcon className="h-7 w-7" />
               <span className={`text-xs ${thumbSrc ? 'text-white' : ''}`}>{outputWarning}</span>
             </div>
           )}
           {task.status === 'done' && !thumbSrc && !outputWarning && (
-            <ImageIcon className="w-8 h-8 text-gray-300" />
+            <ImageIcon className="w-8 h-8 text-fg-disabled" />
           )}
           {/* 运行中显示耗时，完成后显示封面图比例与分辨率标签 */}
           <div className="absolute top-1.5 left-1.5 flex items-center gap-1">
             {phase !== 'done' || !coverRatio || !coverSize ? (
-              <span className="flex items-center gap-1 bg-black/50 text-white text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm font-mono">
+              <span className="flex items-center gap-1 bg-scrim text-white text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm font-mono">
                 <HistoryIcon className="w-3 h-3" />
                 {duration}
               </span>
             ) : (
               <>
-                <span className="bg-black/50 text-white text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm font-mono">
+                <span className="bg-scrim text-white text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm font-mono">
                   {coverRatio}
                 </span>
-                <span className="bg-black/50 text-white/90 text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm font-medium">
+                <span className="bg-scrim text-white/90 text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm font-medium">
                   {coverSize}
                 </span>
               </>
@@ -306,11 +306,11 @@ export default function TaskCard({
           <div className="flex-1 min-h-0 mb-2 overflow-hidden">
             {showPendingPrompt ? (
               <div className="leading-relaxed">
-                <p className="text-sm text-gray-700 dark:text-gray-300">正在生成……</p>
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">输入内容将在响应完成时接收</p>
+                <p className="text-sm text-fg-body">正在生成……</p>
+                <p className="mt-1 text-xs text-fg-muted">输入内容将在响应完成时接收</p>
               </div>
             ) : (
-              <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed line-clamp-3">
+              <p className="text-sm text-fg-body leading-relaxed line-clamp-3">
                 {getTaskPromptText(task.prompt, task.inputImageIds.length) || '(无提示词)'}
               </p>
             )}
@@ -327,8 +327,8 @@ export default function TaskCard({
             >
               {/* API Name */}
               {(task.apiProfileName || task.apiProvider) && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-gray-600 dark:text-gray-300 text-xs flex-shrink-0">
-                  <CodeIcon className="w-3 h-3 flex-shrink-0 text-gray-400" />
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-fg-secondary text-xs flex-shrink-0">
+                  <CodeIcon className="w-3 h-3 flex-shrink-0 text-fg-faint" />
                   <span className="truncate max-w-[8rem]">
                     {task.apiProfileName || task.apiProvider}
                   </span>
@@ -336,8 +336,8 @@ export default function TaskCard({
               )}
               {/* Model */}
               {showModel && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-gray-600 dark:text-gray-300 text-xs flex-shrink-0">
-                  <SparklesIcon className="w-3 h-3 flex-shrink-0 text-gray-400" />
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-fg-secondary text-xs flex-shrink-0">
+                  <SparklesIcon className="w-3 h-3 flex-shrink-0 text-fg-faint" />
                   <span className="truncate max-w-[8rem]">
                     {task.apiModel}
                   </span>
@@ -345,7 +345,7 @@ export default function TaskCard({
               )}
               {/* Mask */}
               {task.maskImageId && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 text-xs flex-shrink-0">
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-tint-blue text-blue-600 dark:text-blue-400 text-xs flex-shrink-0">
                   <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                   </svg>
@@ -353,7 +353,7 @@ export default function TaskCard({
                 </span>
               )}
               {task.markupImageId && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 text-xs flex-shrink-0">
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-tint-blue text-blue-600 dark:text-blue-400 text-xs flex-shrink-0">
                   <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="8" strokeWidth={2} />
                   </svg>
@@ -369,59 +369,59 @@ export default function TaskCard({
               )}
               {/* Params: only show if not default or mismatch */}
               {task.params.aspect_ratio && task.params.aspect_ratio !== 'auto' && task.params.aspect_ratio !== 'custom' && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-xs flex-shrink-0">
-                  <span className="text-gray-400 dark:text-gray-500">比例</span>
-                  {ratioDisplay.isMismatch ? <ActualValueBadge value={ratioDisplay.displayValue} className="px-1 rounded-sm" tooltip="图片实际值" /> : <span className="text-gray-600 dark:text-gray-300">{ratioDisplay.displayValue}</span>}
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
+                  <span className="text-fg-faint">比例</span>
+                  {ratioDisplay.isMismatch ? <ActualValueBadge value={ratioDisplay.displayValue} className="px-1 rounded-sm" tooltip="图片实际值" /> : <span className="text-fg-secondary">{ratioDisplay.displayValue}</span>}
                 </span>
               )}
               {task.params.resolution && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-xs flex-shrink-0">
-                  <span className="text-gray-400 dark:text-gray-500">分辨率</span>
-                  {resolutionDisplay.isMismatch ? <ActualValueBadge value={resolutionDisplay.displayValue} className="px-1 rounded-sm" tooltip="图片实际值" /> : <span className="text-gray-600 dark:text-gray-300">{resolutionDisplay.displayValue}</span>}
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
+                  <span className="text-fg-faint">分辨率</span>
+                  {resolutionDisplay.isMismatch ? <ActualValueBadge value={resolutionDisplay.displayValue} className="px-1 rounded-sm" tooltip="图片实际值" /> : <span className="text-fg-secondary">{resolutionDisplay.displayValue}</span>}
                 </span>
               )}
               {task.params.thinking_level && task.params.thinking_level !== 'auto' && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-xs flex-shrink-0">
-                  <span className="text-gray-400 dark:text-gray-500">思考等级</span>
-                  <span className="text-gray-600 dark:text-gray-300">{task.params.thinking_level}</span>
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
+                  <span className="text-fg-faint">思考等级</span>
+                  <span className="text-fg-secondary">{task.params.thinking_level}</span>
                 </span>
               )}
               {(task.params.google_search || task.params.image_search) && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-xs flex-shrink-0">
-                  <span className="text-gray-400 dark:text-gray-500">搜索</span>
-                  <span className="text-gray-600 dark:text-gray-300">
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
+                  <span className="text-fg-faint">搜索</span>
+                  <span className="text-fg-secondary">
                     {[task.params.google_search ? 'Google Search' : null, task.params.image_search ? 'Image Search' : null].filter(Boolean).join(' · ')}
                   </span>
                 </span>
               )}
               {showQuality && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-xs flex-shrink-0">
-                  <span className="text-gray-400 dark:text-gray-500">质量</span>
-                  {qualityDisplay.isMismatch ? <ActualValueBadge value={qualityDisplay.displayValue} className="px-1 rounded-sm" /> : <span className="text-gray-600 dark:text-gray-300">{qualityDisplay.displayValue}</span>}
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
+                  <span className="text-fg-faint">质量</span>
+                  {qualityDisplay.isMismatch ? <ActualValueBadge value={qualityDisplay.displayValue} className="px-1 rounded-sm" /> : <span className="text-fg-secondary">{qualityDisplay.displayValue}</span>}
                 </span>
               )}
               {showComplexity && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-xs flex-shrink-0">
-                  <span className="text-gray-400 dark:text-gray-500">复杂度</span>
-                  <span className="text-gray-600 dark:text-gray-300">{task.params.complexity}</span>
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
+                  <span className="text-fg-faint">复杂度</span>
+                  <span className="text-fg-secondary">{task.params.complexity}</span>
                 </span>
               )}
               {showSize && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-xs flex-shrink-0">
-                  <span className="text-gray-400 dark:text-gray-500">尺寸</span>
-                  {sizeDisplay.isMismatch ? <ActualValueBadge value={sizeDisplay.displayValue} className="px-1 rounded-sm" tooltip="图片实际值" /> : <span className="text-gray-600 dark:text-gray-300">{sizeDisplay.displayValue}</span>}
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
+                  <span className="text-fg-faint">尺寸</span>
+                  {sizeDisplay.isMismatch ? <ActualValueBadge value={sizeDisplay.displayValue} className="px-1 rounded-sm" tooltip="图片实际值" /> : <span className="text-fg-secondary">{sizeDisplay.displayValue}</span>}
                 </span>
               )}
               {showFormat && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-xs flex-shrink-0">
-                  <span className="text-gray-400 dark:text-gray-500">格式</span>
-                  {formatDisplay.isMismatch ? <ActualValueBadge value={formatDisplay.displayValue} className="px-1 rounded-sm" /> : <span className="text-gray-600 dark:text-gray-300">{formatDisplay.displayValue}</span>}
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
+                  <span className="text-fg-faint">格式</span>
+                  {formatDisplay.isMismatch ? <ActualValueBadge value={formatDisplay.displayValue} className="px-1 rounded-sm" /> : <span className="text-fg-secondary">{formatDisplay.displayValue}</span>}
                 </span>
               )}
               {showN && (
-                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-xs flex-shrink-0">
-                  <span className="text-gray-400 dark:text-gray-500">数量</span>
-                  {nDisplay.isMismatch ? <ActualValueBadge value={nDisplay.displayValue} className="px-1 rounded-sm" /> : <span className="text-gray-600 dark:text-gray-300">{nDisplay.displayValue}</span>}
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-fill text-xs flex-shrink-0">
+                  <span className="text-fg-faint">数量</span>
+                  {nDisplay.isMismatch ? <ActualValueBadge value={nDisplay.displayValue} className="px-1 rounded-sm" /> : <span className="text-fg-secondary">{nDisplay.displayValue}</span>}
                 </span>
               )}
             </div>
@@ -439,7 +439,7 @@ export default function TaskCard({
                 <TooltipButton
                   tooltip="重试任务"
                   onClick={() => retryTask(task)}
-                  className="p-1.5 rounded-md hover:bg-blue-50 dark:hover:bg-blue-950/30 text-gray-400 hover:text-blue-500 transition"
+                  className="p-1.5 rounded-md hover:bg-tint-blue text-fg-faint hover:text-blue-500 transition"
                 >
                   <RefreshIcon className="w-4 h-4" />
                 </TooltipButton>
@@ -450,8 +450,8 @@ export default function TaskCard({
                   onClick={() => openFavoritePicker([task.id])}
                   className={`p-1.5 rounded-md transition ${
                     task.isFavorite
-                      ? 'text-yellow-400 hover:bg-yellow-50 dark:hover:bg-yellow-500/10'
-                      : 'text-gray-400 hover:text-yellow-400 hover:bg-yellow-50 dark:hover:bg-yellow-500/10'
+                      ? 'text-yellow-400 hover:bg-tint-yellow'
+                      : 'text-fg-faint hover:text-yellow-400 hover:bg-tint-yellow'
                   }`}
                 >
                   <FavoriteIcon filled={task.isFavorite} className="w-4 h-4" />
@@ -460,7 +460,7 @@ export default function TaskCard({
               <TooltipButton
                 tooltip="复用配置"
                 onClick={onReuse}
-                className="p-1.5 rounded-md hover:bg-blue-50 dark:hover:bg-blue-950/30 text-gray-400 hover:text-blue-500 transition"
+                className="p-1.5 rounded-md hover:bg-tint-blue text-fg-faint hover:text-blue-500 transition"
               >
                 <svg
                   className="w-4 h-4"
@@ -479,7 +479,7 @@ export default function TaskCard({
               <TooltipButton
                 tooltip="编辑输出"
                 onClick={onEditOutputs}
-                className="p-1.5 rounded-md hover:bg-green-50 dark:hover:bg-green-950/30 text-gray-400 hover:text-green-500 transition disabled:opacity-30"
+                className="p-1.5 rounded-md hover:bg-tint-green text-fg-faint hover:text-green-500 transition disabled:opacity-30"
                 disabled={!task.outputImages?.length}
               >
                 <EditIcon className="w-4 h-4" />
@@ -487,7 +487,7 @@ export default function TaskCard({
               <TooltipButton
                 tooltip="删除任务"
                 onClick={onDelete}
-                className="p-1.5 rounded-md hover:bg-red-500/[0.1] dark:hover:bg-red-500/[0.16] text-gray-400 hover:text-red-600 transition"
+                className="p-1.5 rounded-md hover:bg-red-500/[0.1] dark:hover:bg-red-500/[0.16] text-fg-faint hover:text-red-600 transition"
               >
                 <TrashIcon className="w-4 h-4" />
               </TooltipButton>

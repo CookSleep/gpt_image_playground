@@ -103,7 +103,7 @@ describe('图片结果参数', () => {
     expect(result.detail.textContent).toContain('分辨率1K|2K')
     expect(result.task.params).toMatchObject({ aspect_ratio: '16:9', resolution: '1K' })
     const badge = Array.from(result.card.querySelectorAll('[role="button"]')).find((item) => item.textContent === '2K')!
-    expect(badge.className).toContain('bg-yellow-100')
+    expect(badge.className).toContain('bg-tint-yellow-strong')
     await act(async () => badge.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     expect(result.card.querySelector('[role="tooltip"]')?.textContent).toBe('图片实际值')
   })
@@ -115,7 +115,7 @@ describe('图片结果参数', () => {
     expect(result.detail.textContent).toContain('分辨率2K')
     expect(result.detail.textContent).not.toContain('2K|2K')
     const badge = Array.from(result.detail.querySelectorAll('[role="button"]')).find((item) => item.textContent === '3:2')!
-    expect(badge.className).not.toContain('bg-yellow-100')
+    expect(badge.className).not.toContain('bg-tint-yellow-strong')
   })
 
   it.each([
@@ -167,7 +167,7 @@ describe('图片结果参数', () => {
     const result = await renderImages({ params, apiModel: profile.model, actualParams: { size: resolution } })
     expect(result.card.textContent).toContain('尺寸2496x1664')
     expect(result.card.textContent).toContain('分辨率2K')
-    const highlighted = Array.from(result.card.querySelectorAll('.bg-yellow-100')).map((item) => item.textContent)
+    const highlighted = Array.from(result.card.querySelectorAll('.bg-tint-yellow-strong')).map((item) => item.textContent)
     expect(highlighted).toEqual(resolution === '1K' ? ['2K'] : [])
     expect(result.detail.textContent).toContain(resolution === '1K' ? '分辨率1K|2K' : '分辨率2K')
   })
@@ -177,7 +177,7 @@ describe('图片结果参数', () => {
     const settings = normalizeSettings({ profiles: [profile], activeProfileId: profile.id })
     const params = normalizeParamsForSettings({ ...DEFAULT_PARAMS, aspect_ratio: 'custom', size: '1024x1024' }, settings)
     const result = await renderImages({ params, apiModel: profile.model })
-    expect(result.card.querySelector('.bg-yellow-100')?.textContent).toBe('2496x1664')
+    expect(result.card.querySelector('.bg-tint-yellow-strong')?.textContent).toBe('2496x1664')
     expect(result.detail.textContent).toContain('尺寸1024x1024|2496x1664')
     expect(result.detail.textContent).not.toContain('分辨率')
   })

@@ -32,7 +32,7 @@ function Pagination({ imageIndex, setImageIndex, count }: PaginationProps & { co
     <>
       <button
         onClick={() => setImageIndex((imageIndex - 1 + count) % count)}
-        className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-black/30 text-white hover:bg-black/50 transition"
+        className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-scrim text-white hover:bg-scrim-strong transition"
       >
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
@@ -40,13 +40,13 @@ function Pagination({ imageIndex, setImageIndex, count }: PaginationProps & { co
       </button>
       <button
         onClick={() => setImageIndex((imageIndex + 1) % count)}
-        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-black/30 text-white hover:bg-black/50 transition"
+        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-scrim text-white hover:bg-scrim-strong transition"
       >
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
         </svg>
       </button>
-      <span className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-black/50 text-white text-xs px-2 py-0.5 rounded-full">
+      <span className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-scrim text-white text-xs px-2 py-0.5 rounded-full">
         {imageIndex + 1} / {count}
       </span>
     </>
@@ -140,7 +140,7 @@ export default function TaskMediaViewer({
   }
 
   return (
-    <div className="md:w-1/2 w-full h-64 md:h-auto bg-gray-100 dark:bg-black/20 relative flex items-center justify-center flex-shrink-0 min-h-[16rem]">
+    <div className="md:w-1/2 w-full h-64 md:h-auto bg-sunken relative flex items-center justify-center flex-shrink-0 min-h-[16rem]">
       {task.status === 'done' && outputLen > 0 && (
         <div className="absolute right-3 top-[15px] z-20 flex items-center gap-1.5">
           {currentOutputSlot && outputLen > 1 && (
@@ -156,7 +156,7 @@ export default function TaskMediaViewer({
                   action: () => removeTaskOutput(task.id, currentOutputSlot),
                 })
               }}
-              className="flex items-center justify-center px-1.5 py-0.5 bg-black/50 text-white rounded backdrop-blur-sm hover:bg-black/70 hover:text-red-400 transition-colors focus:outline-none focus:ring-1 focus:ring-white/50"
+              className="flex items-center justify-center px-1.5 py-0.5 bg-scrim text-white rounded backdrop-blur-sm hover:bg-scrim-strong hover:text-red-400 transition-colors focus:outline-none focus:ring-1 focus:ring-white/50"
             >
               <TrashIcon className="h-4 w-4" />
             </TooltipButton>
@@ -166,7 +166,7 @@ export default function TaskMediaViewer({
               tooltip="下载图片"
               wrapperClassName="relative group flex"
               onClick={(e) => void downloadOutput(e)}
-              className="flex items-center justify-center px-1.5 py-0.5 bg-black/50 text-white rounded backdrop-blur-sm hover:bg-black/70 transition focus:outline-none focus:ring-1 focus:ring-white/50"
+              className="flex items-center justify-center px-1.5 py-0.5 bg-scrim text-white rounded backdrop-blur-sm hover:bg-scrim-strong transition focus:outline-none focus:ring-1 focus:ring-white/50"
             >
               <DownloadIcon className="h-4 w-4" />
             </TooltipButton>
@@ -177,7 +177,7 @@ export default function TaskMediaViewer({
               wrapperClassName="relative group flex"
               stopPropagation
               onClick={() => void downloadBatch('task-detail-all')}
-              className="flex items-center justify-center pl-1.5 pr-2 py-0.5 gap-0.5 bg-black/50 text-white rounded backdrop-blur-sm hover:bg-black/70 transition focus:outline-none focus:ring-1 focus:ring-white/50"
+              className="flex items-center justify-center pl-1.5 pr-2 py-0.5 gap-0.5 bg-scrim text-white rounded backdrop-blur-sm hover:bg-scrim-strong transition focus:outline-none focus:ring-1 focus:ring-white/50"
             >
               <DownloadIcon className="h-4 w-4" />
               <span className="text-[9px] font-bold leading-none mt-[1px]">ALL</span>
@@ -199,16 +199,16 @@ export default function TaskMediaViewer({
           <div data-selectable-text className="absolute left-4 top-[15px] flex items-center gap-1.5">
             {imageRatio && imageSize ? (
               <>
-                <span className="bg-black/50 text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
+                <span className="bg-scrim text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
                   {imageRatio}
                 </span>
-                <span className="bg-black/50 text-white/90 text-xs px-2 py-0.5 rounded backdrop-blur-sm font-medium">
+                <span className="bg-scrim text-white/90 text-xs px-2 py-0.5 rounded backdrop-blur-sm font-medium">
                   {imageSize}
                 </span>
               </>
             ) : (
               duration && (
-                <span className="flex items-center gap-1 bg-black/50 text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
+                <span className="flex items-center gap-1 bg-scrim text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
                   <HistoryIcon className="w-3 h-3" />
                   {duration}
                 </span>
@@ -221,7 +221,7 @@ export default function TaskMediaViewer({
               tooltip="下载原图"
               wrapperClassName="absolute bottom-4 right-4 z-20 flex"
               onClick={(e) => void downloadOutput(e, true)}
-              className="flex items-center justify-center gap-0.5 rounded bg-black/50 py-0.5 pl-1.5 pr-2 text-white backdrop-blur-sm transition hover:bg-black/70 focus:outline-none focus:ring-1 focus:ring-white/50"
+              className="flex items-center justify-center gap-0.5 rounded bg-scrim py-0.5 pl-1.5 pr-2 text-white backdrop-blur-sm transition hover:bg-scrim-strong focus:outline-none focus:ring-1 focus:ring-white/50"
             >
               <DownloadIcon className="h-4 w-4" />
               <span className="text-[9px] font-bold leading-none mt-[1px] uppercase">orig</span>
@@ -243,14 +243,14 @@ export default function TaskMediaViewer({
               <LinkIcon className="h-4 w-4" />{rawImageUrls.length > 1 ? `查看图片链接（${rawImageUrls.length}）` : '复制图片链接'}
             </button>
           ) : (
-            <p className="mt-2 line-clamp-[8] whitespace-pre-line text-sm leading-6 break-words">{currentOutputError}</p>
+            <p className="mt-2 line-clamp-[8] whitespace-pre-line text-sm leading-relaxed break-words">{currentOutputError}</p>
           )}
           <Pagination count={outputLen} imageIndex={imageIndex} setImageIndex={setImageIndex} />
         </div>
       )}
       {(phase === 'running' || phase === 'recovering') && (
         <>
-          <div className="absolute left-4 top-4 flex items-center gap-1 bg-black/50 text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
+          <div className="absolute left-4 top-4 flex items-center gap-1 bg-scrim text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
             <HistoryIcon className="w-3 h-3" />
             {duration}
           </div>
@@ -288,7 +288,7 @@ export default function TaskMediaViewer({
         <div className="w-full max-w-md px-4 text-center">
           <ExclamationIcon className="w-10 h-10 text-red-400 mx-auto mb-2" />
           <p
-            className="overflow-hidden whitespace-pre-line text-sm leading-6 text-red-500 break-words"
+            className="overflow-hidden whitespace-pre-line text-sm leading-relaxed text-red-500 break-words"
             style={{
               display: '-webkit-box',
               WebkitBoxOrient: 'vertical',
@@ -314,7 +314,7 @@ export default function TaskMediaViewer({
                   dismissAllTooltips()
                   onShowResponse()
                 }}
-                className="inline-flex items-center justify-center rounded-full border border-purple-200/80 bg-purple-50 px-3 py-1.5 text-purple-600 transition hover:bg-purple-100 dark:border-purple-500/20 dark:bg-purple-500/10 dark:text-purple-400 dark:hover:bg-purple-500/20"
+                className="inline-flex items-center justify-center rounded-full border border-purple-200/80 bg-tint-purple px-3 py-1.5 text-purple-600 transition hover:bg-tint-purple-strong dark:border-purple-500/20 dark:text-purple-400"
               >
                 <CodeIcon className="h-4 w-4" />
               </TooltipButton>
@@ -331,7 +331,7 @@ export default function TaskMediaViewer({
                     onShowUrls()
                   }
                 }}
-                className="inline-flex items-center justify-center rounded-full border border-green-200/80 bg-green-50 px-3 py-1.5 text-green-600 transition hover:bg-green-100 dark:border-green-500/20 dark:bg-green-500/10 dark:text-green-400 dark:hover:bg-green-500/20"
+                className="inline-flex items-center justify-center rounded-full border border-green-200/80 bg-tint-green px-3 py-1.5 text-green-600 transition hover:bg-tint-green-strong dark:border-green-500/20 dark:text-green-400"
               >
                 <LinkIcon className="h-4 w-4" />
               </TooltipButton>
@@ -341,7 +341,7 @@ export default function TaskMediaViewer({
                 tooltip="下载中间步骤图"
                 wrapperClassName="relative group"
                 onClick={() => void downloadBatch('task-detail-partial')}
-                className="inline-flex items-center justify-center rounded-full border border-amber-200/80 bg-amber-50 px-3 py-1.5 text-amber-600 transition hover:bg-amber-100 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-400 dark:hover:bg-amber-500/20"
+                className="inline-flex items-center justify-center rounded-full border border-amber-200/80 bg-tint-amber px-3 py-1.5 text-amber-600 transition hover:bg-tint-amber-strong dark:border-amber-500/20 dark:text-amber-400"
               >
                 <DownloadIcon className="h-4 w-4" />
               </TooltipButton>
@@ -353,7 +353,7 @@ export default function TaskMediaViewer({
                 retryTask(task)
                 setDetailTaskId(null)
               }}
-              className="inline-flex items-center justify-center rounded-full border border-blue-200/80 bg-white/80 px-3 py-1.5 text-blue-500 transition hover:bg-blue-50 dark:border-blue-400/20 dark:bg-white/[0.04] dark:hover:bg-blue-500/10"
+              className="inline-flex items-center justify-center rounded-full border border-blue-200/80 bg-white/80 px-3 py-1.5 text-blue-500 transition hover:bg-tint-blue dark:border-blue-400/20 dark:bg-white/[0.04] dark:hover:bg-tint-blue"
             >
               <RefreshIcon className="h-4 w-4" />
             </TooltipButton>

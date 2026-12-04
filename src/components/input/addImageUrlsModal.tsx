@@ -101,8 +101,8 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
         <div className="space-y-2">
           {failures.map((item) => (
             <div key={item.url} className="overflow-hidden rounded-lg text-xs leading-relaxed">
-              <div className="break-all bg-red-50 px-2 py-1 font-mono text-red-600 dark:bg-red-500/10 dark:text-red-400">{item.url}</div>
-              <div className="bg-black/[0.03] px-2 py-1 text-gray-500 dark:bg-white/[0.04] dark:text-gray-400">{item.reason}</div>
+              <div className="break-all bg-tint-red px-2 py-1 font-mono text-red-600 dark:text-red-400">{item.url}</div>
+              <div className="bg-fill-subtle px-2 py-1 text-fg-muted">{item.reason}</div>
             </div>
           ))}
         </div>
@@ -118,18 +118,18 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
       className="fixed inset-0 z-[70] flex items-center justify-center p-4"
       onClick={handleClose}
     >
-      <div className="absolute inset-0 bg-black/20 dark:bg-black/40 backdrop-blur-md animate-overlay-in" />
+      <div className="modal-backdrop" />
       <div
-        className="relative z-10 flex max-h-full w-full max-w-md flex-col rounded-3xl border border-white/50 bg-white/90 p-6 shadow-[0_8px_40px_rgb(0,0,0,0.12)] ring-1 ring-black/5 backdrop-blur-xl animate-confirm-in dark:border-white/[0.08] dark:bg-gray-900/90 dark:shadow-[0_8px_40px_rgb(0,0,0,0.4)] dark:ring-white/10"
+        className="relative z-10 flex max-h-full w-full max-w-md flex-col modal-panel p-6 animate-confirm-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="mb-2 flex shrink-0 items-center gap-2 text-base font-bold text-gray-800 dark:text-gray-100">
+        <h3 className="mb-2 flex shrink-0 items-center gap-2 text-base font-bold text-fg">
           <LinkIcon className="h-5 w-5 shrink-0 text-blue-500" />
           添加链接
         </h3>
         {/* 窗口较矮时只滚动说明和输入框，标题和按钮始终可见 */}
         <div className="custom-scrollbar -mx-2 min-h-0 overflow-y-auto overscroll-contain px-2">
-          <p className="mb-3 text-sm leading-relaxed text-gray-500 dark:text-gray-400 text-pretty">
+          <p className="mb-3 text-sm leading-relaxed text-fg-muted text-pretty">
             每行 1 个图片链接，按顺序添加为参考图，当前模型每次最多使用 {inputImageLimit} 张，超限图片会保留并置灰。原链接会随参考图保留，供只接受链接参考图的自定义服务商使用。
           </p>
           {/* 文本框文字透明，文字由下方同样排版的一层绘制，以便把出错行标红；不换行。
@@ -137,7 +137,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
           <div className="relative h-40">
             <div
               aria-hidden
-              className={`absolute inset-0 overflow-hidden whitespace-pre rounded-xl border border-transparent bg-black/[0.04] font-mono text-xs leading-relaxed text-gray-700 dark:bg-white/[0.06] dark:text-gray-200 ${progress ? 'opacity-60' : ''}`}
+              className={`absolute inset-0 overflow-hidden whitespace-pre rounded-xl border border-transparent bg-fill font-mono text-xs leading-relaxed text-fg-body ${progress ? 'opacity-60' : ''}`}
             >
               <div ref={highlightRef} className="px-3 py-2">
                 {text.split('\n').map((line, idx) => (
@@ -169,7 +169,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
               wrap="off"
               spellCheck={false}
               placeholder={'https://example.com/a.png\nhttps://example.com/b.jpg'}
-              className="custom-scrollbar absolute inset-0 h-full w-full resize-none rounded-xl border border-transparent bg-transparent px-3 py-2 font-mono text-xs leading-relaxed text-transparent caret-gray-700 outline-none transition placeholder:text-gray-400 focus:border-blue-300 dark:caret-gray-200 dark:placeholder:text-gray-500 dark:focus:border-blue-500/50"
+              className="custom-scrollbar absolute inset-0 h-full w-full resize-none rounded-xl border border-transparent bg-transparent px-3 py-2 font-mono text-xs leading-relaxed text-transparent caret-gray-700 outline-none transition placeholder:text-fg-faint focus:border-blue-300 dark:caret-gray-200 dark:focus:border-blue-500/50"
             />
           </div>
         </div>
@@ -177,14 +177,14 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
           <button
             onClick={handleClose}
             disabled={Boolean(progress)}
-            className="flex-1 py-2 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06] text-sm text-gray-600 dark:text-gray-400 hover:bg-black/[0.07] dark:hover:bg-white/[0.1] transition disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex-1 py-2 rounded-xl border border-transparent bg-fill text-sm text-fg-secondary hover:bg-fill-hover transition disabled:cursor-not-allowed disabled:opacity-60"
           >
             取消
           </button>
           <button
             onClick={() => void handleSubmit()}
             disabled={Boolean(progress)}
-            className="flex-1 py-2 rounded-xl bg-blue-500 text-sm font-medium text-white hover:bg-blue-600 transition disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex-1 py-2 rounded-xl btn-primary text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60"
           >
             {progress ? `添加中 ${progress.done}/${progress.total}` : '添加'}
           </button>

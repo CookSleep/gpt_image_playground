@@ -6,7 +6,7 @@ import { useStore } from '../../store'
 import { DatabaseIcon, ExternalLinkIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
 import { PathBox } from './saveDirMigration'
-import { SETTING_CARD_CLASS } from './settingFields'
+import { SETTING_BLOCK_BUTTON_CLASS, SETTING_CARD_CLASS } from './settingFields'
 
 /** 仅客户端：显示本地数据目录与占用空间，可更改数据目录 */
 export default function StorageInfoSection() {
@@ -61,7 +61,7 @@ export default function StorageInfoSection() {
       content: (
         <div className="space-y-3">
           <PathBox rows={[['原目录', change.from], ['新目录', change.to]]} />
-          <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+          <p className="text-xs leading-relaxed text-fg-muted">
             完成后会删除原目录。正在生成的任务会中断。
           </p>
         </div>
@@ -95,15 +95,15 @@ export default function StorageInfoSection() {
   return (
     <div className={`${SETTING_CARD_CLASS} space-y-4`}>
       <div className="flex items-center gap-2 mb-1">
-        <DatabaseIcon className="w-4 h-4 text-gray-700 dark:text-gray-300" />
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">本地存储</h4>
+        <DatabaseIcon className="w-4 h-4 text-fg-body" />
+        <h4 className="text-sm font-bold text-fg">本地存储</h4>
       </div>
       {error ? (
         <p className="text-xs text-red-500 dark:text-red-400 break-all">{error}</p>
       ) : (
-        <div className="space-y-2 text-xs text-gray-500 dark:text-gray-400">
+        <div className="space-y-2 text-xs text-fg-muted">
           <div className="break-all">
-            <span className="text-gray-600 dark:text-gray-300">数据目录：</span>
+            <span className="text-fg-secondary">数据目录：</span>
             <span className="select-text">{info?.dataDir ?? '读取中…'}</span>
             {info && (
               // 紧跟在路径末尾，与文字同高同色，悬停时才加深
@@ -111,7 +111,7 @@ export default function StorageInfoSection() {
                 tooltip="打开数据目录"
                 onClick={handleOpen}
                 wrapperClassName="relative ml-1 inline-flex align-[-2px]"
-                className="inline-flex text-gray-400 transition hover:text-blue-500 dark:text-gray-500 dark:hover:text-blue-400"
+                className="inline-flex text-fg-faint transition hover:text-blue-500 dark:hover:text-blue-400"
               >
                 <ExternalLinkIcon className="h-3.5 w-3.5" />
               </TooltipButton>
@@ -122,7 +122,7 @@ export default function StorageInfoSection() {
             <div className="flex flex-wrap gap-x-6 gap-y-1">
               {rows.map(([label, value]) => (
                 <span key={label}>
-                  <span className="text-gray-600 dark:text-gray-300">{label}：</span>
+                  <span className="text-fg-secondary">{label}：</span>
                   {value}
                 </span>
               ))}
@@ -134,7 +134,7 @@ export default function StorageInfoSection() {
       )}
       <button
         onClick={handleChange}
-        className="w-full rounded-xl bg-gray-100/80 px-4 py-2.5 text-sm font-medium text-gray-700 transition-all hover:bg-gray-200 hover:text-gray-900 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1] dark:hover:text-white flex items-center justify-center gap-2"
+        className={SETTING_BLOCK_BUTTON_CLASS}
       >
         更改数据目录
       </button>

@@ -81,7 +81,7 @@ export default function FontSettingField({ slot, label, description, mode, name,
   return (
     <div className="block">
       <div className="mb-1 flex items-center justify-between gap-3">
-        <span className="block text-sm text-gray-600 dark:text-gray-300">{label}</span>
+        <span className="block text-sm text-fg-secondary">{label}</span>
         <div className="w-28 shrink-0">
           <Select
             value={mode !== 'custom' && mode === deployFont.source ? 'default' : mode}
@@ -142,10 +142,10 @@ export default function FontSettingField({ slot, label, description, mode, name,
             aria-autocomplete="list"
             aria-controls={listId}
             aria-activedescendant={showList && activeIdx >= 0 ? `${listId}-${activeIdx}` : undefined}
-            className="w-full rounded-xl border border-transparent bg-black/[0.04] px-3 py-1.5 text-xs text-gray-700 outline-none transition focus:border-blue-300 dark:bg-white/[0.06] dark:text-gray-200 dark:focus:border-blue-500/50"
+            className="w-full rounded-xl border border-transparent bg-fill px-3 py-1.5 text-xs text-fg-body outline-none transition focus:border-blue-300 dark:focus:border-blue-500/50"
           />
           {showList && (
-            <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-black/5 dark:bg-gray-800 dark:ring-white/10">
+            <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl bg-popover shadow-lg ring-1 ring-edge">
               <ul
                 ref={listRef}
                 id={listId}
@@ -164,7 +164,7 @@ export default function FontSettingField({ slot, label, description, mode, name,
                       pick(family)
                     }}
                     onMouseEnter={() => setActiveIdx(idx)}
-                    className={`cursor-pointer truncate rounded-lg px-3 py-1.5 text-sm text-gray-700 dark:text-gray-200 ${idx === activeIdx ? 'bg-black/[0.05] dark:bg-white/[0.08]' : ''}`}
+                    className={`cursor-pointer truncate rounded-lg px-3 py-1.5 text-sm text-fg-body ${idx === activeIdx ? 'bg-fill-hover' : ''}`}
                     style={optionStyle({ source: 'custom', name: family })}
                   >
                     {family}
@@ -176,12 +176,12 @@ export default function FontSettingField({ slot, label, description, mode, name,
         </div>
       )}
       <div
-        className="mb-1.5 truncate rounded-xl bg-black/[0.02] px-3 py-2 text-sm text-gray-700 dark:bg-white/[0.03] dark:text-gray-200"
+        className="mb-1.5 truncate rounded-xl bg-fill-subtle px-3 py-2 text-sm text-fg-body"
         style={{ fontFamily: buildFontStack(slot, previewFont) }}
       >
         {PREVIEW_TEXT[slot]}
       </div>
-      <div data-selectable-text className="text-xs text-gray-500 dark:text-gray-500">
+      <div data-selectable-text className="text-xs leading-relaxed text-fg-muted">
         {description}
       </div>
     </div>

@@ -114,12 +114,12 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
   return (
     <>
       <div className="mb-1.5 flex items-center gap-1.5">
-        <span className="block text-sm text-gray-600 dark:text-gray-300">当前配置</span>
+        <span className="block text-sm text-fg-secondary">当前配置</span>
         <TooltipButton
           tooltip="复制导入 URL"
           ariaLabel={`复制导入配置「${activeProfile.name}」的 URL`}
           onClick={() => confirmCopyProfileImportUrl(activeProfile)}
-          className="flex h-5 w-5 items-center justify-center rounded-md text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+          className="flex h-5 w-5 items-center justify-center rounded-md text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
         >
           <LinkIcon className="h-3.5 w-3.5" />
         </TooltipButton>
@@ -128,7 +128,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
             tooltip="复制当前配置"
             ariaLabel={`复制一份配置「${activeProfile.name}」`}
             onClick={duplicateActiveProfile}
-            className="flex h-5 w-5 items-center justify-center rounded-md text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+            className="flex h-5 w-5 items-center justify-center rounded-md text-fg-faint transition hover:bg-fill hover:text-fg-secondary"
           >
             <CopyIcon className="h-3.5 w-3.5" />
           </TooltipButton>
@@ -144,15 +144,15 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
             setShowProfileMenu(!showProfileMenu)
           }}
           disabled={profileMenuDisabled}
-          className={`flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-transparent bg-black/[0.04] px-3 py-2 text-sm text-gray-700 outline-none transition dark:bg-white/[0.06] dark:text-gray-200 ${profileMenuDisabled ? 'cursor-not-allowed opacity-70' : 'hover:bg-gray-50 dark:hover:bg-white/[0.1]'}`}
+          className={`flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-transparent bg-fill px-3 py-2 text-sm text-fg-body outline-none transition ${profileMenuDisabled ? 'cursor-not-allowed opacity-70' : 'hover:bg-fill-hover'}`}
         >
           <span className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 truncate">{activeProfile.name}</span>
-            <span className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">
+            <span className="shrink-0 rounded bg-tint-blue px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
               {getApiProviderLabel(draft, activeProfile.provider)}
             </span>
           </span>
-          <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 text-gray-400 dark:text-gray-500 transition-transform duration-200 ${showProfileMenu ? 'rotate-180' : ''}`} />
+          <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${showProfileMenu ? 'rotate-180' : ''}`} />
         </button>
 
         {showProfileMenu && !profileMenuDisabled && (
@@ -165,7 +165,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                     e.preventDefault()
                     addProfile(createDefaultOpenAIProfile({ id: newId('openai'), name: '新配置' }))
                   }}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-500/10"
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-blue-600 transition-colors hover:bg-tint-blue dark:text-blue-400"
                 >
                   <span className="truncate font-semibold">创建新配置</span>
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center">
@@ -189,7 +189,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                         e.preventDefault()
                         switchProfile(profile.id)
                       }}
-                      className={`relative group flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left text-xs transition-colors ${isDragged ? 'opacity-40 bg-gray-100 dark:bg-white/[0.04]' : profile.id === activeProfile.id ? 'bg-black/[0.05] font-medium text-blue-600 dark:bg-white/[0.08] dark:text-blue-400' : 'text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.06]'}`}
+                      className={`relative group flex w-full cursor-pointer items-center justify-between px-3 py-2 text-left text-xs transition-colors ${isDragged ? 'opacity-40 bg-fill' : profile.id === activeProfile.id ? 'bg-fill-hover font-medium text-blue-600 dark:text-blue-400' : 'text-fg-body hover:bg-fill'}`}
                     >
                       {isOver && reorder.dropPosition === 'before' && (
                         <div className="absolute -top-[1px] left-0 right-0 h-[2px] bg-blue-500 rounded-full z-40 shadow-sm pointer-events-none" />
@@ -202,13 +202,13 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                           <div
                             {...reorder.getHandleProps(profile.id)}
                             aria-label="拖拽排序"
-                            className="flex cursor-grab active:cursor-grabbing items-center justify-center text-gray-400 opacity-60 transition-opacity hover:opacity-100 dark:text-gray-500 touch-none select-none"
+                            className="flex cursor-grab active:cursor-grabbing items-center justify-center text-fg-faint opacity-60 transition-opacity hover:opacity-100 touch-none select-none"
                           >
                             <DragHandleIcon className="h-3.5 w-3.5" />
                           </div>
                         )}
                         <span className="min-w-0 truncate">{profile.name}</span>
-                        <span className={`rounded px-1.5 py-0.5 text-[10px] shrink-0 ${profile.id === activeProfile.id ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300' : 'bg-gray-100 text-gray-500 dark:bg-white/[0.08] dark:text-gray-400'}`}>
+                        <span className={`rounded px-1.5 py-0.5 text-[10px] shrink-0 ${profile.id === activeProfile.id ? 'bg-tint-blue-strong text-blue-700 dark:text-blue-300' : 'bg-fill text-fg-muted'}`}>
                           {getApiProviderLabel(draft, profile.provider)}
                         </span>
                       </div>
@@ -223,7 +223,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                             confirmCopyProfileImportUrl(profile)
                           }}
                           wrapperClassName="relative flex h-5 w-5 shrink-0"
-                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-gray-400 opacity-60 transition-all hover:bg-gray-100 hover:text-gray-600 hover:opacity-100 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-fg-faint opacity-60 transition-all hover:bg-fill hover:text-fg-secondary hover:opacity-100"
                         >
                           <LinkIcon className="h-3.5 w-3.5" />
                         </TooltipButton>
@@ -242,7 +242,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                               })
                             }}
                             wrapperClassName="relative flex h-5 w-5 shrink-0"
-                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-60 transition-all ${isPresetProfile && presetDeletionPrevented ? 'cursor-not-allowed text-gray-300 dark:text-gray-600' : 'text-gray-400 hover:bg-red-500/[0.1] hover:text-red-600 hover:opacity-100 dark:hover:bg-red-500/[0.16]'}`}
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-60 transition-all ${isPresetProfile && presetDeletionPrevented ? 'cursor-not-allowed text-fg-disabled' : 'text-fg-faint hover:bg-red-500/[0.1] hover:text-red-600 hover:opacity-100 dark:hover:bg-red-500/[0.16]'}`}
                           >
                             <TrashIcon className="h-3.5 w-3.5" />
                           </TooltipButton>

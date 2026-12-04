@@ -4,21 +4,21 @@ import { TooltipButton } from '../TooltipButton'
 
 /** 画板与遮罩编辑共用的弹窗外壳、工具按钮样式、粗细滑块和笔刷光标 */
 
-export const EDITOR_ICON_BUTTON_CLASS = 'flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl text-gray-500 transition hover:bg-gray-100 hover:text-gray-800 disabled:pointer-events-none disabled:opacity-30 aria-disabled:pointer-events-none aria-disabled:opacity-30 dark:text-gray-400 dark:hover:bg-white/[0.08] dark:hover:text-gray-100'
+export const EDITOR_ICON_BUTTON_CLASS = 'flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl text-fg-muted transition hover:bg-fill hover:text-fg disabled:pointer-events-none disabled:opacity-30 aria-disabled:pointer-events-none aria-disabled:opacity-30'
 
 export function getEditorToolButtonClass(active: boolean) {
   return `flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl transition-colors disabled:opacity-40 ${
     active
-      ? 'bg-white text-blue-500 shadow-sm dark:bg-white/[0.12] dark:text-blue-400 dark:shadow-none'
-      : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100'
+      ? 'raised text-blue-500 dark:text-blue-400'
+      : 'text-fg-muted hover:text-fg'
   }`
 }
 
 export function EditorShell({ onBackdropClick, children }: { onBackdropClick: () => void; children: ReactNode }) {
   return (
     <div data-no-drag-select className="fixed inset-0 z-[80] flex items-center justify-center sm:p-4">
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm animate-overlay-in" onClick={onBackdropClick} />
-      <div className="relative z-10 flex h-full w-full flex-col overflow-hidden bg-white shadow-2xl animate-modal-in dark:bg-gray-900 sm:h-[min(92vh,920px)] sm:max-w-5xl sm:rounded-3xl sm:border sm:border-white/50 sm:ring-1 sm:ring-black/5 sm:dark:border-white/[0.08] sm:dark:ring-white/10">
+      <div className="modal-backdrop" onClick={onBackdropClick} />
+      <div className="relative z-10 flex h-full w-full flex-col overflow-hidden bg-card shadow-2xl animate-modal-in sm:h-[min(92vh,920px)] sm:max-w-5xl sm:rounded-3xl sm:border sm:border-white/50 sm:ring-1 sm:ring-edge sm:dark:border-white/[0.08]">
         {children}
       </div>
     </div>
@@ -30,7 +30,7 @@ export function EditorTopBar({ left, center, right }: { left: ReactNode; center:
   return (
     <div className="grid flex-none grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-3 sm:px-4">
       <div className="flex min-w-0 items-center gap-0.5">{left}</div>
-      <div className="flex items-center gap-0.5 rounded-2xl bg-gray-100/80 p-1 dark:bg-white/[0.06] sm:gap-1">{center}</div>
+      <div className="flex items-center gap-0.5 rounded-2xl bg-fill p-1 sm:gap-1">{center}</div>
       <div className="flex min-w-0 items-center justify-end gap-0.5">{right}</div>
     </div>
   )
@@ -92,7 +92,7 @@ export function EditorSizeSlider({
   return (
     <div className={`absolute left-3 top-1/2 z-10 flex -translate-y-1/2 flex-col items-center gap-2 sm:left-5 ${disabled ? 'pointer-events-none opacity-40' : ''}`}>
       <div
-        className="relative h-48 w-9 cursor-ns-resize touch-none select-none rounded-full border border-gray-200/80 bg-white/95 shadow-sm dark:border-white/[0.08] dark:bg-gray-800/95"
+        className="relative h-48 w-9 cursor-ns-resize touch-none select-none rounded-full border border-line bg-popover shadow-sm"
         role="slider"
         aria-label={label}
         aria-valuemin={min}
@@ -126,13 +126,13 @@ export function EditorSizeSlider({
         // 未正常抬起就丢失捕获（如切走窗口）时也要结束调节，否则调用方会一直处于调节状态
         onLostPointerCapture={() => endAdjust('pointer')}
       >
-        <div className="absolute bottom-[14px] left-1/2 top-[14px] w-1 -translate-x-1/2 rounded-full bg-gray-200 dark:bg-white/10" />
+        <div className="absolute bottom-[14px] left-1/2 top-[14px] w-1 -translate-x-1/2 rounded-full bg-fill-hover" />
         <div
           className="absolute left-1/2 h-4 w-4 -translate-x-1/2 translate-y-1/2 rounded-full bg-blue-500 shadow-md ring-2 ring-white dark:ring-gray-800"
           style={{ bottom: `calc(${pad}px + (100% - ${pad * 2}px) * ${ratio})` }}
         />
       </div>
-      <span className="min-w-[2.5rem] text-center text-sm font-semibold tabular-nums text-gray-600 dark:text-gray-300">{displayValue}</span>
+      <span className="min-w-[2.5rem] text-center text-sm font-semibold tabular-nums text-fg-secondary">{displayValue}</span>
     </div>
   )
 }
@@ -143,7 +143,7 @@ export function EditorResetViewButton({ onClick }: { onClick: () => void }) {
     <TooltipButton
       tooltip="重置视图"
       wrapperClassName="absolute bottom-3 right-3 z-10 inline-flex"
-      className="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200/80 bg-white/95 text-gray-600 shadow-sm transition hover:text-gray-900 dark:border-white/[0.08] dark:bg-gray-800/95 dark:text-gray-300 dark:hover:text-white"
+      className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-popover text-fg-secondary shadow-sm transition hover:text-fg"
       onClick={onClick}
     >
       <ResetViewIcon />

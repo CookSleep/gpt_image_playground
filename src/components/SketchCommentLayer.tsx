@@ -135,7 +135,7 @@ export default function SketchCommentLayer({
       {/* 只渲染一个编辑框，切换评论时复用同一元素，避免卸载触发失焦把新打开的评论关掉 */}
       {active && editorPosition && (
         <div
-          className="absolute z-20 flex items-center gap-1 rounded-2xl border border-gray-200/80 bg-white/95 p-1.5 shadow-xl backdrop-blur-md animate-fade-in dark:border-white/[0.08] dark:bg-gray-800/95"
+          className="absolute z-20 flex items-center gap-1 rounded-2xl border border-line bg-popover p-1.5 shadow-xl backdrop-blur-md animate-fade-in"
           style={{ ...editorPosition, height: EDITOR_HEIGHT }}
           onPointerDown={(event) => event.stopPropagation()}
           // 点击两侧按钮时不让输入框失焦，由按钮自己决定删除或收起
@@ -146,7 +146,7 @@ export default function SketchCommentLayer({
           <TooltipButton
             tooltip="删除评论"
             wrapperClassName="relative inline-flex flex-none"
-            className="flex h-8 w-8 items-center justify-center rounded-xl text-gray-400 transition hover:bg-red-500/[0.1] hover:text-red-600 dark:hover:bg-red-500/[0.16]"
+            className="flex h-8 w-8 items-center justify-center rounded-xl text-fg-faint transition hover:bg-red-500/[0.1] hover:text-red-600 dark:hover:bg-red-500/[0.16]"
             onClick={() => onDelete(active.id)}
           >
             <TrashIcon className="h-4 w-4" />
@@ -161,12 +161,12 @@ export default function SketchCommentLayer({
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur()
             }}
-            className="min-w-0 flex-1 bg-transparent px-1.5 text-sm text-gray-800 outline-none placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500"
+            className="min-w-0 flex-1 bg-transparent px-1.5 text-sm text-fg outline-none placeholder:text-fg-faint"
           />
           <TooltipButton
             tooltip="完成"
             wrapperClassName="relative inline-flex flex-none"
-            className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500 text-white shadow-sm transition hover:bg-blue-600"
+            className="flex h-8 w-8 items-center justify-center rounded-xl btn-primary shadow-sm transition"
             onClick={onFinish}
           >
             <CheckIcon />

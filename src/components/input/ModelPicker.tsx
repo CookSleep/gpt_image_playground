@@ -117,13 +117,13 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
           }}
           aria-expanded={open}
           aria-label={`模型 ${value}`}
-          className={`flex w-full items-center gap-1 min-w-0 ${CHIP_BASE_CLASS} ${CHIP_IDLE_CLASS} ${open ? '!bg-black/[0.07] dark:!bg-white/[0.1]' : ''}`}
+          className={`flex w-full items-center gap-1 min-w-0 ${CHIP_BASE_CLASS} ${CHIP_IDLE_CLASS} ${open ? '!bg-fill-hover' : ''}`}
         >
           <span className="min-w-0 truncate">{value}</span>
           {canSwitchProfile && groups.length > 1 && activeProfileName && (
-            <span className="flex-shrink-0 truncate text-gray-400 dark:text-gray-500">· {activeProfileName}</span>
+            <span className="flex-shrink-0 truncate text-fg-faint">· {activeProfileName}</span>
           )}
-          <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 text-gray-400 dark:text-gray-500 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+          <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
         </button>
         {open && (
           <div
@@ -137,25 +137,25 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
               maxHeight,
             }}
           >
-            <div className="flex-shrink-0 border-b border-black/5 px-3 py-2 dark:border-white/[0.06]">
+            <div className="flex-shrink-0 border-b border-line px-3 py-2">
               <div className="flex items-center gap-2">
-                <SearchIcon className="h-4 w-4 flex-shrink-0 text-gray-400 dark:text-gray-500" />
+                <SearchIcon className="h-4 w-4 flex-shrink-0 text-fg-faint" />
                 <input
                   ref={inputRef}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="搜索模型"
-                  className="min-w-0 flex-1 bg-transparent text-xs text-gray-700 outline-none placeholder:text-gray-400 dark:text-gray-200 dark:placeholder:text-gray-500"
+                  className="min-w-0 flex-1 bg-transparent text-xs text-fg-body outline-none placeholder:text-fg-faint"
                 />
               </div>
             </div>
             <div className={`${DROPDOWN_SCROLL_CLASS} flex-1 rounded-none`}>
               {visibleGroups.length === 0 && (
-                <div className="px-3 py-6 text-center text-xs text-gray-400 dark:text-gray-500">没有匹配的模型</div>
+                <div className="px-3 py-6 text-center text-xs text-fg-faint">没有匹配的模型</div>
               )}
               {visibleGroups.map((group) => (
                 <div key={group.profileId}>
-                  <div className="flex items-center justify-between gap-2 px-3 pb-0.5 pt-2.5 text-[10px] text-gray-400 dark:text-gray-500">
+                  <div className="flex items-center justify-between gap-2 px-3 pb-0.5 pt-2.5 text-[11px] text-fg-faint">
                     <span className="min-w-0 truncate">{group.name}</span>
                     <span className="flex-shrink-0">{group.providerLabel}</span>
                   </div>
@@ -204,8 +204,8 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                         }}
                         className={`relative flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
                           current
-                            ? 'bg-black/[0.05] font-medium text-blue-600 dark:bg-white/[0.08] dark:text-blue-400'
-                            : 'text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.06]'
+                            ? 'bg-fill-hover font-medium text-blue-600 dark:text-blue-400'
+                            : 'text-fg-body hover:bg-fill'
                         }`}
                       >
                         <span className="min-w-0 truncate">{model}</span>
@@ -226,7 +226,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                   setOpen(false)
                   onOpenSettings()
                 }}
-                className="flex w-full items-center gap-1.5 border-t border-black/5 px-3 py-2 text-left text-[11px] text-gray-500 transition-colors hover:bg-gray-50 dark:border-white/[0.06] dark:text-gray-400 dark:hover:bg-white/[0.06]"
+                className="flex w-full items-center gap-1.5 border-t border-line px-3 py-2 text-left text-[11px] text-fg-muted transition-colors hover:bg-fill"
               >
                 <SettingsIcon className="h-3.5 w-3.5 flex-shrink-0" />
                 在设置中把其他配置加入此列表

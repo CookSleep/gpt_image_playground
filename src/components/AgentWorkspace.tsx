@@ -82,14 +82,14 @@ export default function AgentWorkspace() {
       setScrollTarget(`${role}:${next.id}`)
     }
     const key = `${role}:${round.id}`
-    const buttonClass = 'p-1 rounded-md hover:bg-gray-200/50 dark:hover:bg-white/10 hover:text-gray-800 dark:hover:text-gray-200 transition-colors'
+    const buttonClass = 'p-1 rounded-md hover:bg-fill hover:text-fg transition-colors'
     return (
       <div
         ref={(node) => {
           if (node) branchControls.current.set(key, node)
           else branchControls.current.delete(key)
         }}
-        className="inline-flex items-center text-sm font-bold text-gray-400 dark:text-gray-500 mr-1"
+        className="inline-flex items-center text-sm font-bold text-fg-faint mr-1"
       >
         <AgentActionButton tooltip="上一分支" className={buttonClass} onClick={() => switchBranch(-1)}>
           <ChevronLeftIcon className="w-4 h-4" />
@@ -113,7 +113,7 @@ export default function AgentWorkspace() {
           className="fixed top-0 left-0 right-0 z-50 flex justify-center items-end pointer-events-none sm:hidden"
           style={{ height: `${viewport.pullDownOffset + 10}px`, opacity: viewport.pullDownOffset / MOBILE_HEADER_PULL_MAX_OFFSET }}
         >
-          <div className="bg-black/60 backdrop-blur-sm text-white rounded-full p-1 mb-2 shadow-lg">
+          <div className="bg-scrim-strong backdrop-blur-sm text-white rounded-full p-1 mb-2 shadow-lg">
             <ChevronDownIcon className="w-4 h-4" />
           </div>
         </div>
@@ -125,12 +125,12 @@ export default function AgentWorkspace() {
       <section className="min-w-0 flex-1 flex flex-col relative">
         <div className={`sticky top-0 z-20 lg:hidden overflow-hidden transition-all duration-300 ease-in-out ${viewport.mobileTopBarVisible ? 'max-h-16 opacity-100 mb-2' : 'max-h-0 opacity-0 mb-0 pointer-events-none'}`}>
           <div
-            className="flex h-14 items-center justify-between border-b border-gray-200 bg-white/80 px-2 backdrop-blur dark:border-white/[0.08] dark:bg-gray-950/80"
+            className="flex h-14 items-center justify-between border-b border-line bg-white/80 px-2 backdrop-blur dark:bg-gray-950/80"
             onTouchStart={viewport.handleHeaderTouchStart}
             onTouchMove={viewport.handleTouchMove}
             onTouchEnd={viewport.handleTouchEnd}
           >
-            <AgentActionButton tooltip="展开对话列表" onClick={() => setSidebarCollapsed(false)} className="p-2 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/[0.04] rounded-lg transition-colors">
+            <AgentActionButton tooltip="展开对话列表" onClick={() => setSidebarCollapsed(false)} className="p-2 text-fg-muted hover:text-fg hover:bg-fill rounded-lg transition-colors">
               <SidebarLeftIcon className="w-5 h-5" />
             </AgentActionButton>
             <button
@@ -141,11 +141,11 @@ export default function AgentWorkspace() {
                   useStore.getState().setAgentEditingConversationId(conversation.id)
                 }
               }}
-              className="text-sm font-semibold text-gray-700 dark:text-gray-300 truncate flex-1 text-center px-2 hover:bg-gray-100 dark:hover:bg-white/[0.04] rounded transition-colors"
+              className="text-sm font-semibold text-fg-body truncate flex-1 text-center px-2 hover:bg-fill rounded transition-colors"
             >
               {conversation?.title || 'Agent'}
             </button>
-            <AgentActionButton tooltip="新对话" onClick={createConversation} className="p-2 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/[0.04] rounded-lg transition-colors">
+            <AgentActionButton tooltip="新对话" onClick={createConversation} className="p-2 text-fg-muted hover:text-fg hover:bg-fill rounded-lg transition-colors">
               <EditIcon className="w-5 h-5" />
             </AgentActionButton>
           </div>
@@ -159,12 +159,12 @@ export default function AgentWorkspace() {
           onTouchEnd={viewport.handleTouchEnd}
         >
           {!conversation ? (
-            <div className="py-20 text-center text-gray-400">
+            <div className="py-20 text-center text-fg-faint">
               <p className="mb-3">还没有 Agent 对话</p>
-              <button type="button" onClick={createConversation} className="rounded-lg bg-blue-500 px-4 py-2 text-white hover:bg-blue-600 transition-colors">创建对话</button>
+              <button type="button" onClick={createConversation} className="rounded-lg btn-primary px-4 py-2 transition-colors">创建对话</button>
             </div>
           ) : activeMessages.length === 0 ? (
-            <div className="py-20 text-center text-gray-400">
+            <div className="py-20 text-center text-fg-faint">
               <p className="mb-2">开始新的 Agent 对话</p>
               <p className="text-xs">在底部输入框发送消息即可创建第一轮对话。</p>
             </div>
@@ -189,7 +189,7 @@ export default function AgentWorkspace() {
 
         <button
           onClick={viewport.scrollToAgentBottom}
-          className={`fixed bottom-[calc(var(--input-bar-clearance,12rem)+1.5rem)] left-[calc((100%-var(--page-scrollbar-width))/2)] -translate-x-1/2 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 backdrop-blur shadow-[0_2px_12px_rgba(0,0,0,0.1)] border border-gray-200/50 text-gray-500 transition-all duration-300 hover:bg-gray-50 hover:text-gray-800 dark:border-white/[0.08] dark:bg-gray-800/90 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200 ${
+          className={`fixed bottom-[calc(var(--input-bar-clearance,12rem)+1.5rem)] left-[calc((100%-var(--page-scrollbar-width))/2)] -translate-x-1/2 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-popover backdrop-blur shadow-[0_2px_12px_rgba(0,0,0,0.1)] border border-line text-fg-muted transition-all duration-300 hover:bg-gray-50 hover:text-fg dark:hover:bg-gray-700 ${
             !viewport.isScrolledToBottom && activeMessages.length > 0 ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0 pointer-events-none'
           }`}
           aria-label="滚动到底部"
