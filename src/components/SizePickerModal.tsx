@@ -8,6 +8,7 @@ import { CloseIcon, InfoCircleIcon } from './icons'
 import ViewportTooltip from './ViewportTooltip'
 
 const CLAMPED_SIZE_TEXT = '由于模型限制，原始分辨率已被自动规整'
+const TOOLTIP_CLASS = 'w-max max-w-[min(16rem,calc(100vw-1rem))] text-center'
 
 interface Props {
   currentSize: string
@@ -204,7 +205,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
               >
                 {tieredAuto ? '自动比例' : '自动'}
               </button>
-              <ViewportTooltip visible={disabledHint === 'auto'} className="w-52 text-center">
+              <ViewportTooltip visible={disabledHint === 'auto'} className={TOOLTIP_CLASS}>
                 {autoDisabledReason}
               </ViewportTooltip>
             </div>
@@ -239,7 +240,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                         return (
                           <div key={item} className="relative" {...disabledHintHandlers(item, Boolean(reason))}>
                             <button className={`${buttonClass(tier === item)} w-full disabled:cursor-not-allowed disabled:opacity-40`} disabled={Boolean(reason)} onClick={() => setTier(item)}>{item}</button>
-                            <ViewportTooltip visible={disabledHint === item} className="w-52 text-center">{reason}</ViewportTooltip>
+                            <ViewportTooltip visible={disabledHint === item} className={TOOLTIP_CLASS}>{reason}</ViewportTooltip>
                           </div>
                         )
                       })}
@@ -285,7 +286,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                           >
                             {item}
                           </button>
-                          <ViewportTooltip visible={disabledHint === item} className="w-52 text-center">
+                          <ViewportTooltip visible={disabledHint === item} className={TOOLTIP_CLASS}>
                             {reason}
                           </ViewportTooltip>
                         </div>
@@ -320,7 +321,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                             </div>
                             <span className="text-xs">{aspect}</span>
                           </button>
-                          <ViewportTooltip visible={disabledHint === aspect} className="w-52 text-center">{reason}</ViewportTooltip>
+                          <ViewportTooltip visible={disabledHint === aspect} className={TOOLTIP_CLASS}>{reason}</ViewportTooltip>
                         </div>
                       )
                     })}
@@ -408,7 +409,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                   onClick={showHint}
                 >
                   <InfoCircleIcon className="w-5 h-5 text-yellow-500 cursor-pointer" />
-                  <ViewportTooltip visible={hintVisible} className="w-56 whitespace-pre-line text-center">
+                  <ViewportTooltip visible={hintVisible} className={`${TOOLTIP_CLASS} whitespace-pre-line`}>
                     {CLAMPED_SIZE_TEXT}
                   </ViewportTooltip>
                 </div>
