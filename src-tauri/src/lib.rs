@@ -2,6 +2,7 @@ mod close_watch;
 mod data_dir;
 mod diagnostics;
 mod files;
+mod fs_util;
 mod http;
 mod cli;
 mod migrate;
@@ -14,6 +15,14 @@ use tauri::Manager;
 /// 命令行程序的入口（`src/bin/cli.rs`），见 `cli::command`
 pub fn run_cli() -> std::process::ExitCode {
     cli::command::run()
+}
+
+pub(crate) fn ipc_header<'a>(request: &'a tauri::ipc::Request<'_>, name: &str) -> &'a str {
+    request
+        .headers()
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
 }
 
 pub fn run() {

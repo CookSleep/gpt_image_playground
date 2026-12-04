@@ -2,12 +2,13 @@
 //! 同盘用不替换已有目标的改名；跨盘先复制到新目录（保留修改时间与属性）并核对大小，再删除源，
 //! 复制失败时删除本次创建的不完整副本、源保持不动。新目录中已有同名条目时改用“名称 (2)”等，
 //! 不覆盖任何已有文件；任一条目失败都不影响其他条目，已移动的留在新目录，未移动的留在原处
-use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Serialize;
+
+use crate::fs_util;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct DirStats {
@@ -57,40 +58,12 @@ pub fn dir_stats(dir: &Path, keep_source: bool) -> DirStats {
     stats
 }
 
-/// 两个已规范化的目录相同或一个位于另一个之中
-pub fn is_nested(a: &Path, b: &Path) -> bool {
-    a.starts_with(b) || b.starts_with(a)
-}
-
-/// 与保存文件相同的改名规则：原名，再依次为“名称 (2).扩展名”……（文件夹为“名称 (2)”）
-fn candidates<'a>(
-    dir: &'a Path,
-    name: &'a OsStr,
-    is_dir: bool,
-) -> impl Iterator<Item = PathBuf> + 'a {
-    let base = Path::new(name);
-    let (stem, ext) = match (is_dir, base.file_stem(), base.extension()) {
-        (false, Some(stem), Some(ext)) => (stem.to_string_lossy(), Some(ext.to_string_lossy())),
-        _ => (name.to_string_lossy(), None),
-    };
-    std::iter::once(dir.join(name)).chain((2..=999).map(move |n| match &ext {
-        Some(ext) => dir.join(format!("{stem} ({n}).{ext}")),
-        None => dir.join(format!("{stem} ({n})")),
-    }))
-}
-
-#[cfg(windows)]
-pub(crate) fn wide(path: &Path) -> Vec<u16> {
-    use std::os::windows::ffi::OsStrExt;
-    path.as_os_str().encode_wide().chain(Some(0)).collect()
-}
-
 /// 同盘改名，目标已存在时报 AlreadyExists 而不替换；跨盘时报 Windows 的 ERROR_NOT_SAME_DEVICE
 #[cfg(windows)]
 fn rename_noreplace(src: &Path, dst: &Path) -> io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
     // 不带 MOVEFILE_REPLACE_EXISTING 和 MOVEFILE_COPY_ALLOWED
-    if unsafe { MoveFileExW(wide(src).as_ptr(), wide(dst).as_ptr(), 0) } == 0 {
+    if unsafe { MoveFileExW(fs_util::wide(src).as_ptr(), fs_util::wide(dst).as_ptr(), 0) } == 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
@@ -110,32 +83,14 @@ fn is_cross_device(err: &io::Error) -> bool {
     err.kind() == ErrorKind::CrossesDevices || (cfg!(windows) && err.raw_os_error() == Some(17))
 }
 
-/// 删除文件或文件夹；只读文件先去掉只读属性
-pub(crate) fn remove_any(path: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(path)?;
-    if meta.is_dir() {
-        return fs::remove_dir_all(path);
-    }
-    match fs::remove_file(path) {
-        Err(err) if err.kind() == ErrorKind::PermissionDenied && meta.permissions().readonly() => {
-            let mut perms = meta.permissions();
-            #[allow(clippy::permissions_set_readonly_false)]
-            perms.set_readonly(false);
-            fs::set_permissions(path, perms)?;
-            fs::remove_file(path)
-        }
-        other => other,
-    }
-}
-
 /// 复制单个文件，目标已存在时报 AlreadyExists；保留修改时间与属性
 #[cfg(windows)]
 pub(crate) fn copy_file(src: &Path, dst: &Path) -> io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::{CopyFileExW, COPY_FILE_FAIL_IF_EXISTS};
     let ok = unsafe {
         CopyFileExW(
-            wide(src).as_ptr(),
-            wide(dst).as_ptr(),
+            fs_util::wide(src).as_ptr(),
+            fs_util::wide(dst).as_ptr(),
             None,
             std::ptr::null(),
             std::ptr::null_mut(),
@@ -225,12 +180,12 @@ fn copy_then_remove(src: &Path, dst: &Path) -> Result<(), MoveError> {
         Err(err) => return Err(MoveError::Failed(err)),
     }
     if let Err(err) = copy_into(src, dst, &meta) {
-        if let Err(cleanup) = remove_any(dst) {
+        if let Err(cleanup) = fs_util::remove_any(dst) {
             log::warn!("删除不完整的副本 {} 失败：{cleanup}", dst.display());
         }
         return Err(MoveError::Failed(err));
     }
-    remove_any(src).map_err(MoveError::NotRemoved)
+    fs_util::remove_any(src).map_err(MoveError::NotRemoved)
 }
 
 /// 目标已有任何条目时直接换名：改名到同名文件夹时报的错误码不一定是“已存在”
@@ -302,7 +257,7 @@ pub fn move_contents(from: &Path, to: &Path, keep_source: bool) -> io::Result<Mo
         }
         let mut result = Err(MoveError::Taken);
         let mut target = None;
-        for dst in candidates(&to, &name, is_dir) {
+        for dst in fs_util::unique_candidates(&to, &name, is_dir) {
             result = move_entry(&entry.path(), &dst);
             target = Some(dst);
             if !matches!(result, Err(MoveError::Taken)) {
@@ -436,16 +391,6 @@ mod tests {
         assert!(matches!(move_entry(&src, &dst), Err(MoveError::Taken)));
         assert_eq!(fs::read(&src).unwrap(), b"src");
         assert_eq!(fs::read(&dst).unwrap(), b"dst");
-    }
-
-    #[test]
-    fn detects_nested_dirs() {
-        let a = Path::new(r"C:\图片");
-        assert!(is_nested(a, a));
-        assert!(is_nested(a, &a.join("子目录")));
-        assert!(is_nested(&a.join("子目录"), a));
-        assert!(!is_nested(a, Path::new(r"C:\图片2")));
-        assert!(!is_nested(a, Path::new(r"D:\图片")));
     }
 
     #[test]
@@ -587,7 +532,7 @@ mod tests {
         };
         let ok = unsafe {
             SetFileAttributesW(
-                wide(path).as_ptr(),
+                fs_util::wide(path).as_ptr(),
                 FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM,
             )
         };

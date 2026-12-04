@@ -4,7 +4,6 @@
 //! 防止别的用户抢先创建同名管道骗取提示词和 API Key
 use std::ffi::c_void;
 use std::io::{self, ErrorKind};
-use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::AsRawHandle;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -90,10 +89,7 @@ unsafe impl Sync for Security {}
 
 impl Security {
     fn current_user() -> io::Result<Self> {
-        let sddl: Vec<u16> = std::ffi::OsStr::new(&format!("O:{sid}D:P(A;;GA;;;{sid})", sid = user_sid()?))
-            .encode_wide()
-            .chain(Some(0))
-            .collect();
+        let sddl = crate::fs_util::wide(format!("O:{sid}D:P(A;;GA;;;{sid})", sid = user_sid()?));
         let mut sd: PSECURITY_DESCRIPTOR = null_mut();
         // SAFETY: sddl 是以 0 结尾的 UTF-16 字符串；sd 是输出参数，由系统用 LocalAlloc 分配，在 Drop 中释放
         let ok = unsafe {

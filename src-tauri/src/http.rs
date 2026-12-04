@@ -13,7 +13,6 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::State;
 use tokio::sync::watch;
 
-use crate::files::header;
 use crate::proxy::{Proxy, Route};
 
 const CANCELED: &str = "请求已取消";
@@ -219,7 +218,7 @@ pub async fn http_send(
     state: State<'_, Requests>,
     proxy: State<'_, Proxy>,
 ) -> Result<Head, String> {
-    let meta = percent_encoding::percent_decode_str(header(&request, "x-meta"))
+    let meta = percent_encoding::percent_decode_str(crate::ipc_header(&request, "x-meta"))
         .decode_utf8()
         .map_err(|_| "请求参数不是合法的 UTF-8".to_string())?;
     let meta: Meta = serde_json::from_str(&meta).map_err(|err| format!("请求参数不合法：{err}"))?;

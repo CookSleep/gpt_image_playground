@@ -4,6 +4,7 @@
 //! 文件内容以二进制 IPC 请求体分块传输：先在目标目录中创建临时文件，逐块追加，写完后改名为目标文件。
 //! 整个文件一次传输时，WebView2 浏览器进程会为几百 MB 的请求体占用数 GB 内存
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
@@ -11,11 +12,12 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request};
-use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
-use tauri_plugin_dialog::{DialogExt, FilePath};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
 use tempfile::NamedTempFile;
 
 use crate::data_dir;
+use crate::fs_util::{self, SystemDirs};
 use crate::migrate::{self, MoveReport};
 use crate::storage::{self, Storage, StorageState};
 
@@ -27,14 +29,6 @@ pub struct SaveDirs(Mutex<Vec<PathBuf>>);
 pub struct SaveDir {
     token: usize,
     path: String,
-}
-
-pub(crate) fn header<'a>(request: &'a Request<'_>, name: &str) -> &'a str {
-    request
-        .headers()
-        .get(name)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default()
 }
 
 fn body<'a>(request: &'a Request<'_>) -> Result<&'a [u8], String> {
@@ -70,29 +64,12 @@ fn check_name(name: &str) -> Result<(), String> {
 
 const IN_DATA_DIR: &str = "不能选择应用数据目录。";
 
-/// 目录可能尚不存在：规范化最近的已存在上级，再接上其余部分
-pub(crate) fn normalize(path: &Path) -> PathBuf {
-    let mut existing = path;
-    let mut rest = Vec::new();
-    loop {
-        if let Ok(real) = existing.canonicalize() {
-            return rest.iter().rev().fold(real, |acc, name| acc.join(name));
-        }
-        match (existing.parent(), existing.file_name()) {
-            (Some(parent), Some(name)) => {
-                rest.push(name);
-                existing = parent;
-            }
-            _ => return path.to_path_buf(),
-        }
-    }
-}
-
 /// 保存位置不能落在数据目录内，否则可能覆盖 data.db 或混入孤儿清理的范围。
 /// 无法消解的“..”一律视为在数据目录内
 fn in_data_dir(path: &Path, data_dir: &Path) -> bool {
-    let path = normalize(path);
-    path.components().any(|c| c == Component::ParentDir) || path.starts_with(normalize(data_dir))
+    let path = fs_util::normalize(path);
+    path.components().any(|c| c == Component::ParentDir)
+        || path.starts_with(fs_util::normalize(data_dir))
 }
 
 /// 存储不可用时仍按约定位置判断，保证保存命令不会写进数据目录
@@ -108,15 +85,6 @@ fn check_outside(path: &Path, data_dir: Option<&Path>) -> Result<(), String> {
         Some(dir) if in_data_dir(path, dir) => Err(IN_DATA_DIR.into()),
         _ => Ok(()),
     }
-}
-
-fn into_path(picked: Option<FilePath>) -> Result<Option<PathBuf>, String> {
-    picked
-        .map(|p| {
-            p.into_path()
-                .map_err(|err| format!("无法识别所选路径：{err}"))
-        })
-        .transpose()
 }
 
 /// 写入完成后的去向
@@ -194,16 +162,7 @@ const WRITE_GONE: &str = "保存已中断，请重试";
 /// 目录中已有同名文件时依次改用“名称 (2).扩展名”“名称 (3).扩展名”……，不覆盖用户已有的文件。
 /// 改名本身拒绝覆盖，挑选名称与写入之间不会被其他程序抢先
 fn persist_unique(mut tmp: NamedTempFile, dir: &Path, name: &str) -> io::Result<PathBuf> {
-    let base = Path::new(name);
-    let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
-    let ext = base.extension().and_then(|s| s.to_str());
-    for n in 1..=999 {
-        let candidate = match (n, ext) {
-            (1, _) => name.to_string(),
-            (_, Some(ext)) => format!("{stem} ({n}).{ext}"),
-            (_, None) => format!("{stem} ({n})"),
-        };
-        let path = dir.join(candidate);
+    for path in fs_util::unique_candidates(dir, OsStr::new(name), false) {
         match tmp.persist_noclobber(&path) {
             Ok(_) => return Ok(path),
             Err(err) if err.error.kind() == ErrorKind::AlreadyExists => tmp = err.file,
@@ -240,7 +199,7 @@ pub async fn save_file(
     })
     .await
     .map_err(|err| format!("保存对话框异常结束：{err}"))?;
-    let Some(path) = into_path(picked)? else {
+    let Some(path) = fs_util::into_path(picked)? else {
         return Ok(None);
     };
     let data_dir = data_root(&state);
@@ -252,19 +211,6 @@ pub async fn save_file(
             .map_err(|err| format!("无法在 {} 中创建临时文件：{err}", dir.display()))
     })
     .map(Some)
-}
-
-pub(crate) fn pick_folder(
-    window: WebviewWindow,
-    start: Option<PathBuf>,
-) -> Result<Option<PathBuf>, String> {
-    let dialog = window.dialog().file().set_parent(&window);
-    let picked = match start {
-        Some(dir) => dialog.set_directory(dir),
-        None => dialog,
-    }
-    .blocking_pick_folder();
-    into_path(picked)
 }
 
 /// 记下目录供 save_dir_begin 使用，返回前端凭以写入的序号；同一目录复用已有序号，列表不会随保存次数增长
@@ -293,7 +239,7 @@ pub async fn save_dir_pick(
     state: State<'_, StorageState>,
     dirs: State<'_, SaveDirs>,
 ) -> Result<Option<SaveDir>, String> {
-    let picked = tauri::async_runtime::spawn_blocking(move || pick_folder(window, None))
+    let picked = tauri::async_runtime::spawn_blocking(move || fs_util::pick_folder(window, None))
         .await
         .map_err(|err| format!("目录选择框异常结束：{err}"))??;
     let Some(path) = picked else {
@@ -331,7 +277,7 @@ pub async fn save_dir_begin(
 #[tauri::command]
 pub async fn save_write(writes: State<'_, Writes>, request: Request<'_>) -> Result<(), String> {
     let bytes = body(&request)?;
-    let id = header(&request, "x-id")
+    let id = crate::ipc_header(&request, "x-id")
         .parse::<u32>()
         .map_err(|_| WRITE_GONE.to_string())?;
     // 请求体借用自 IPC 消息，block_in_place 原地写入，不必再复制一份
@@ -414,69 +360,6 @@ const NESTED: &str = "新旧地址不能互相包含。";
 const CONTAINS_DATA: &str = "原地址里有应用数据或程序文件。";
 const SYSTEM_DIR: &str = "原地址是磁盘根目录、用户文件夹或系统文件夹。";
 
-/// 已规范化的系统目录：protected（用户主目录、AppData 下的 Roaming 和 Local）及其上级不能迁移；
-/// 已知文件夹（下载、图片等）可以迁移内容，但保留文件夹本身，包含已知文件夹的上级目录不能迁移；
-/// system（Windows、Program Files、ProgramData、临时文件夹）和 cloud（OneDrive）只用于限制数据目录的位置
-#[derive(Default)]
-pub(crate) struct SystemDirs {
-    pub protected: Vec<PathBuf>,
-    pub known: Vec<PathBuf>,
-    pub system: Vec<PathBuf>,
-    pub cloud: Vec<PathBuf>,
-}
-
-fn env_paths(names: &[&str]) -> Vec<PathBuf> {
-    names
-        .iter()
-        .filter_map(std::env::var_os)
-        .filter(|value| !value.is_empty())
-        .map(|value| normalize(Path::new(&value)))
-        .collect()
-}
-
-/// 只靠环境变量就能确定的系统目录，启动时（还没有 AppHandle）也能使用；不含已知文件夹
-pub(crate) fn env_dirs() -> SystemDirs {
-    let mut system = env_paths(&[
-        "SystemRoot",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramW6432",
-        "ProgramData",
-    ]);
-    system.push(normalize(&std::env::temp_dir()));
-    SystemDirs {
-        protected: env_paths(&["USERPROFILE", "APPDATA", "LOCALAPPDATA"]),
-        known: Vec::new(),
-        system,
-        cloud: env_paths(&["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]),
-    }
-}
-
-pub(crate) fn system_dirs<R: Runtime>(app: &AppHandle<R>) -> SystemDirs {
-    let path = app.path();
-    let mut dirs = env_dirs();
-    dirs.known = [
-        path.download_dir(),
-        path.picture_dir(),
-        path.desktop_dir(),
-        path.document_dir(),
-        path.video_dir(),
-        path.audio_dir(),
-        path.public_dir(),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|dir| normalize(&dir))
-    .collect();
-    dirs.protected.extend(
-        [path.home_dir(), path.data_dir(), path.local_data_dir()]
-            .into_iter()
-            .flatten()
-            .map(|dir| normalize(&dir)),
-    );
-    dirs
-}
-
 /// 不能迁移的原因，参数均已规范化；数据目录只按包含关系判断（原地址在数据目录内另由 check_outside 拦截）
 fn migration_block(
     from: &Path,
@@ -493,10 +376,10 @@ fn migration_block(
     {
         return Some(SYSTEM_DIR);
     }
-    if migrate::is_nested(from, data_dir) {
+    if fs_util::is_nested(from, data_dir) {
         return Some(CONTAINS_DATA);
     }
-    if migrate::is_nested(from, to) {
+    if fs_util::is_nested(from, to) {
         return Some(NESTED);
     }
     None
@@ -523,11 +406,11 @@ pub struct DirChange {
 
 /// 原地址存在且有文件时返回其统计；与新地址相同或位于数据目录内时返回 None。会遍历原目录，调用方需放在 block_in_place 中
 fn previous_dir(old: &Path, new: &Path, data_dir: &Path, dirs: &SystemDirs) -> Option<PreviousDir> {
-    let (old_real, new_real) = (normalize(old), normalize(new));
+    let (old_real, new_real) = (fs_util::normalize(old), fs_util::normalize(new));
     if old_real == new_real || !old.is_dir() || in_data_dir(old, data_dir) {
         return None;
     }
-    let blocked = migration_block(&old_real, &new_real, &normalize(data_dir), dirs);
+    let blocked = migration_block(&old_real, &new_real, &fs_util::normalize(data_dir), dirs);
     let keep_source = dirs.known.contains(&old_real);
     // 不能迁移时不遍历（可能是整个磁盘），只告知原因
     let stats = match blocked {
@@ -555,8 +438,13 @@ fn check_migration(
 ) -> Result<bool, String> {
     check_outside(from, Some(data_dir))?;
     check_outside(to, Some(data_dir))?;
-    let from_real = normalize(from);
-    if let Some(reason) = migration_block(&from_real, &normalize(to), &normalize(data_dir), dirs) {
+    let from_real = fs_util::normalize(from);
+    if let Some(reason) = migration_block(
+        &from_real,
+        &fs_util::normalize(to),
+        &fs_util::normalize(data_dir),
+        dirs,
+    ) {
         return Err(reason.into());
     }
     Ok(dirs.known.contains(&from_real))
@@ -576,11 +464,11 @@ pub async fn download_dir_pick(
         .unwrap_or_else(|err| err.into_inner())
         .take();
     let storage = storage(&state)?;
-    let dirs = system_dirs(window.app_handle());
+    let dirs = fs_util::system_dirs(window.app_handle());
     let old = tokio::task::block_in_place(|| download_dir(storage))?;
     // 从当前地址开始选择；目录不存在时由系统决定起始位置
     let start = Some(old.clone()).filter(|d| d.is_dir());
-    let picked = tauri::async_runtime::spawn_blocking(move || pick_folder(window, start))
+    let picked = tauri::async_runtime::spawn_blocking(move || fs_util::pick_folder(window, start))
         .await
         .map_err(|err| format!("目录选择框异常结束：{err}"))??;
     let Some(path) = picked else {
@@ -617,7 +505,7 @@ pub async fn download_dir_migrate(
         .unwrap_or_else(|err| err.into_inner())
         .take()
         .ok_or("没有待迁移的原地址，请重新更改默认保存地址")?;
-    let dirs = system_dirs(&app);
+    let dirs = fs_util::system_dirs(&app);
     let (to, keep_source) = tokio::task::block_in_place(|| {
         let to = download_dir(storage)?;
         let keep = check_migration(&from, &to, storage.root(), &dirs)?;
@@ -889,8 +777,8 @@ mod tests {
         assert!(previous_dir(&data, &new, &data, &dirs).is_none());
         // 用户主目录及其上级拒绝；已知文件夹可以迁移，但保留文件夹本身
         let sys = SystemDirs {
-            protected: vec![normalize(&old)],
-            known: vec![normalize(&old2)],
+            protected: vec![fs_util::normalize(&old)],
+            known: vec![fs_util::normalize(&old2)],
             system: vec![],
             cloud: vec![],
         };

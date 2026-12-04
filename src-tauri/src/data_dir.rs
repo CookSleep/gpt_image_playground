@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
-use crate::files::{self, SystemDirs};
+use crate::fs_util::{self, SystemDirs};
 use crate::migrate;
 
 const POINTER: &str = "data-dir";
@@ -130,7 +130,7 @@ fn is_network(path: &Path) -> bool {
 #[cfg(windows)]
 fn is_remote_drive(letter: u8) -> bool {
     use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
-    let root = migrate::wide(Path::new(&format!("{}:\\", letter as char)));
+    let root = fs_util::wide(format!("{}:\\", letter as char));
     // DRIVE_REMOTE
     unsafe { GetDriveTypeW(root.as_ptr()) == 4 }
 }
@@ -142,7 +142,7 @@ fn is_remote_drive(_letter: u8) -> bool {
 
 /// 规范化后忽略大小写比较完整路径
 fn same_path(a: &Path, b: &Path) -> bool {
-    let full = |path: &Path| files::normalize(path).to_string_lossy().to_lowercase();
+    let full = |path: &Path| fs_util::normalize(path).to_string_lossy().to_lowercase();
     full(a) == full(b)
 }
 
@@ -161,13 +161,13 @@ fn is_removable_drive(letter: u8) -> bool {
     };
     use windows_sys::Win32::System::IO::DeviceIoControl;
 
-    let root = migrate::wide(Path::new(&format!("{}:\\", letter as char)));
+    let root = fs_util::wide(format!("{}:\\", letter as char));
     // DRIVE_REMOVABLE
     if unsafe { GetDriveTypeW(root.as_ptr()) } == 2 {
         return true;
     }
     // 打开卷设备只为查询属性，不需要读写权限
-    let volume = migrate::wide(Path::new(&format!("\\\\.\\{}:", letter as char)));
+    let volume = fs_util::wide(format!("\\\\.\\{}:", letter as char));
     let handle = unsafe {
         CreateFileW(
             volume.as_ptr(),
@@ -226,7 +226,7 @@ fn removable_base(base: &Path) -> bool {
 /// 只有安装在可移动设备上、且新目录与安装目录同盘时才省略盘符，U 盘换了盘符也能找到；
 /// 普通安装写完整路径，整个安装文件夹挪到别的盘后数据目录仍然有效
 fn pointer_text(base: &Path, to: &Path, removable: bool) -> Option<String> {
-    if files::normalize(to) == files::normalize(&default_dir(base)) {
+    if fs_util::normalize(to) == fs_util::normalize(&default_dir(base)) {
         return None;
     }
     let text = to.display().to_string();
@@ -316,8 +316,8 @@ fn resolve(base: &Path, dirs: &SystemDirs) -> Result<PathBuf, Problem> {
     if !dir.is_dir() {
         return Err(Problem::Missing(dir));
     }
-    let real = files::normalize(&dir);
-    if let Some(reason) = location_block(&real, &files::normalize(base), dirs) {
+    let real = fs_util::normalize(&dir);
+    if let Some(reason) = location_block(&real, &fs_util::normalize(base), dirs) {
         return Err(invalid(
             format!("数据目录位于不支持的位置。{reason}"),
             "数据目录",
@@ -364,13 +364,13 @@ fn location_block(dir: &Path, base: &Path, dirs: &SystemDirs) -> Option<&'static
     if dirs.known.iter().any(|d| d.starts_with(dir)) {
         return Some(KNOWN);
     }
-    if dirs.system.iter().any(|d| migrate::is_nested(d, dir)) {
+    if dirs.system.iter().any(|d| fs_util::is_nested(d, dir)) {
         return Some(SYSTEM);
     }
-    if dirs.cloud.iter().any(|d| migrate::is_nested(d, dir)) {
+    if dirs.cloud.iter().any(|d| fs_util::is_nested(d, dir)) {
         return Some(CLOUD);
     }
-    if migrate::is_nested(dir, base) && dir != default_dir(base) {
+    if fs_util::is_nested(dir, base) && dir != default_dir(base) {
         return Some(IN_INSTALL);
     }
     None
@@ -383,22 +383,22 @@ fn target_block(to: &Path, current: &Path, base: &Path, dirs: &SystemDirs) -> Op
     }
     // 当前数据目录可能在安装目录下（默认位置），这时优先说明包含关系
     match location_block(to, base, dirs) {
-        Some(IN_INSTALL) | None if migrate::is_nested(to, current) => Some(NESTED),
+        Some(IN_INSTALL) | None if fs_util::is_nested(to, current) => Some(NESTED),
         other => other,
     }
 }
 
 /// 新数据目录必须是绝对路径、为空或不存在，且不违反 target_block 中的规则
 fn check_target(to: &Path, current: &Path, base: &Path, dirs: &SystemDirs) -> Result<(), String> {
-    let real = files::normalize(to);
+    let real = fs_util::normalize(to);
     if !to.is_absolute() || real.components().any(|c| c == Component::ParentDir) {
         return Err("请选择一个文件夹。".into());
     }
     if is_network(to) {
         return Err(NETWORK.into());
     }
-    let base = files::normalize(base);
-    if let Some(reason) = target_block(&real, &files::normalize(current), &base, dirs) {
+    let base = fs_util::normalize(base);
+    if let Some(reason) = target_block(&real, &fs_util::normalize(current), &base, dirs) {
         return Err(reason.into());
     }
     if to.exists() && !to.is_dir() {
@@ -429,15 +429,6 @@ impl Progress {
 
 fn cancelled() -> io::Error {
     io::Error::new(ErrorKind::Interrupted, CANCELLED)
-}
-
-/// 提示中去掉规范化带来的 \\?\ 前缀，便于用户查找
-pub(crate) fn shown(path: &Path) -> String {
-    let raw = path.display().to_string();
-    match raw.strip_prefix(r"\\?\UNC\") {
-        Some(rest) => format!(r"\\{rest}"),
-        None => raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string(),
-    }
 }
 
 /// 复制单个文件，目标已存在时报错；复制过程中按字节更新进度，单个大文件也不会长时间停在同一进度
@@ -479,8 +470,8 @@ fn copy_file(src: &Path, dst: &Path, progress: &Progress) -> io::Result<()> {
     };
     let ok = unsafe {
         CopyFileExW(
-            migrate::wide(src).as_ptr(),
-            migrate::wide(dst).as_ptr(),
+            fs_util::wide(src).as_ptr(),
+            fs_util::wide(dst).as_ptr(),
             Some(report),
             &ctx as *const Ctx as *const c_void,
             progress.cancel.as_ptr(),
@@ -537,7 +528,7 @@ fn copy_tree(from: &Path, to: &Path, progress: &Progress) -> io::Result<()> {
         if meta.file_type().is_symlink() {
             return Err(io::Error::other(format!(
                 "数据目录中有符号链接，无法复制：{}",
-                shown(&src)
+                fs_util::shown(&src)
             )));
         }
         if meta.is_dir() {
@@ -548,16 +539,19 @@ fn copy_tree(from: &Path, to: &Path, progress: &Progress) -> io::Result<()> {
         let start = progress.done.load(Ordering::Relaxed);
         copy_file(&src, &dst, progress).map_err(|err| match err.kind() {
             ErrorKind::Interrupted => err,
-            kind => io::Error::new(kind, format!("复制 {} 失败：{err}", shown(&src))),
+            kind => io::Error::new(kind, format!("复制 {} 失败：{err}", fs_util::shown(&src))),
         })?;
         if fs::metadata(&dst)?.len() != meta.len() {
             return Err(io::Error::other(format!(
                 "{} 复制后大小不一致",
-                shown(&src)
+                fs_util::shown(&src)
             )));
         }
         sync_file(&dst).map_err(|err| {
-            io::Error::new(err.kind(), format!("{} 写入磁盘失败：{err}", shown(&dst)))
+            io::Error::new(
+                err.kind(),
+                format!("{} 写入磁盘失败：{err}", fs_util::shown(&dst)),
+            )
         })?;
         progress.done.store(start + meta.len(), Ordering::Relaxed);
     }
@@ -571,7 +565,7 @@ fn discard(to: &Path, created: &[PathBuf]) -> Option<String> {
         fs::read_dir(to).and_then(|entries| {
             entries
                 .flatten()
-                .try_for_each(|entry| migrate::remove_any(&entry.path()))
+                .try_for_each(|entry| fs_util::remove_any(&entry.path()))
         })
     } else {
         fs::remove_dir_all(to)
@@ -795,7 +789,7 @@ fn run_pending(base: &Path, current: &Path) -> (PathBuf, Option<Notice>) {
     };
     let result = if from.as_os_str().is_empty()
         || to.as_os_str().is_empty()
-        || files::normalize(&from) != files::normalize(current)
+        || fs_util::normalize(&from) != fs_util::normalize(current)
     {
         Err(Failure::new("数据目录在确认更改后发生了变化"))
     } else {
@@ -1009,9 +1003,9 @@ pub fn prepare() {
     let mut ask = |problem: &Problem| dialog::ask(problem, &default);
     #[cfg(not(windows))]
     let mut ask = |_: &Problem| Choice::Skip;
-    let (dir, notices) = startup(&base, &files::env_dirs(), &mut ask);
+    let (dir, notices) = startup(&base, &fs_util::env_dirs(), &mut ask);
     CUSTOM.store(
-        files::normalize(&dir) != files::normalize(&default),
+        fs_util::normalize(&dir) != fs_util::normalize(&default),
         Ordering::Relaxed,
     );
     let _ = CURRENT.set(dir);
@@ -1079,9 +1073,9 @@ pub async fn data_dir_pick(
         .take();
     let base = base_dir().map_err(|err| format!("无法定位安装目录：{err}"))?;
     let from = current().map_err(|err| format!("无法定位数据目录：{err}"))?;
-    let dirs = files::system_dirs(window.app_handle());
+    let dirs = fs_util::system_dirs(window.app_handle());
     let start = from.parent().map(Path::to_path_buf);
-    let chosen = tauri::async_runtime::spawn_blocking(move || files::pick_folder(window, start))
+    let chosen = tauri::async_runtime::spawn_blocking(move || fs_util::pick_folder(window, start))
         .await
         .map_err(|err| format!("目录选择框异常结束：{err}"))??;
     let Some(to) = chosen else {
@@ -1117,7 +1111,7 @@ pub async fn data_dir_change(app: AppHandle, picked: State<'_, PickedDir>) -> Re
         .ok_or("没有待确认的新数据目录，请重新选择。")?;
     let base = base_dir().map_err(|err| format!("无法定位安装目录：{err}"))?;
     let from = current().map_err(|err| format!("无法定位数据目录：{err}"))?;
-    let dirs = files::system_dirs(&app);
+    let dirs = fs_util::system_dirs(&app);
     tokio::task::block_in_place(|| {
         check_target(&to, &from, &base, &dirs)?;
         let text = format!(
@@ -1156,12 +1150,9 @@ mod dialog {
     use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SendMessageW, IDCANCEL};
 
     use super::{Choice, Problem, Progress, COMMITTED};
+    use crate::fs_util::wide;
 
     const TITLE: &str = "GPT Image Playground";
-
-    fn wide(text: &str) -> Vec<u16> {
-        text.encode_utf16().chain(Some(0)).collect()
-    }
 
     fn size(bytes: u64) -> String {
         let mb = bytes as f64 / 1024.0 / 1024.0;
@@ -1304,7 +1295,7 @@ mod dialog {
         let task_dialog = task_dialog()?;
         let (title, heading, content, footer) =
             (wide(TITLE), wide(heading), wide(content), wide(footer));
-        let labels: Vec<Vec<u16>> = buttons.iter().map(|label| wide(label)).collect();
+        let labels: Vec<Vec<u16>> = buttons.iter().map(wide).collect();
         let items: Vec<TASKDIALOG_BUTTON> = labels
             .iter()
             .enumerate()
@@ -1470,7 +1461,7 @@ mod tests {
         );
         fs::write(base.join(POINTER), other.display().to_string()).unwrap();
         let cloud = SystemDirs {
-            cloud: vec![files::normalize(other.parent().unwrap())],
+            cloud: vec![fs_util::normalize(other.parent().unwrap())],
             ..SystemDirs::default()
         };
         assert!(
