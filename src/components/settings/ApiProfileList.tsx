@@ -9,7 +9,6 @@ import { useStore } from '../../store'
 import { normalizeSettings } from '../../store/settingsSchema'
 import { ChevronDownIcon, CopyIcon, DragHandleIcon, LinkIcon, PlusIcon, TrashIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
-import ViewportTooltip from '../ViewportTooltip'
 
 interface ApiProfileListProps {
   draft: AppSettings
@@ -36,12 +35,8 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const profileMenuRef = useRef<HTMLDivElement>(null)
   const profileMenuTriggerRef = useRef<HTMLButtonElement>(null)
-  const profileImportUrlTooltipTimerRef = useRef<number | null>(null)
-  const duplicateProfileTooltipTimerRef = useRef<number | null>(null)
   const [showProfileMenu, setShowProfileMenu] = useState(false)
   const [profileMenuMaxHeight, setProfileMenuMaxHeight] = useState(DEFAULT_DROPDOWN_MAX_HEIGHT)
-  const [profileImportUrlTooltipVisible, setProfileImportUrlTooltipVisible] = useState(false)
-  const [duplicateProfileTooltipVisible, setDuplicateProfileTooltipVisible] = useState(false)
   const [draggedProfileId, setDraggedProfileId] = useState<string | null>(null)
   const [dragOverProfileId, setDragOverProfileId] = useState<string | null>(null)
   const [dragDropPosition, setDragDropPosition] = useState<'before' | 'after' | null>(null)
@@ -90,11 +85,6 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
     }
   }, [showProfileMenu, updateProfileMenuMaxHeight])
 
-  useEffect(() => () => {
-    if (profileImportUrlTooltipTimerRef.current != null) window.clearTimeout(profileImportUrlTooltipTimerRef.current)
-    if (duplicateProfileTooltipTimerRef.current != null) window.clearTimeout(duplicateProfileTooltipTimerRef.current)
-  }, [])
-
   useEffect(() => {
     if (!profileTouchDragPreview) return
 
@@ -116,23 +106,8 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
     }
   }, [profileTouchDragPreview])
 
-  const clearProfileImportUrlTooltipTimer = () => {
-    if (profileImportUrlTooltipTimerRef.current != null) {
-      window.clearTimeout(profileImportUrlTooltipTimerRef.current)
-      profileImportUrlTooltipTimerRef.current = null
-    }
-  }
-
-  const clearDuplicateProfileTooltipTimer = () => {
-    if (duplicateProfileTooltipTimerRef.current != null) {
-      window.clearTimeout(duplicateProfileTooltipTimerRef.current)
-      duplicateProfileTooltipTimerRef.current = null
-    }
-  }
-
   const confirmCopyProfileImportUrl = (profile: ApiProfile) => {
     setShowProfileMenu(false)
-    setProfileImportUrlTooltipVisible(false)
     onCopyImportUrl(profile)
   }
 
@@ -148,7 +123,6 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
   }
 
   const duplicateActiveProfile = () => {
-    setDuplicateProfileTooltipVisible(false)
     addProfile({
       ...activeProfile,
       id: newId(activeProfile.provider === 'openai' ? 'openai' : 'profile'),
@@ -287,58 +261,24 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
     <>
       <div className="mb-1.5 flex items-center gap-1.5">
         <span className="block text-sm text-gray-600 dark:text-gray-300">当前配置</span>
-        <span className="relative inline-flex">
-          <button
-            type="button"
-            onClick={() => confirmCopyProfileImportUrl(activeProfile)}
-            onMouseEnter={() => setProfileImportUrlTooltipVisible(true)}
-            onMouseLeave={() => setProfileImportUrlTooltipVisible(false)}
-            onFocus={() => setProfileImportUrlTooltipVisible(true)}
-            onBlur={() => setProfileImportUrlTooltipVisible(false)}
-            onTouchStart={() => {
-              clearProfileImportUrlTooltipTimer()
-              profileImportUrlTooltipTimerRef.current = window.setTimeout(() => {
-                setProfileImportUrlTooltipVisible(true)
-                profileImportUrlTooltipTimerRef.current = null
-              }, 450)
-            }}
-            onTouchEnd={clearProfileImportUrlTooltipTimer}
-            onTouchCancel={clearProfileImportUrlTooltipTimer}
-            className="flex h-5 w-5 items-center justify-center rounded-md text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
-            aria-label={`复制导入配置「${activeProfile.name}」的 URL`}
-          >
-            <LinkIcon className="h-3.5 w-3.5" />
-          </button>
-          <ViewportTooltip visible={profileImportUrlTooltipVisible} className="whitespace-nowrap">
-            复制导入 URL
-          </ViewportTooltip>
-        </span>
-        {!presetConfigOnly && <span className="relative inline-flex">
-          <button
-            type="button"
+        <TooltipButton
+          tooltip="复制导入 URL"
+          ariaLabel={`复制导入配置「${activeProfile.name}」的 URL`}
+          onClick={() => confirmCopyProfileImportUrl(activeProfile)}
+          className="flex h-5 w-5 items-center justify-center rounded-md text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+        >
+          <LinkIcon className="h-3.5 w-3.5" />
+        </TooltipButton>
+        {!presetConfigOnly && (
+          <TooltipButton
+            tooltip="复制当前配置"
+            ariaLabel={`复制一份配置「${activeProfile.name}」`}
             onClick={duplicateActiveProfile}
-            onMouseEnter={() => setDuplicateProfileTooltipVisible(true)}
-            onMouseLeave={() => setDuplicateProfileTooltipVisible(false)}
-            onFocus={() => setDuplicateProfileTooltipVisible(true)}
-            onBlur={() => setDuplicateProfileTooltipVisible(false)}
-            onTouchStart={() => {
-              clearDuplicateProfileTooltipTimer()
-              duplicateProfileTooltipTimerRef.current = window.setTimeout(() => {
-                setDuplicateProfileTooltipVisible(true)
-                duplicateProfileTooltipTimerRef.current = null
-              }, 450)
-            }}
-            onTouchEnd={clearDuplicateProfileTooltipTimer}
-            onTouchCancel={clearDuplicateProfileTooltipTimer}
             className="flex h-5 w-5 items-center justify-center rounded-md text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
-            aria-label={`复制一份配置「${activeProfile.name}」`}
           >
             <CopyIcon className="h-3.5 w-3.5" />
-          </button>
-          <ViewportTooltip visible={duplicateProfileTooltipVisible} className="whitespace-nowrap">
-            复制当前配置
-          </ViewportTooltip>
-        </span>}
+          </TooltipButton>
+        )}
       </div>
       <div ref={profileMenuRef} className="relative">
         <button
@@ -428,19 +368,19 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
+                        <TooltipButton
+                          tooltip="复制导入 URL"
+                          ariaLabel={`复制导入配置「${profile.name}」的 URL`}
+                          stopPropagation
                           onClick={(e) => {
                             e.preventDefault()
-                            e.stopPropagation()
                             confirmCopyProfileImportUrl(profile)
                           }}
+                          wrapperClassName="relative flex h-5 w-5 shrink-0"
                           className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-gray-400 opacity-60 transition-all hover:bg-gray-100 hover:text-gray-600 hover:opacity-100 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
-                          aria-label={`复制导入配置「${profile.name}」的 URL`}
-                          title="复制导入 URL"
                         >
                           <LinkIcon className="h-3.5 w-3.5" />
-                        </button>
+                        </TooltipButton>
                         {!presetConfigOnly && (isDefaultProfile || draft.profiles.length > 1) && (
                           <TooltipButton
                             tooltip={isPresetProfile && presetDeletionPrevented ? '预置配置不可删除' : '删除配置'}

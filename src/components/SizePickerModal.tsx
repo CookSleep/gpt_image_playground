@@ -3,6 +3,7 @@ import type { TaskParams } from '../types'
 import type { SizePolicy } from '../domain/image'
 import { SIZE_PATTERN, SIZE_RATIOS, parseRatio } from '../lib/size'
 import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
+import { CloseIcon, InfoCircleIcon } from './icons'
 import ViewportTooltip from './ViewportTooltip'
 
 const CLAMPED_SIZE_TEXT = '由于模型限制，原始分辨率已被自动规整'
@@ -187,9 +188,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
             className="rounded-full p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-white/[0.06] dark:hover:text-gray-200"
             aria-label="关闭"
           >
-            <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
+            <CloseIcon className="h-5 w-5" />
           </button>
         </div>
 
@@ -365,9 +364,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                       />
                     </div>
                     <div className="mt-5 text-gray-300 dark:text-gray-600">
-                      <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                      </svg>
+                      <CloseIcon className="h-4 w-4" />
                     </div>
                     <div className="flex-1">
                       <span className="mb-1.5 block text-xs text-gray-500 dark:text-gray-400">高度 (Height)</span>
@@ -384,9 +381,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                 </section>
                 <div className="rounded-xl border border-transparent bg-black/[0.04] p-3 text-xs text-gray-600 dark:bg-white/[0.06] dark:text-gray-400">
                   <div className="flex items-start gap-2">
-                    <svg className="mt-[2px] h-4 w-4 flex-shrink-0 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
+                    <InfoCircleIcon className="mt-[2px] h-4 w-4 flex-shrink-0 text-blue-500" />
                     <div className="whitespace-pre-line leading-relaxed">{sizePolicy.limitText}</div>
                   </div>
                 </div>
@@ -410,9 +405,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                   onTouchCancel={hideHint}
                   onClick={showHint}
                 >
-                  <svg className="w-5 h-5 text-yellow-500 cursor-pointer" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
+                  <InfoCircleIcon className="w-5 h-5 text-yellow-500 cursor-pointer" />
                   <ViewportTooltip visible={hintVisible} className="w-56 whitespace-pre-line text-center">
                     {CLAMPED_SIZE_TEXT}
                   </ViewportTooltip>

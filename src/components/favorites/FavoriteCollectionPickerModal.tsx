@@ -12,7 +12,7 @@ import { getTaskFavoriteCollectionIds } from '../../lib/favoriteState'
 import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { Checkbox } from '../Checkbox'
 import { TooltipButton as FavoriteActionButton } from '../TooltipButton'
-import { CloseIcon, DragHandleIcon, EditIcon, FavoriteIcon, TrashIcon } from '../icons'
+import { CheckIcon, CloseIcon, DragHandleIcon, EditIcon, FavoriteIcon, TrashIcon } from '../icons'
 import { getInitialCheckedCollectionIds } from './favoriteUtils'
 
 export function FavoriteCollectionPickerModal() {
@@ -409,9 +409,7 @@ export function FavoriteCollectionPickerModal() {
                         }}
                         className="p-1.5 hover:bg-gray-200 dark:hover:bg-white/10 rounded-md text-green-500 dark:text-green-400 hover:text-green-600 dark:hover:text-green-300 transition-colors"
                       >
-                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                        </svg>
+                        <CheckIcon className="w-3.5 h-3.5" />
                       </FavoriteActionButton>
                     ) : (
                       <>

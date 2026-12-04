@@ -16,8 +16,7 @@ it.each<[ApiMode, string, string, boolean]>([
   const draft = normalizeSettings({ profiles: [{ provider: 'new-api', apiMode, model: `${selectedModel}, ${model}`, imageGenerationModel, selectedModel }] })
   const html = renderToStaticMarkup(<ApiSettingsTab
     draft={draft} activeProfile={draft.profiles[0]} activeProfileLocked={false} adapter={builtinAdapters.get('new-api')!}
-    proxy={{ available: false, locked: false, checked: false }} timeoutInput="600" setTimeoutInput={vi.fn()}
-    showApiKey={false} setShowApiKey={vi.fn()} updateActiveProfile={vi.fn()} commitSettings={vi.fn()}
+    proxy={{ available: false, locked: false, checked: false }} updateActiveProfile={vi.fn()} commitSettings={vi.fn()}
     onEditProvider={vi.fn()} onOpenModelList={vi.fn()} onCopyImportUrl={vi.fn()}
   />)
   expect(html.includes('>模型 ID<')).toBe(true)
@@ -25,4 +24,15 @@ it.each<[ApiMode, string, string, boolean]>([
   expect(html.includes('>推理强度<')).toBe(apiMode === 'responses')
   expect(html.includes('aria-label="图像模型 ID"')).toBe(apiMode === 'responses')
   expect(html.includes('aria-label="SVG 编写模型 ID"')).toBe(svg)
+})
+
+it('非可选地址的原生服务商也渲染请求超时输入框', () => {
+  const draft = normalizeSettings({ profiles: [{ provider: 'google', timeout: 120 }] })
+  const html = renderToStaticMarkup(<ApiSettingsTab
+    draft={draft} activeProfile={draft.profiles[0]} activeProfileLocked={false} adapter={builtinAdapters.get('google')!}
+    proxy={{ available: false, locked: false, checked: false }} updateActiveProfile={vi.fn()} commitSettings={vi.fn()}
+    onEditProvider={vi.fn()} onOpenModelList={vi.fn()} onCopyImportUrl={vi.fn()}
+  />)
+  expect(html.includes('aria-label="请求超时 (秒)"')).toBe(true)
+  expect(html.includes('value="120"')).toBe(true)
 })

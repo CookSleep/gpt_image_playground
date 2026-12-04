@@ -3,7 +3,7 @@ import { useStore } from '../store'
 import { createPortal } from 'react-dom'
 import { useDialogLayer } from '../hooks/useDialogLayer'
 import { Checkbox } from './Checkbox'
-import { CopyIcon, ExclamationIcon } from './icons'
+import { CopyIcon, ExclamationIcon, InfoCircleIcon } from './icons'
 
 /** 「」中的内容连同括号加粗，**…** 中的内容去掉星号加粗，反引号中的内容显示为代码；启动提示的补充说明也用它 */
 export function renderMessage(message: string) {
@@ -101,11 +101,7 @@ export default function ConfirmDialog() {
       >
         <h3 className="mb-2 flex items-center gap-2 text-base font-bold text-gray-800 dark:text-gray-100">
           {confirmDialog.icon === 'info' && (
-            <svg className="h-5 w-5 shrink-0 text-blue-500" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="10" />
-              <path d="M12 16v-4" />
-              <path d="M12 8h.01" />
-            </svg>
+            <InfoCircleIcon className="h-5 w-5 shrink-0 text-blue-500" />
           )}
           {confirmDialog.icon === 'copy' && (
             <CopyIcon className="h-5 w-5 shrink-0 text-blue-500" />

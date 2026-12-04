@@ -5,6 +5,7 @@ import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipb
 import { changeDefaultSaveDir, migrateDefaultSaveDir, type MoveIssue, type MoveReport } from '../../lib/saveFile'
 import { useStore } from '../../store'
 import { CopyIcon } from '../icons'
+import { TooltipButton } from '../TooltipButton'
 
 // 与首次保存询问弹窗中的地址框一致；更改数据目录的确认框也使用
 export function PathBox({ rows }: { rows: Array<[string, string]> }) {
@@ -42,15 +43,14 @@ function IssueList({ title, items }: { title: string, items: MoveIssue[] }) {
             </li>
           ))}
         </ul>
-        <button
-          type="button"
-          onClick={() => void copy()}
-          title="复制全部路径"
-          aria-label="复制全部路径"
-          className="absolute right-1.5 top-1.5 rounded-lg p-1.5 text-gray-400 transition hover:bg-black/[0.05] hover:text-gray-600 dark:text-gray-500 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
+        <TooltipButton
+          tooltip="复制全部路径"
+          onClick={copy}
+          wrapperClassName="absolute right-1.5 top-1.5 inline-flex"
+          className="rounded-lg p-1.5 text-gray-400 transition hover:bg-black/[0.05] hover:text-gray-600 dark:text-gray-500 dark:hover:bg-white/[0.08] dark:hover:text-gray-200"
         >
           <CopyIcon className="h-3.5 w-3.5" />
-        </button>
+        </TooltipButton>
       </div>
     </div>
   )

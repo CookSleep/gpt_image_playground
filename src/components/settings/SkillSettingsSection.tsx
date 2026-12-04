@@ -3,8 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useTooltip } from '../../hooks/useTooltip'
 import type { SkillInfo, SkillTarget } from '../../types'
 import { useStore } from '../../store'
-import { CheckIcon } from '../editor/EditorControls'
-import { ClaudeCodeIcon, CodexIcon, FolderIcon } from '../icons'
+import { CheckIcon, ClaudeCodeIcon, CodexIcon, FolderIcon } from '../icons'
 import ViewportTooltip from '../ViewportTooltip'
 
 export const SKILL_LABEL: Record<SkillTarget, string> = {
@@ -104,8 +103,8 @@ export default function SkillSettingsSection() {
             return (
               <Row key={s.id} icon={s.id === 'claude' ? <ClaudeCodeIcon className="h-4 w-4" /> : <CodexIcon className="h-4 w-4" />} title={SKILL_LABEL[s.id]} path={note ? undefined : s.path} note={note} warn>
                 {s.state === 'added' && (
-                  <span className="mr-1 inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400 [&_svg]:h-3.5 [&_svg]:w-3.5">
-                    <CheckIcon />
+                  <span className="mr-1 inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
+                    <CheckIcon className="h-3.5 w-3.5" strokeWidth={2.5} />
                     已安装
                   </span>
                 )}

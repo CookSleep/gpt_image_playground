@@ -6,7 +6,8 @@ import { isTauri } from '../../lib/platform'
 import { isPresetConfigOnlyEnabled } from '../../lib/presetConfig'
 import { clearData, exportData, importData, useStore } from '../../store'
 import { Checkbox } from '../Checkbox'
-import { ExportIcon, ImportIcon, TrashIcon } from '../icons'
+import { ExportIcon, ImportIcon, SpinnerIcon, TrashIcon } from '../icons'
+import { SETTING_CARD_CLASS } from './settingFields'
 import StorageInfoSection from './StorageInfoSection'
 
 export const DEFAULT_DATA_OPTIONS = {
@@ -76,7 +77,7 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl bg-black/[0.04] p-4 border border-transparent dark:bg-white/[0.06] flex items-start gap-3">
+      <div className={`${SETTING_CARD_CLASS} flex items-start gap-3`}>
         <svg className="w-5 h-5 text-blue-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
         </svg>
@@ -89,7 +90,7 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
 
       {isTauri && <StorageInfoSection />}
 
-      <div className="rounded-2xl border border-transparent bg-black/[0.04] p-4 dark:bg-white/[0.06] space-y-4">
+      <div className={`${SETTING_CARD_CLASS} space-y-4`}>
         <div className="flex items-center gap-2 mb-1">
           <ExportIcon className="w-4 h-4 text-gray-700 dark:text-gray-300" />
           <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">导出数据</h4>
@@ -114,10 +115,7 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
         >
           {isExportingData ? (
             <>
-              <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-              </svg>
+              <SpinnerIcon className="w-4 h-4 animate-spin" />
               导出中...
             </>
           ) : (
@@ -126,7 +124,7 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
         </button>
       </div>
 
-      <div className="rounded-2xl border border-transparent bg-black/[0.04] p-4 dark:bg-white/[0.06] space-y-4">
+      <div className={`${SETTING_CARD_CLASS} space-y-4`}>
         <div className="flex items-center gap-2 mb-1">
           <ImportIcon className="w-4 h-4 text-gray-700 dark:text-gray-300" />
           <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">导入数据</h4>
@@ -151,10 +149,7 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
         >
           {isImportingData ? (
             <>
-              <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-              </svg>
+              <SpinnerIcon className="w-4 h-4 animate-spin" />
               导入中...
             </>
           ) : (

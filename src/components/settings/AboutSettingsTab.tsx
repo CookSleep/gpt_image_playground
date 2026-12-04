@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { checkForUpdates, setUpdateModalOpen, useReleaseUpdates } from '../../hooks/useReleaseUpdates'
+import { useTooltip } from '../../hooks/useTooltip'
 import { compareVersions, LICENSE_URL, MANUAL_CHECK_MIN_INTERVAL_MS } from '../../lib/releaseUpdates'
 import { useStore } from '../../store'
-import { ChevronRightIcon, ExternalLinkIcon, GithubIcon, HistoryIcon, RefreshIcon } from '../icons'
+import { ChevronRightIcon, ExternalLinkIcon, GithubIcon, HeartIcon, HistoryIcon, RefreshIcon } from '../icons'
+import ViewportTooltip from '../ViewportTooltip'
 
 interface AboutRowProps {
   icon: ReactNode
@@ -65,6 +67,7 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
   const latest = useReleaseUpdates((s) => s.releases[0])
   const checkError = useReleaseUpdates((s) => s.checkError)
   const [checking, setChecking] = useState(false)
+  const githubTooltip = useTooltip()
 
   const handleCheck = async () => {
     setChecking(true)
@@ -145,16 +148,21 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
             本项目的成长离不开每一位用户的使用、反馈、贡献与支持，感谢一路有你。
           </p>
         </div>
-        <a
-          href="https://github.com/CookSleep/gpt_image_playground"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="GitHub 仓库"
-          title="GitHub 仓库"
-          className="shrink-0 rounded-lg p-1 text-gray-400 outline-none transition-colors hover:text-gray-700 focus-visible:text-gray-700 focus-visible:ring-2 focus-visible:ring-blue-500/40 dark:text-gray-500 dark:hover:text-gray-200 dark:focus-visible:text-gray-200"
-        >
-          <GithubIcon className="h-6 w-6" />
-        </a>
+        <span className="relative inline-flex shrink-0" {...githubTooltip.handlers}>
+          <a
+            href="https://github.com/CookSleep/gpt_image_playground"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub 仓库"
+            onClick={() => githubTooltip.dismiss()}
+            className="rounded-lg p-1 text-gray-400 outline-none transition-colors hover:text-gray-700 focus-visible:text-gray-700 focus-visible:ring-2 focus-visible:ring-blue-500/40 dark:text-gray-500 dark:hover:text-gray-200 dark:focus-visible:text-gray-200"
+          >
+            <GithubIcon className="h-6 w-6" />
+          </a>
+          <ViewportTooltip visible={githubTooltip.visible} className="whitespace-nowrap">
+            GitHub 仓库
+          </ViewportTooltip>
+        </span>
       </div>
 
       <AboutCard icon={<RefreshIcon className="h-4 w-4" />} title="版本与更新">
@@ -190,14 +198,7 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
         />
       </AboutCard>
 
-      <AboutCard
-        icon={(
-          <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
-          </svg>
-        )}
-        title="支持与反馈"
-      >
+      <AboutCard icon={<HeartIcon className="h-4 w-4" />} title="支持与反馈">
         <AboutRow
           icon={(
             <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -209,11 +210,7 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
           right={EXTERNAL}
         />
         <AboutRow
-          icon={(
-            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
-            </svg>
-          )}
+          icon={<HeartIcon className="h-4 w-4" />}
           title="赞助作者"
           href="https://www.ifdian.net/a/cooksleep"
           right={EXTERNAL}

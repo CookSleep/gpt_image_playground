@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { FontMode } from '../../types'
 import { buildFontStack, getFontLabel, resolveFont, resolveSlotFont, type FontSlot, type ResolvedFont } from '../../lib/fonts'
 import Select from '../Select'
+import { SETTING_SELECT_SM_CLASS } from './settingFields'
 
 interface FontSettingFieldProps {
   slot: FontSlot
@@ -91,7 +92,7 @@ export default function FontSettingField({ slot, label, description, mode, name,
                 ? { label: '自定义', value: m }
                 : { label: getFontLabel({ source: m }), value: m, style: optionStyle({ source: m }) }),
             ]}
-            className="w-full px-3 py-1.5 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] text-xs transition-all duration-200 text-gray-700 dark:text-gray-200 outline-none"
+            className={SETTING_SELECT_SM_CLASS}
           />
         </div>
       </div>

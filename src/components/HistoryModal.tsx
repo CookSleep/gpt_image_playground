@@ -1,53 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useStore } from '../store'
 import type { AgentConversation } from '../types'
 import { getAgentConversationTaskIds, getConversationSearchText } from '../lib/agentConversationState'
-import { useTooltip } from '../hooks/useTooltip'
 import { useVisibleAgentConversations } from '../hooks/usePrivacyMode'
-import { CloseIcon, EditIcon, TrashIcon } from './icons'
-import ViewportTooltip from './ViewportTooltip'
-
-function HistoryActionButton({
-  tooltip,
-  className,
-  disabled = false,
-  onClick,
-  onMouseDown,
-  children,
-}: {
-  tooltip: string
-  className: string
-  disabled?: boolean
-  onClick?: (e: ReactMouseEvent<HTMLButtonElement>) => void
-  onMouseDown?: (e: ReactMouseEvent<HTMLButtonElement>) => void
-  children: ReactNode
-}) {
-  const tooltipState = useTooltip()
-
-  return (
-    <span className="relative inline-flex" {...tooltipState.handlers}>
-      <button
-        type="button"
-        className={className}
-        disabled={disabled}
-        aria-label={tooltip}
-        onClick={(e) => {
-          tooltipState.dismiss()
-          onClick?.(e)
-        }}
-        onMouseDown={(e) => {
-          tooltipState.dismiss()
-          onMouseDown?.(e)
-        }}
-      >
-        {children}
-      </button>
-      <ViewportTooltip visible={tooltipState.visible} className="whitespace-nowrap">
-        {tooltip}
-      </ViewportTooltip>
-    </span>
-  )
-}
+import { CheckIcon, CloseIcon, EditIcon, TrashIcon } from './icons'
+import { TooltipButton } from './TooltipButton'
 
 function formatTime(value: number) {
   const date = new Date(value)
@@ -226,9 +183,9 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
           onChange={(e) => setSearchQuery(e.target.value)}
           className="flex-1 bg-transparent border-none outline-none text-sm px-2 text-gray-900 dark:text-white placeholder-gray-400"
         />
-        <HistoryActionButton tooltip="关闭" onClick={onClose} className="p-1 hover:bg-gray-100 dark:hover:bg-white/10 rounded-lg text-gray-500 dark:text-gray-400 transition-colors">
+        <TooltipButton tooltip="关闭" onClick={onClose} className="p-1 hover:bg-gray-100 dark:hover:bg-white/10 rounded-lg text-gray-500 dark:text-gray-400 transition-colors">
           <CloseIcon className="w-4 h-4" />
-        </HistoryActionButton>
+        </TooltipButton>
       </div>
       <div className="flex-1 overflow-y-auto p-2 space-y-1 overscroll-contain">
         {filteredConversations.length === 0 && (
@@ -272,33 +229,31 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
                 </div>
                 <div className={`flex shrink-0 items-center justify-end gap-1 overflow-hidden transition-all duration-150 ${editingId === c.id ? 'w-7 opacity-100' : 'w-0 opacity-0 group-hover:w-16 group-hover:opacity-100 group-focus-within:w-16 group-focus-within:opacity-100'}`}>
                   {editingId === c.id ? (
-                    <HistoryActionButton
+                    <TooltipButton
                       tooltip="确认"
                       onClick={(e) => e.stopPropagation()}
                       onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); confirmRename() }}
                       className="p-1.5 hover:bg-gray-200 dark:hover:bg-white/10 rounded-md text-green-500 dark:text-green-400 hover:text-green-600 dark:hover:text-green-300 transition-colors"
                     >
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                      </svg>
-                    </HistoryActionButton>
+                      <CheckIcon className="w-4 h-4" />
+                    </TooltipButton>
                   ) : (
                     <>
-                      <HistoryActionButton
+                      <TooltipButton
                         tooltip="重命名"
                         onClick={(e) => startRename(e, c.id, c.title)}
                         className="p-1.5 hover:bg-gray-200 dark:hover:bg-white/10 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-white disabled:text-gray-300 disabled:hover:text-gray-300 dark:disabled:text-gray-600 dark:disabled:hover:text-gray-600 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
                         disabled={Boolean(agentGeneratingTitleIds[c.id])}
                       >
                         <EditIcon className="w-3.5 h-3.5" />
-                      </HistoryActionButton>
-                      <HistoryActionButton
+                      </TooltipButton>
+                      <TooltipButton
                         tooltip="删除"
                         onClick={(e) => handleDelete(e, c.id)}
                         className="p-1.5 hover:bg-gray-200 dark:hover:bg-white/10 rounded-md text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors"
                       >
                         <TrashIcon className="w-3.5 h-3.5" />
-                      </HistoryActionButton>
+                      </TooltipButton>
                     </>
                   )}
                 </div>

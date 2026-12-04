@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react'
+import { useCallback, useState, type ComponentProps } from 'react'
 import type { ApiProfile, BatchPromptMode, TaskParams } from '../../types'
 import { stopBatchPrompts, useStore } from '../../store'
-import { DEFAULT_BATCH_PROMPT_CONCURRENCY, normalizeBatchPromptConcurrency } from '../../lib/batchPrompts'
+import { DEFAULT_BATCH_PROMPT_CONCURRENCY } from '../../lib/batchPrompts'
 import { isTauri } from '../../lib/platform'
 import { getImageParameterPatch, supportsResponsesApi, type resolveImageSpec } from '../../domain/image'
 import type { ApiProfileModelGroup } from '../../providers/profileConfig'
 import { useHintTooltip } from '../../hooks/useHintTooltip'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
+import { BoundedNumberInput } from '../BoundedNumberInput'
 import Select from '../Select'
+import { Switch } from '../Switch'
 import ModelPicker from './ModelPicker'
 import ButtonTooltip from './buttonTooltip'
 import ParamPopoverChip, { CHIP_BASE_CLASS, CHIP_IDLE_CLASS } from './paramPopoverChip'
@@ -59,83 +61,12 @@ function ImageSearchToggle({ label, hint: hintText, checked, reason, onToggle }:
       tabIndex={reason ? 0 : undefined}
     >
       <span className={ROW_LABEL_CLASS}>{label}</span>
-      <Switch label={label} checked={checked} disabled={Boolean(reason)} onToggle={onToggle} />
+      <Switch label={label} checked={checked} disabled={Boolean(reason)} onChange={() => onToggle()} />
       <ButtonTooltip
         visible={hint.visible}
         text={reason ?? hintText}
       />
     </div>
-  )
-}
-
-function Switch({ checked, disabled, label, onToggle }: { checked: boolean; disabled?: boolean; label: string; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      disabled={disabled}
-      className={`relative inline-flex h-4 w-7 flex-shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${checked ? 'bg-blue-500' : 'bg-gray-300 dark:bg-gray-600'}`}
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-    >
-      <span className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-[14px]' : 'translate-x-[2px]'}`} />
-    </button>
-  )
-}
-
-/** 输入为空或无效时保留原值 */
-function parseConcurrency(input: string, fallback: number) {
-  const parsed = Number(input)
-  return input.trim() && Number.isFinite(parsed) ? normalizeBatchPromptConcurrency(parsed) : fallback
-}
-
-/** 并发数输入框：随弹层挂载，打开时从已保存的值初始化，聚焦输入时实时提示过高的并发数 */
-function ConcurrencyInput({ value, disabled, onCommit }: { value: number; disabled: boolean; onCommit: (value: number) => void }) {
-  const [input, setInput] = useState(String(value))
-  const [focused, setFocused] = useState(false)
-  const latestRef = useRef({ input, value, onCommit })
-  latestRef.current = { input, value, onCommit }
-
-  // 直接关闭弹层时输入框被卸载而不会触发 blur，卸载时补一次提交
-  useEffect(() => () => {
-    const latest = latestRef.current
-    const next = parseConcurrency(latest.input, latest.value)
-    if (next !== latest.value) latest.onCommit(next)
-  }, [])
-
-  const commit = () => {
-    const next = parseConcurrency(input, value)
-    setInput(String(next))
-    if (next !== value) onCommit(next)
-  }
-
-  return (
-    <>
-      <input
-        aria-label="并发数"
-        value={input}
-        onChange={(e) => setInput(e.target.value)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => {
-          setFocused(false)
-          commit()
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur()
-        }}
-        disabled={disabled}
-        type="number"
-        min={1}
-        className={`w-28 px-3 py-1.5 rounded-xl border border-transparent focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200 ${
-          disabled ? 'bg-black/[0.03] dark:bg-white/[0.04] opacity-50 cursor-not-allowed' : 'bg-black/[0.04] dark:bg-white/[0.06]'
-        }`}
-      />
-      <ButtonTooltip
-        visible={focused && Number(input) > DEFAULT_BATCH_PROMPT_CONCURRENCY}
-        text={`并发数超过 ${DEFAULT_BATCH_PROMPT_CONCURRENCY} 可能导致${isTauri ? '客户端' : '浏览器'}卡顿或触发服务商限流`}
-      />
-    </>
   )
 }
 
@@ -656,7 +587,7 @@ export default function InputParamsPanel({
               checked={batchEnabled}
               disabled={Boolean(batchProgress)}
               label="多提示词批量提交"
-              onToggle={() => onBatchChange({ batchPromptEnabled: !batchEnabled })}
+              onChange={(checked) => onBatchChange({ batchPromptEnabled: checked })}
             />
           </div>
           {batchEnabled && (
@@ -683,17 +614,25 @@ export default function InputParamsPanel({
                     checked={batchConcurrencyLimited}
                     disabled={Boolean(batchProgress)}
                     label="限制并发数"
-                    onToggle={() => onBatchChange({ batchPromptConcurrencyLimited: !batchConcurrencyLimited })}
+                    onChange={(checked) => onBatchChange({ batchPromptConcurrencyLimited: checked })}
                   />
                 </div>
               )}
               {batchMode === 'concurrent' && batchConcurrencyLimited && (
                 <div className={ROW_CLASS}>
                   <span className={ROW_LABEL_CLASS}>并发数</span>
-                  <ConcurrencyInput
+                  <BoundedNumberInput
+                    label="并发数"
                     value={batchConcurrency}
+                    min={1}
                     disabled={Boolean(batchProgress)}
+                    getWarning={(next) => next > DEFAULT_BATCH_PROMPT_CONCURRENCY
+                      ? `并发数超过 ${DEFAULT_BATCH_PROMPT_CONCURRENCY} 可能导致${isTauri ? '客户端' : '浏览器'}卡顿或触发服务商限流`
+                      : undefined}
                     onCommit={(value) => onBatchChange({ batchPromptConcurrency: value })}
+                    className={`w-28 px-3 py-1.5 rounded-xl border border-transparent focus:border-blue-300 dark:focus:border-blue-500/50 focus:outline-none text-xs transition-all duration-200 ${
+                      batchProgress ? 'bg-black/[0.03] dark:bg-white/[0.04] opacity-50 cursor-not-allowed' : 'bg-black/[0.04] dark:bg-white/[0.06]'
+                    }`}
                   />
                 </div>
               )}

@@ -7,7 +7,7 @@ import { getInputImageUrls } from '../lib/inputImages'
 import { splitBatchPrompts } from '../lib/batchPrompts'
 import { suppressGlobalClicks } from '../lib/clickSuppression'
 import SizePickerModal from './SizePickerModal'
-import { LinkIcon, SketchIcon } from './icons'
+import { ImportIcon, LinkIcon, PlusIcon, SketchIcon } from './icons'
 import AddImageUrlsModal from './input/addImageUrlsModal'
 import ButtonTooltip from './input/buttonTooltip'
 import DragUploadOverlay from './input/dragUploadOverlay'
@@ -290,14 +290,7 @@ export default function InputBar() {
         aria-label={uploadImageTooltipText}
         aria-expanded={showUploadMenu}
       >
-        <svg
-          className={`w-5 h-5 transition-transform duration-200 ${showUploadMenu ? 'rotate-45' : ''}`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-        </svg>
+        <PlusIcon className={`w-5 h-5 transition-transform duration-200 ${showUploadMenu ? 'rotate-45' : ''}`} />
       </button>
 
       {showUploadMenu && (
@@ -324,9 +317,7 @@ export default function InputBar() {
               fileInputRef.current?.click()
             }}
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-            </svg>
+            <ImportIcon className="w-4 h-4" />
             上传图片
           </button>
           <button

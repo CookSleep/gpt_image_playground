@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { setShortcutRecording } from '../../hooks/usePrivacyMode'
 import { formatShortcut, getShortcutFromEvent } from '../../lib/keyboardShortcut'
+import { SETTING_ACTION_BUTTON_CLASS } from './settingFields'
 
 const IS_MAC = navigator.userAgent.includes('Mac')
 // 全局监听会拦截快捷键的默认行为，不能占用全选、复制、粘贴、剪切、撤销和重做
@@ -8,7 +9,6 @@ const RESERVED_SHORTCUTS = new Set([
   'Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z',
   'Meta+A', 'Meta+C', 'Meta+V', 'Meta+X', 'Meta+Z', 'Shift+Meta+Z',
 ])
-const ACTION_BUTTON_CLASS = 'shrink-0 rounded-xl border border-transparent bg-black/[0.04] px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-black/[0.07] hover:text-gray-900 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1] dark:hover:text-white'
 
 interface ShortcutRecorderProps {
   value: string
@@ -59,12 +59,12 @@ export default function ShortcutRecorder({ value, defaultValue, onChange }: Shor
         {recording ? '请按下快捷键' : value ? formatShortcut(value, IS_MAC) : '未设置'}
       </button>
       {value !== defaultValue && (
-        <button type="button" onClick={() => onChange(defaultValue)} className={ACTION_BUTTON_CLASS}>
+        <button type="button" onClick={() => onChange(defaultValue)} className={SETTING_ACTION_BUTTON_CLASS}>
           默认
         </button>
       )}
       {value && (
-        <button type="button" onClick={() => onChange('')} className={ACTION_BUTTON_CLASS}>
+        <button type="button" onClick={() => onChange('')} className={SETTING_ACTION_BUTTON_CLASS}>
           清除
         </button>
       )}

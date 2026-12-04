@@ -1,6 +1,7 @@
 import type { AppSettings } from '../../types'
 import Select from '../Select'
 import FontSettingField from './FontSettingField'
+import { SETTING_SELECT_SM_CLASS, SettingRow } from './settingFields'
 
 interface AppearanceSettingsTabProps {
   draft: AppSettings
@@ -12,9 +13,9 @@ export default function AppearanceSettingsTab({ draft, commitSettings }: Appeara
     <div className="space-y-8">
       <section className="space-y-4">
         <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">颜色</h4>
-        <div className="block">
-          <div className="mb-1 flex items-center justify-between gap-3">
-            <span className="block text-sm text-gray-600 dark:text-gray-300">颜色模式</span>
+        <SettingRow
+          label="颜色模式"
+          control={(
             <div className="w-28 shrink-0">
               <Select
                 value={draft.colorMode}
@@ -24,14 +25,12 @@ export default function AppearanceSettingsTab({ draft, commitSettings }: Appeara
                   { label: '浅色', value: 'light' },
                   { label: '深色', value: 'dark' },
                 ]}
-                className="w-full px-3 py-1.5 rounded-xl border border-transparent bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] text-xs transition-all duration-200 text-gray-700 dark:text-gray-200 outline-none"
+                className={SETTING_SELECT_SM_CLASS}
               />
             </div>
-          </div>
-          <div data-selectable-text className="text-xs text-gray-500 dark:text-gray-500">
-            选择“跟随系统”时，随系统的浅色或深色设置自动切换。
-          </div>
-        </div>
+          )}
+          description="选择“跟随系统”时，随系统的浅色或深色设置自动切换。"
+        />
       </section>
       <section className="space-y-4">
         <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">字体</h4>

@@ -10,7 +10,8 @@ import { isAgentTaskPromptPending } from '../lib/taskPromptDisplay'
 import { getTaskLifecycle, getTaskOutputSlots } from '../lib/taskState'
 import { getImageComments, getTaskPromptText, replaceImageMentionsForApi } from '../lib/promptImageMentions'
 import { isTauri } from '../lib/platform'
-import { CloseIcon, CopyIcon, EditIcon, TrashIcon } from './icons'
+import { CloseIcon, CopyIcon, EditIcon, FavoriteIcon, InfoCircleIcon, TrashIcon } from './icons'
+import { TooltipButton } from './TooltipButton'
 import ViewportTooltip from './ViewportTooltip'
 import { CommentBadge } from './CommentMarks'
 import MarkupOverlay from './input/markupOverlay'
@@ -208,13 +209,13 @@ export default function DetailModal() {
                 输入内容
               </h3>
               {task.prompt && !showPendingPrompt && (
-                <button
+                <TooltipButton
+                  tooltip="复制提示词"
                   onClick={handleCopyPrompt}
                   className="p-1 rounded text-gray-400 hover:bg-gray-100 dark:text-gray-500 dark:hover:bg-white/[0.06] transition"
-                  title="复制提示词"
                 >
                   <CopyIcon className="h-4 w-4" />
-                </button>
+                </TooltipButton>
               )}
               {showPromptWarning && (
                 <span className="relative inline-flex">
@@ -258,13 +259,13 @@ export default function DetailModal() {
                     参考图
                   </h3>
                   {allInputImageIds.length > 0 && (
-                    <button
+                    <TooltipButton
+                      tooltip="复制参考图"
                       onClick={handleCopyInputImage}
                       className="p-1 rounded text-gray-400 hover:bg-gray-100 dark:text-gray-500 dark:hover:bg-white/[0.06] transition"
-                      title="复制参考图"
                     >
                       <CopyIcon className="h-4 w-4" />
-                    </button>
+                    </TooltipButton>
                   )}
                 </div>
                 {allInputImageIds.length > 0 && (
@@ -326,9 +327,7 @@ export default function DetailModal() {
                     className="inline-flex text-gray-400 transition hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
                     aria-label="查看重试时间"
                   >
-                    <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
+                    <InfoCircleIcon className="h-3.5 w-3.5" />
                   </button>
                   <ViewportTooltip visible={retriedAtTooltip.visible} className="whitespace-nowrap">
                     重试于 {formatTime(task.startedAt)}
@@ -401,19 +400,18 @@ export default function DetailModal() {
               删除任务
             </button>
             {!privacyMode && (
-              <button
+              <TooltipButton
+                tooltip={task.isFavorite ? '编辑收藏夹' : '收藏任务'}
                 onClick={handleToggleFavorite}
-                className={`col-span-1 sm:flex-none sm:w-11 w-full flex items-center justify-center rounded-xl transition ${
+                wrapperClassName="relative col-span-1 sm:flex-none sm:w-11 w-full flex"
+                className={`w-full flex items-center justify-center rounded-xl transition ${
                   task.isFavorite
                     ? 'bg-yellow-50 text-yellow-500 hover:bg-yellow-100 dark:bg-yellow-500/10 dark:hover:bg-yellow-500/20'
                     : 'bg-gray-50 text-gray-400 hover:bg-yellow-50 hover:text-yellow-500 dark:bg-white/[0.04] dark:hover:bg-yellow-500/10'
                 }`}
-                title={task.isFavorite ? '编辑收藏夹' : '收藏任务'}
               >
-                <svg className="w-5 h-5" fill={task.isFavorite ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
-                </svg>
-              </button>
+                <FavoriteIcon filled={task.isFavorite} className="w-5 h-5" />
+              </TooltipButton>
             )}
           </div>
         </div>

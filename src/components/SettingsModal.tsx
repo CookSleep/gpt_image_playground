@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ApiProfile, AppSettings, CustomProviderDefinition, ZipDownloadRoute } from '../types'
-import { DEFAULT_AGENT_MAX_TOOL_ROUNDS } from '../types'
 import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
 import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
@@ -11,8 +10,8 @@ import { isProfileApiProxyEligible, prepareSettingsForCommit } from '../lib/sett
 import { splitModelList } from '../providers/profileConfig'
 import { builtinAdapters, findProviderAdapter } from '../providers/registry'
 import { useStore, type SettingsTab } from '../store'
-import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeAgentMaxToolRounds, normalizeSettings } from '../store/settingsSchema'
-import { CloseIcon } from './icons'
+import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
+import { CloseIcon, SettingsIcon } from './icons'
 import AboutSettingsTab from './settings/AboutSettingsTab'
 import AgentSettingsTab from './settings/AgentSettingsTab'
 import ApiSettingsTab from './settings/ApiSettingsTab'
@@ -42,9 +41,8 @@ export default function SettingsModal() {
   const tabScrollTopsRef = useRef<Partial<Record<SettingsTab, number>>>({})
 
   const [draft, setDraft] = useState(() => normalizeSettings(settings))
-  const [timeoutInput, setTimeoutInput] = useState(() => String(getActiveApiProfile(settings).timeout))
-  const [agentMaxToolRoundsInput, setAgentMaxToolRoundsInput] = useState(String(settings.agentMaxToolRounds))
-  const [showApiKey, setShowApiKey] = useState(false)
+  const draftRef = useRef(draft)
+  draftRef.current = draft
   const [showZipDownloadRouteManager, setShowZipDownloadRouteManager] = useState(false)
   const [modelListProfile, setModelListProfile] = useState<(ApiProfile & { modelList?: CustomProviderDefinition['modelList'] }) | null>(null)
   const [showFontLicenses, setShowFontLicenses] = useState(false)
@@ -107,18 +105,18 @@ export default function SettingsModal() {
           : isTauri && profile.apiProxy,
       })),
     })
+    draftRef.current = nextDraft
     setDraft(nextDraft)
-    setTimeoutInput(String(getActiveApiProfile(nextDraft).timeout))
-    setAgentMaxToolRoundsInput(String(nextDraft.agentMaxToolRounds))
   }, [apiProxyAvailable, apiProxyLocked, showSettings, settings, reusedTaskApiProfileId])
-
-  useEffect(() => {
-    setTimeoutInput(String(activeProfile.timeout))
-  }, [activeProfile.id, activeProfile.timeout])
 
   // 设置打开期间首次保存（例如导出备份）时会询问并写入保存方式，同步到草稿，避免之后提交草稿时被改回
   useEffect(() => {
-    setDraft((prev) => prev.saveLocationMode === settings.saveLocationMode ? prev : { ...prev, saveLocationMode: settings.saveLocationMode })
+    setDraft((prev) => {
+      if (prev.saveLocationMode === settings.saveLocationMode) return prev
+      const next = { ...prev, saveLocationMode: settings.saveLocationMode }
+      draftRef.current = next
+      return next
+    })
   }, [settings.saveLocationMode])
 
   useEffect(() => {
@@ -131,8 +129,10 @@ export default function SettingsModal() {
 
   const commitSettings = (nextDraft: AppSettings) => {
     setSettings(prepareSettingsForCommit(nextDraft))
-    draftSourceRef.current = useStore.getState().settings
-    setDraft(draftSourceRef.current)
+    const committed = useStore.getState().settings
+    draftSourceRef.current = committed
+    draftRef.current = committed
+    setDraft(committed)
   }
 
   const setZipDownloadRouteEnabled = (route: ZipDownloadRoute, enabled: boolean) => {
@@ -142,14 +142,40 @@ export default function SettingsModal() {
     commitSettings({ ...draft, zipDownloadRoutes: nextRoutes })
   }
 
-  const updateActiveProfile = (patch: Partial<ApiProfile>, commit = false) => {
-    if (activeProfileLocked && (Object.keys(patch).length !== 1 || patch.apiKey === undefined)) return
+  const updateActiveProfile = (patch: Partial<ApiProfile>, commit = false, profileId = activeProfile.id) => {
+    if (isPresetProfileLocked(profileId) && (Object.keys(patch).length !== 1 || patch.apiKey === undefined)) return
+    const current = draftRef.current
     const nextDraft = {
-      ...draft,
-      profiles: draft.profiles.map((profile) => profile.id === activeProfile.id ? { ...profile, ...patch } : profile),
+      ...current,
+      profiles: current.profiles.map((profile) => profile.id === profileId ? { ...profile, ...patch } : profile),
     }
     if (commit) commitSettings(nextDraft)
-    else setDraft(nextDraft)
+    else {
+      draftRef.current = nextDraft
+      setDraft(nextDraft)
+    }
+  }
+
+  const commitPendingDraft = () => {
+    const source = draftSourceRef.current ?? useStore.getState().settings
+    if (JSON.stringify(prepareSettingsForCommit(draftRef.current)) === JSON.stringify(prepareSettingsForCommit(source))) return
+    commitSettings(draftRef.current)
+  }
+
+  const reloadDraftFromStore = () => {
+    const nextDraft = normalizeSettings(useStore.getState().settings)
+    draftSourceRef.current = useStore.getState().settings
+    draftRef.current = nextDraft
+    setDraft(nextDraft)
+  }
+
+  const handleTabChange = (nextTab: SettingsTab) => {
+    if (nextTab === activeTab) return
+    // Safari 点击按钮不会触发输入框失焦，切换选项卡前先提交待保存草稿
+    if (activeTab === 'api' || activeTab === 'agent' || nextTab === 'data') {
+      commitPendingDraft()
+    }
+    setActiveTab(nextTab)
   }
 
   const handleClose = () => {
@@ -157,34 +183,8 @@ export default function SettingsModal() {
       showDataTransferBusyToast()
       return
     }
-    const nextTimeout = Number(timeoutInput)
-    const normalizedTimeout =
-      timeoutInput.trim() === '' || Number.isNaN(nextTimeout)
-        ? DEFAULT_SETTINGS.timeout
-        : nextTimeout
-    const normalizedAgentMaxToolRounds = agentMaxToolRoundsInput.trim() === ''
-      ? DEFAULT_AGENT_MAX_TOOL_ROUNDS
-      : normalizeAgentMaxToolRounds(agentMaxToolRoundsInput, draft.agentMaxToolRounds)
-    const nextDraft = {
-      ...draft,
-      agentMaxToolRounds: normalizedAgentMaxToolRounds,
-      profiles: providerAdapter.features.openAICompatible && !activeProfileLocked
-        ? draft.profiles.map((profile) =>
-            profile.id === activeProfile.id ? { ...profile, timeout: normalizedTimeout } : profile,
-          )
-        : draft.profiles,
-    }
-    setAgentMaxToolRoundsInput(String(normalizedAgentMaxToolRounds))
-    commitSettings(nextDraft)
+    commitPendingDraft()
     setShowSettings(false)
-  }
-
-  const commitAgentMaxToolRounds = () => {
-    const value = agentMaxToolRoundsInput.trim() === ''
-      ? DEFAULT_AGENT_MAX_TOOL_ROUNDS
-      : normalizeAgentMaxToolRounds(agentMaxToolRoundsInput, draft.agentMaxToolRounds)
-    setAgentMaxToolRoundsInput(String(value))
-    if (value !== draft.agentMaxToolRounds) commitSettings({ ...draft, agentMaxToolRounds: value })
   }
 
   const showDataTransferBusyToast = () => {
@@ -251,10 +251,7 @@ export default function SettingsModal() {
       >
         <div className="flex items-center justify-between shrink-0 p-5 border-b border-gray-100 dark:border-white/[0.08]">
           <h3 className="text-lg font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
-            <svg className="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
+            <SettingsIcon className="w-5 h-5 text-blue-500" />
             设置
           </h3>
           <div className="flex items-center gap-3">
@@ -271,7 +268,7 @@ export default function SettingsModal() {
 
         <div className="flex flex-1 min-h-0 flex-col sm:flex-row">
 
-          <SettingsNavigation activeTab={activeTab} onChange={setActiveTab} />
+          <SettingsNavigation activeTab={activeTab} onChange={handleTabChange} />
 
           <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-transparent relative overflow-hidden">
             <div
@@ -292,10 +289,7 @@ export default function SettingsModal() {
               {activeTab === 'agent' && (
                 <AgentSettingsTab
                   draft={draft}
-                  agentMaxToolRoundsInput={agentMaxToolRoundsInput}
-                  setAgentMaxToolRoundsInput={setAgentMaxToolRoundsInput}
                   commitSettings={commitSettings}
-                  commitAgentMaxToolRounds={commitAgentMaxToolRounds}
                 />
               )}
 
@@ -306,10 +300,6 @@ export default function SettingsModal() {
                   activeProfileLocked={activeProfileLocked}
                   adapter={providerAdapter}
                   proxy={proxy}
-                  timeoutInput={timeoutInput}
-                  setTimeoutInput={setTimeoutInput}
-                  showApiKey={showApiKey}
-                  setShowApiKey={setShowApiKey}
                   updateActiveProfile={updateActiveProfile}
                   commitSettings={commitSettings}
                   onEditProvider={(provider) => setProviderEditor({ provider })}
@@ -327,11 +317,7 @@ export default function SettingsModal() {
                   draft={draft}
                   options={dataOptions}
                   onOptionsChange={setDataOptions}
-                  onReloadSettings={() => {
-                    const nextDraft = normalizeSettings(useStore.getState().settings)
-                    setDraft(nextDraft)
-                    setTimeoutInput(String(getActiveApiProfile(nextDraft).timeout))
-                  }}
+                  onReloadSettings={reloadDraftFromStore}
                 />
               )}
 
@@ -376,9 +362,9 @@ export default function SettingsModal() {
           provider={providerEditor.provider}
           commitSettings={commitSettings}
           onImportSettings={(nextDraft) => {
+            draftRef.current = nextDraft
             setDraft(nextDraft)
             setSettings(nextDraft)
-            setTimeoutInput(String(getActiveApiProfile(nextDraft).timeout))
           }}
           onClose={() => setProviderEditor(null)}
         />

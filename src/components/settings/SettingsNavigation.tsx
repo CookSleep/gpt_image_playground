@@ -1,6 +1,6 @@
 import type { SettingsTab } from '../../store'
 import { isTauri } from '../../lib/platform'
-import { SparklesIcon } from '../icons'
+import { DatabaseIcon, InfoCircleIcon, SparklesIcon } from '../icons'
 
 const SETTINGS_TABS = [
   {
@@ -45,19 +45,11 @@ const SETTINGS_TABS = [
   },
   {
     id: 'data', label: '数据管理',
-    icon: (
-      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" />
-      </svg>
-    ),
+    icon: <DatabaseIcon className="w-4 h-4" />,
   },
   {
     id: 'about', label: '关于',
-    icon: (
-      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-      </svg>
-    ),
+    icon: <InfoCircleIcon className="w-4 h-4" />,
   },
 ] as const
 

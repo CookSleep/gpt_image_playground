@@ -3,8 +3,10 @@ import { changeDataDir, getStorageInfo, openStorageDir, pickDataDir, type Storag
 import { formatBytes } from '../../lib/formatBytes'
 import { flushTauriStorage } from '../../lib/tauriStorage'
 import { useStore } from '../../store'
-import { ExternalLinkIcon } from '../icons'
+import { DatabaseIcon, ExternalLinkIcon } from '../icons'
+import { TooltipButton } from '../TooltipButton'
 import { PathBox } from './saveDirMigration'
+import { SETTING_CARD_CLASS } from './settingFields'
 
 /** 仅客户端：显示本地数据目录与占用空间，可更改数据目录 */
 export default function StorageInfoSection() {
@@ -91,11 +93,9 @@ export default function StorageInfoSection() {
     : []
 
   return (
-    <div className="rounded-2xl border border-transparent bg-black/[0.04] p-4 dark:bg-white/[0.06] space-y-4">
+    <div className={`${SETTING_CARD_CLASS} space-y-4`}>
       <div className="flex items-center gap-2 mb-1">
-        <svg className="w-4 h-4 text-gray-700 dark:text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" />
-        </svg>
+        <DatabaseIcon className="w-4 h-4 text-gray-700 dark:text-gray-300" />
         <h4 className="text-sm font-bold text-gray-800 dark:text-gray-100">本地存储</h4>
       </div>
       {error ? (
@@ -107,15 +107,14 @@ export default function StorageInfoSection() {
             <span className="select-text">{info?.dataDir ?? '读取中…'}</span>
             {info && (
               // 紧跟在路径末尾，与文字同高同色，悬停时才加深
-              <button
-                type="button"
+              <TooltipButton
+                tooltip="打开数据目录"
                 onClick={handleOpen}
-                title="打开数据目录"
-                aria-label="打开数据目录"
-                className="ml-1 inline-flex align-[-2px] text-gray-400 transition hover:text-blue-500 dark:text-gray-500 dark:hover:text-blue-400"
+                wrapperClassName="relative ml-1 inline-flex align-[-2px]"
+                className="inline-flex text-gray-400 transition hover:text-blue-500 dark:text-gray-500 dark:hover:text-blue-400"
               >
                 <ExternalLinkIcon className="h-3.5 w-3.5" />
-              </button>
+              </TooltipButton>
             )}
           </div>
           {/* 统计期间占住一行，避免加载完后内容下移、恢复的滚动位置被截短 */}

@@ -4,8 +4,10 @@ import ViewportTooltip from './ViewportTooltip'
 
 export function TooltipButton({
   tooltip,
+  ariaLabel,
   className,
   wrapperClassName = 'relative inline-flex',
+  tooltipClassName = 'whitespace-nowrap',
   disabled = false,
   showOnClick = false,
   stopPropagation = false,
@@ -14,8 +16,10 @@ export function TooltipButton({
   children,
 }: {
   tooltip: string
+  ariaLabel?: string
   className: string
   wrapperClassName?: string
+  tooltipClassName?: string
   disabled?: boolean
   showOnClick?: boolean
   stopPropagation?: boolean
@@ -30,7 +34,7 @@ export function TooltipButton({
       <button
         type="button"
         className={className}
-        aria-label={tooltip}
+        aria-label={ariaLabel ?? tooltip}
         aria-disabled={disabled}
         disabled={disabled && !showOnClick}
         onClick={(e) => {
@@ -38,7 +42,7 @@ export function TooltipButton({
           if (showOnClick) tooltipState.show()
           else tooltipState.dismiss()
           if (disabled) return
-          onClick?.(e)
+          void onClick?.(e)
         }}
         onMouseDown={(e) => {
           tooltipState.dismiss()
@@ -48,7 +52,7 @@ export function TooltipButton({
       >
         {children}
       </button>
-      <ViewportTooltip visible={tooltipState.visible} className="whitespace-nowrap">
+      <ViewportTooltip visible={tooltipState.visible} className={tooltipClassName}>
         {tooltip}
       </ViewportTooltip>
     </span>

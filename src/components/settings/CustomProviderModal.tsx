@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import type { ApiProfile, AppSettings, CustomProviderDefinition } from '../../types'
@@ -14,8 +14,8 @@ import { findEquivalentApiProfile, importCustomProviderSettingsFromJson, mergeIm
 import { isPristineNewOpenAIProfile, switchApiProfileProvider } from '../../providers/profileConfig'
 import { useStore } from '../../store'
 import { normalizeSettings } from '../../store/settingsSchema'
-import ViewportTooltip from '../ViewportTooltip'
-import { CloseIcon, LinkIcon } from '../icons'
+import { CloseIcon, LinkIcon, SpinnerIcon } from '../icons'
+import { TooltipButton } from '../TooltipButton'
 
 interface CustomProviderModalProps {
   draft: AppSettings
@@ -48,16 +48,6 @@ export default function CustomProviderModal({
   const [json, setJson] = useState(() => provider ? serializeCustomProviderManifest(provider) : DEFAULT_CUSTOM_PROVIDER_JSON)
   const [isImportingJson, setIsImportingJson] = useState(false)
   const editingCustomProviderId = provider?.id ?? null
-  const llmPromptTooltipTimerRef = useRef<number | null>(null)
-  const [llmPromptTooltipVisible, setLlmPromptTooltipVisible] = useState(false)
-
-  const clearLlmPromptTooltipTimer = () => {
-    if (llmPromptTooltipTimerRef.current == null) return
-    window.clearTimeout(llmPromptTooltipTimerRef.current)
-    llmPromptTooltipTimerRef.current = null
-  }
-
-  useEffect(() => () => clearLlmPromptTooltipTimer(), [])
 
   const saveCustomProvider = () => {
     if (isPresetConfigOnlyEnabled() || (editingCustomProviderId && isPresetProviderLocked(editingCustomProviderId))) return
@@ -180,33 +170,16 @@ export default function CustomProviderModal({
               复制提示词发给 LLM，可根据 API 文档自动生成完整的配置（包含服务商、模型、URL 等）。复制 LLM 输出的 JSON 后，点击“从剪贴板粘贴并导入”即可一键生效。
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="relative inline-flex">
-                <button
-                  type="button"
-                  onClick={copyCustomProviderLlmPrompt}
-                  aria-label="复制用于生成完整导入 JSON 的 LLM 提示词"
-                  onMouseEnter={() => setLlmPromptTooltipVisible(true)}
-                  onMouseLeave={() => setLlmPromptTooltipVisible(false)}
-                  onFocus={() => setLlmPromptTooltipVisible(true)}
-                  onBlur={() => setLlmPromptTooltipVisible(false)}
-                  onTouchStart={() => {
-                    clearLlmPromptTooltipTimer()
-                    llmPromptTooltipTimerRef.current = window.setTimeout(() => {
-                      setLlmPromptTooltipVisible(true)
-                      llmPromptTooltipTimerRef.current = null
-                    }, 450)
-                  }}
-                  onTouchEnd={clearLlmPromptTooltipTimer}
-                  onTouchCancel={clearLlmPromptTooltipTimer}
-                  className="flex items-center gap-1.5 rounded-xl bg-black/[0.04] px-3 py-2 text-xs font-medium text-gray-700 border border-transparent transition hover:bg-black/[0.07] hover:text-gray-900 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1] dark:hover:text-white"
-                >
-                  <LinkIcon className="h-3.5 w-3.5" />
-                  复制生成提示词
-                </button>
-                <ViewportTooltip visible={llmPromptTooltipVisible} className="w-56 whitespace-normal text-center">
-                  生成完整的服务商和配置信息，包含模型和接口地址，导入后只需填入 API Key。
-                </ViewportTooltip>
-              </span>
+              <TooltipButton
+                tooltip="生成完整的服务商和配置信息，包含模型和接口地址，导入后只需填入 API Key。"
+                ariaLabel="复制用于生成完整导入 JSON 的 LLM 提示词"
+                tooltipClassName="w-56 whitespace-normal text-center"
+                onClick={copyCustomProviderLlmPrompt}
+                className="flex items-center gap-1.5 rounded-xl bg-black/[0.04] px-3 py-2 text-xs font-medium text-gray-700 border border-transparent transition hover:bg-black/[0.07] hover:text-gray-900 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1] dark:hover:text-white"
+              >
+                <LinkIcon className="h-3.5 w-3.5" />
+                复制生成提示词
+              </TooltipButton>
               <button
                 type="button"
                 onClick={handleCustomProviderJsonPaste}
@@ -215,10 +188,7 @@ export default function CustomProviderModal({
               >
                 {isImportingJson ? (
                   <>
-                    <svg className="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
+                    <SpinnerIcon className="w-3.5 h-3.5 animate-spin" />
                     导入中...
                   </>
                 ) : (

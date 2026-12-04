@@ -6,7 +6,7 @@ import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipb
 import { downloadImageEntriesAsZip, downloadImageIds, getDownloadErrorMessage, getImageZipEntries, withSaveLocation } from '../../lib/downloadImages'
 import type { getTaskLifecycle, getTaskOutputSlots } from '../../lib/taskState'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
-import { CodeIcon, CopyIcon, DownloadIcon, ExclamationIcon, LinkIcon, TrashIcon } from '../icons'
+import { CodeIcon, CopyIcon, DownloadIcon, ExclamationIcon, HistoryIcon, LinkIcon, RefreshIcon, SpinnerIcon, TrashIcon } from '../icons'
 import ViewportTooltip from '../ViewportTooltip'
 
 interface PaginationProps {
@@ -258,9 +258,7 @@ export default function TaskMediaViewer({
             ) : (
               duration && (
                 <span className="flex items-center gap-1 bg-black/50 text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
-                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
+                  <HistoryIcon className="w-3 h-3" />
                   {duration}
                 </span>
               )
@@ -311,9 +309,7 @@ export default function TaskMediaViewer({
       {(phase === 'running' || phase === 'recovering') && (
         <>
           <div className="absolute left-4 top-4 flex items-center gap-1 bg-black/50 text-white text-xs px-2 py-0.5 rounded backdrop-blur-sm font-mono">
-            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
+            <HistoryIcon className="w-3 h-3" />
             {duration}
           </div>
           {task.status === 'running' && (
@@ -328,10 +324,7 @@ export default function TaskMediaViewer({
                 />
               ) : null}
               {(!currentStreamPreviewSrc || !streamPreviewLoaded) && (
-                <svg className="w-10 h-10 text-blue-400 animate-spin" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
+                <SpinnerIcon className="w-10 h-10 text-blue-400 animate-spin" />
               )}
               {streamPreviewLoaded && (
                 <span className="absolute top-4 right-4 flex items-center gap-1 rounded bg-blue-500 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-sm">
@@ -345,17 +338,13 @@ export default function TaskMediaViewer({
       )}
       {phase === 'recovering' && (
         <div className="w-full max-w-md px-4 text-center">
-          <svg className="w-10 h-10 text-yellow-400 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-          </svg>
+          <RefreshIcon className="w-10 h-10 text-yellow-400 mx-auto mb-2" />
           <p className="text-sm font-medium text-yellow-500">重连中</p>
         </div>
       )}
       {phase === 'error' && (
         <div className="w-full max-w-md px-4 text-center">
-          <svg className="w-10 h-10 text-red-400 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
+          <ExclamationIcon className="w-10 h-10 text-red-400 mx-auto mb-2" />
           <p
             className="overflow-hidden whitespace-pre-line text-sm leading-6 text-red-500 break-words"
             style={{
@@ -458,9 +447,7 @@ export default function TaskMediaViewer({
                 className="inline-flex items-center justify-center rounded-full border border-blue-200/80 bg-white/80 px-3 py-1.5 text-blue-500 transition hover:bg-blue-50 dark:border-blue-400/20 dark:bg-white/[0.04] dark:hover:bg-blue-500/10"
                 aria-label="重试任务"
               >
-                <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                </svg>
+                <RefreshIcon className="h-4 w-4" />
               </button>
               <ViewportTooltip visible={retryTooltip.visible} className="whitespace-nowrap">
                 重试任务
