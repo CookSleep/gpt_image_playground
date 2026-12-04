@@ -1239,7 +1239,7 @@ Section Uninstall
     SetShellVarContext current
     ; GPT Image Playground：应用数据都在数据目录中，只删除它；
     ; downloads 和另选的保存目录中是用户保存的图片与备份，任何情况下都不删除。
-    ; 更改过数据目录时，<安装目录>\data-dir 的第一行是新位置，读法与 data_dir.rs 一致；省略盘符时补上
+    ; 更改过数据目录时，<安装目录>\data-dir 的第一行是新位置，读法与 data_dir/validate.rs 一致；省略盘符时补上
     ; 安装目录的盘符。该目录中可能还有别的东西，只在其中有 data.db 和 webview 时删除本应用的文件，
     ; 最后只删除空的目录本身。不勾选删除数据或更新时保留 data-dir
     ClearErrors
