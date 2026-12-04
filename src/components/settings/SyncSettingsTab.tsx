@@ -310,18 +310,16 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
 
             <div className="block">
               <label className="mb-1.5 block text-sm text-fg-secondary">目录前缀（可选）</label>
-              <div className="sm:max-w-xs">
-                <input
-                  type="text"
-                  value={syncConfig.s3.prefix}
-                  onChange={(e) => updateConfig({ s3: { ...syncConfig.s3, prefix: e.target.value } })}
-                  onBlur={() => trimS3Field('prefix')}
-                  placeholder="gpt-image-playground"
-                  spellCheck={false}
-                  autoComplete="off"
-                  className={SETTING_INPUT_CLASS}
-                />
-              </div>
+              <input
+                type="text"
+                value={syncConfig.s3.prefix}
+                onChange={(e) => updateConfig({ s3: { ...syncConfig.s3, prefix: e.target.value } })}
+                onBlur={() => trimS3Field('prefix')}
+                placeholder="gpt-image-playground"
+                spellCheck={false}
+                autoComplete="off"
+                className={SETTING_INPUT_CLASS}
+              />
             </div>
 
             <SettingRow
