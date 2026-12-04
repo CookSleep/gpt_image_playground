@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ApiProfile, AppSettings, CustomProviderDefinition, ZipDownloadRoute } from '../types'
-import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
-import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
+import { useDialogLayer } from '../hooks/useDialogLayer'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from '../lib/devProxy'
 import { isTauri } from '../lib/platform'
@@ -36,7 +36,6 @@ export default function SettingsModal() {
   const reusedTaskApiProfileId = useStore((s) => s.reusedTaskApiProfileId)
   const showToast = useStore((s) => s.showToast)
   const dataTransferToastAtRef = useRef(0)
-  const settingsScrollBoundaryRef = useRef<HTMLDivElement>(null)
   const tabScrollRef = useRef<HTMLDivElement>(null)
   // 各选项卡共用一个滚动容器，按选项卡记录滚动位置，切换时各自恢复
   const tabScrollTopsRef = useRef<Partial<Record<SettingsTab, number>>>({})
@@ -227,12 +226,14 @@ export default function SettingsModal() {
     e.stopPropagation()
   }
 
-  useCloseOnEscape(showSettings && !dataTransferMode, handleClose)
-  usePreventBackgroundScroll(showSettings, settingsScrollBoundaryRef)
+  const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
+  const layer = useDialogLayer(() => {
+    if (!dataTransferMode) handleClose()
+  }, 'app-dialogs', showSettings && hasDialogRoot)
 
   if (!showSettings) return null
 
-  return (
+  const content = (
     <div
       data-no-drag-select
       className="fixed inset-0 z-[70] flex items-center justify-center p-4"
@@ -252,7 +253,6 @@ export default function SettingsModal() {
         onClick={handleClose}
       />
       <div
-        ref={settingsScrollBoundaryRef}
         className="relative z-10 w-full max-w-3xl rounded-3xl border border-white/50 bg-white/95 shadow-2xl ring-1 ring-black/5 animate-modal-in dark:border-white/[0.08] dark:bg-gray-900/95 dark:ring-white/10 flex h-[85vh] sm:h-[600px] flex-col overflow-hidden"
       >
         <div className="flex items-center justify-between shrink-0 p-5 border-b border-gray-100 dark:border-white/[0.08]">
@@ -392,4 +392,6 @@ export default function SettingsModal() {
       )}
     </div>
   )
+
+  return hasDialogRoot ? createPortal(content, layer) : content
 }

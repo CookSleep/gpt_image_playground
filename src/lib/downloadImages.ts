@@ -37,6 +37,26 @@ export function getDownloadErrorMessage(err: unknown) {
   return typeof err === 'string' ? `下载失败，${err}` : '下载失败'
 }
 
+export function notifyDownloadResult(
+  result: DownloadImagesResult,
+  showToast: (msg: string, type?: 'success' | 'error' | 'info') => void,
+  successMessage?: string | ((count: number) => string),
+) {
+  if (result.canceled) return
+  if (result.successCount === 0) {
+    showToast(getDownloadErrorMessage(result.error), 'error')
+    return
+  }
+  if (result.failCount > 0) {
+    showToast(`部分下载失败：成功 ${result.successCount}，失败 ${result.failCount}`, 'error')
+    return
+  }
+  const msg = typeof successMessage === 'function'
+    ? successMessage(result.successCount)
+    : successMessage ?? (result.successCount > 1 ? `下载成功：${result.successCount} 张图片` : '下载成功')
+  showToast(withSaveLocation(msg, result.location), 'success')
+}
+
 /** dir 为客户端中已选好的保存目录；未传入时，客户端下载多张会先弹出一次目录选择框，单张弹出保存对话框（“默认地址”模式下都直接写入默认保存地址） */
 export async function downloadImageIds(imageIds: string[], fileNameBase = 'images', dir?: SaveDir | null): Promise<DownloadImagesResult> {
   if (imageIds.length === 0) return { successCount: 0, failCount: 0 }

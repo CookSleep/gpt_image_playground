@@ -1,9 +1,7 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { getAppLayer } from '../lib/dialogLayers'
 import type { AppMode } from '../types'
-import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
-import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
+import { useDialogLayer } from '../hooks/useDialogLayer'
 import { isTauri } from '../lib/platform'
 import { CheckIcon, CloseIcon, GithubIcon, HelpCircleIcon, LinkIcon } from './icons'
 
@@ -25,12 +23,11 @@ function useIsMobile() {
 
 export default function HelpModal({ appMode, isFavoriteCollectionOverview = false, onClose }: HelpModalProps) {
   const isMobile = useIsMobile()
-  const modalRef = useRef<HTMLDivElement>(null)
   const isAgentMode = appMode === 'agent'
-  useCloseOnEscape(true, onClose)
-  usePreventBackgroundScroll(true, modalRef)
+  const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
+  const layer = useDialogLayer(onClose, 'app-dialogs', hasDialogRoot)
 
-  return createPortal(
+  const content = (
     <div
       data-no-drag-select
       className="fixed inset-0 z-[100] flex items-center justify-center p-4"
@@ -38,7 +35,6 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
     >
       <div className="absolute inset-0 bg-black/30 backdrop-blur-sm animate-overlay-in" />
       <div
-        ref={modalRef}
         className="relative z-10 w-full max-w-md rounded-3xl border border-white/50 bg-white/95 p-5 shadow-2xl ring-1 ring-black/5 animate-modal-in dark:border-white/[0.08] dark:bg-gray-900/95 dark:ring-white/10 flex flex-col max-h-[85vh] custom-scrollbar"
         onClick={(e) => e.stopPropagation()}
       >
@@ -189,7 +185,8 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
           </a>
         </div>
       </div>
-    </div>,
-    getAppLayer()
+    </div>
   )
+
+  return hasDialogRoot ? createPortal(content, layer) : content
 }

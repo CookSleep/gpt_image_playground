@@ -9,11 +9,13 @@ import {
 import {
   compareHlc,
   createEmptyBaseline,
+  createEmptyChangeSet,
   diffEntityMap,
   extractSyncSettingsPreferences,
   gunzipJson,
   gzipJson,
   nextHlc,
+  pruneChangeSetTombstones,
   pruneSyncBaseline,
   receiveHlc,
   resolveEntityMap,
@@ -132,6 +134,19 @@ describe('syncModel', () => {
     expect(pruned.tasks['live-old']).toBeDefined()
     expect(pruned.tasks['deleted-fresh']).toBeDefined()
     expect(pruned.tasks['deleted-old']).toBeUndefined()
+
+    const changeSet = {
+      ...createEmptyChangeSet(),
+      tasks: {
+        'live-old': { hlc: oldHlc },
+        'deleted-old': { hlc: oldHlc, deleted: true },
+        'deleted-fresh': { hlc: freshHlc, deleted: true },
+      },
+    }
+    const prunedChanges = pruneChangeSetTombstones(changeSet, now)
+    expect(prunedChanges.tasks['live-old']).toBeDefined()
+    expect(prunedChanges.tasks['deleted-fresh']).toBeDefined()
+    expect(prunedChanges.tasks['deleted-old']).toBeUndefined()
   })
 
   it('classifies every AppSettings key exhaustively and extracts only syncable preferences', () => {

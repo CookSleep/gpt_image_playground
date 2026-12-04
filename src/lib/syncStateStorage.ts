@@ -247,8 +247,7 @@ export const useSyncStatus = create<SyncStatusSnapshot>(() => ({
   lastSyncSummary: null,
 }))
 
-export async function refreshSyncStatusFromStorage(): Promise<void> {
-  const state = await loadLocalSyncState({ createIfMissing: false })
+function publishSyncStatus(state: LocalSyncState) {
   useSyncStatus.setState({
     scopeKey: state.scopeKey,
     lastSyncAt: state.lastSyncAt,
@@ -256,14 +255,14 @@ export async function refreshSyncStatusFromStorage(): Promise<void> {
   })
 }
 
+export async function refreshSyncStatusFromStorage(): Promise<void> {
+  publishSyncStatus(await loadLocalSyncState({ createIfMissing: false }))
+}
+
 export function saveLocalSyncState(state: LocalSyncState): Promise<void> {
   return enqueueStateTask(async () => {
     await writeRaw(JSON.stringify(state))
-    useSyncStatus.setState({
-      scopeKey: state.scopeKey,
-      lastSyncAt: state.lastSyncAt,
-      lastSyncSummary: state.lastSyncSummary,
-    })
+    publishSyncStatus(state)
   })
 }
 
@@ -373,10 +372,6 @@ export function resetLocalSyncBaseline(options: { clearTasks?: boolean; clearCon
     } catch (err) {
       console.warn('重置同步基线失败', err)
     }
-    useSyncStatus.setState({
-      scopeKey: next.scopeKey,
-      lastSyncAt: next.lastSyncAt,
-      lastSyncSummary: next.lastSyncSummary,
-    })
+    publishSyncStatus(next)
   })
 }

@@ -77,6 +77,18 @@ export function formatNetworkError(protocol: 'webdav' | 's3', err: unknown): Syn
   return new SyncStorageError(msg || '网络请求失败。', { retryable: true })
 }
 
+export function isAbortError(err: unknown, signal?: AbortSignal): boolean {
+  return Boolean(signal?.aborted) || (err instanceof DOMException && err.name === 'AbortError')
+}
+
+export function parseXmlDocument(xmlText: string, errorMessage: string): Document {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml')
+  if (doc.getElementsByTagName('parsererror').length > 0) {
+    throw new SyncStorageError(errorMessage)
+  }
+  return doc
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.reject(signal.reason ?? new DOMException('请求已取消', 'AbortError'))
   return new Promise((resolve, reject) => {
@@ -99,7 +111,7 @@ export async function withSyncRetry<T>(fn: () => Promise<T>, signal?: AbortSigna
     try {
       return await fn()
     } catch (err) {
-      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err
+      if (isAbortError(err, signal)) throw err
       lastError = err
       const retryable = err instanceof SyncStorageError && err.retryable
       if (!retryable || attempt >= maxAttempts) throw err

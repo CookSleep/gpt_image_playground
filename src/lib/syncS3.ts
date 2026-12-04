@@ -5,9 +5,10 @@ import { bytesToHex, hmacSha256, sha256Hex, sha256HexAsync } from './syncCrypto'
 import {
   formatHttpError,
   formatNetworkError,
+  isAbortError,
   normalizeRemoteKey,
   normalizeRemotePrefix,
-  SyncStorageError,
+  parseXmlDocument,
   withSyncRetry,
   type SyncStorage,
 } from './syncStorage'
@@ -116,11 +117,7 @@ export function signS3Request(params: {
 }
 
 function parseListObjectsXml(xmlText: string) {
-  const parser = new DOMParser()
-  const doc = parser.parseFromString(xmlText, 'application/xml')
-  if (doc.getElementsByTagName('parsererror').length > 0) {
-    throw new SyncStorageError('解析 S3 目录列表失败，服务器返回了无效的 XML。')
-  }
+  const doc = parseXmlDocument(xmlText, '解析 S3 目录列表失败，服务器返回了无效的 XML。')
   const contents = Array.from(doc.getElementsByTagNameNS('*', 'Contents'))
   const keys: string[] = []
   for (const node of contents) {
@@ -179,7 +176,7 @@ export function createS3Storage(config: S3SyncConfig): SyncStorage {
         signal: opts.signal,
       })
     } catch (err) {
-      if (opts.signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err
+      if (isAbortError(err, opts.signal)) throw err
       throw formatNetworkError('s3', err)
     }
   }

@@ -1,12 +1,9 @@
-import { useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { getAppLayer } from '../lib/dialogLayers'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { useStore } from '../store'
 import { useAnnouncements } from '../hooks/useAnnouncements'
-import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
 import { useIsDarkMode } from '../hooks/useColorMode'
-import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
+import { useDialogLayer } from '../hooks/useDialogLayer'
 import { useReleaseUpdates } from '../hooks/useReleaseUpdates'
 import MarkdownRenderer from './MarkdownRenderer'
 import { CloseIcon } from './icons'
@@ -14,7 +11,6 @@ import { CloseIcon } from './icons'
 export default function AnnouncementModal({ ready }: { ready: boolean }) {
   const { pending, dismiss } = useAnnouncements(ready)
   const announcement = pending[0]
-  const scrollRef = useRef<HTMLDivElement>(null)
   // 启动时可能同时出现导入确认、存储错误等弹窗，公告让位于其他弹窗，关闭后再显示；隐私模式中暂不显示，不记为已读
   const blocked = useStore((s) => Boolean(
     s.privacyMode || s.confirmDialog || s.supportPromptOpen || s.showSettings || s.detailTaskId || s.lightboxImageId || s.maskEditorImageId || s.sketchBoard
@@ -28,8 +24,8 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
   const close = () => dismiss(pending.map((item) => item.id))
   const next = () => dismiss([announcement.id])
 
-  useCloseOnEscape(visible, close)
-  usePreventBackgroundScroll(visible, scrollRef)
+  const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
+  const layer = useDialogLayer(close, 'app-dialogs', visible && hasDialogRoot)
 
   if (!visible || !announcement) return null
   const media = announcement.media
@@ -39,7 +35,7 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
   // 一句话的正文居中；多段或含列表的长正文左对齐，便于阅读
   const longContent = /\n\s*\n|^\s*([-*+]|\d+\.)\s/m.test(announcement.content.trim())
 
-  return createPortal(
+  const content = (
     <div
       data-no-drag-select
       className="fixed inset-0 z-[70] flex items-center justify-center p-4"
@@ -58,7 +54,7 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
         >
           <CloseIcon className="h-5 w-5" />
         </button>
-        <div key={announcement.id} ref={scrollRef} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-3 text-center">
+        <div key={announcement.id} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-3 text-center">
           {media && (
             <div
               className="mb-5 overflow-hidden rounded-2xl bg-black/[0.03] ring-1 ring-black/5 dark:bg-white/[0.04] dark:ring-white/[0.08]"
@@ -109,7 +105,8 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
           )}
         </div>
       </div>
-    </div>,
-    getAppLayer(),
+    </div>
   )
+
+  return hasDialogRoot ? createPortal(content, layer) : content
 }

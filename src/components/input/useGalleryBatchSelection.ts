@@ -1,17 +1,11 @@
 import { useCallback, useMemo } from 'react'
-import type { TaskRecord } from '../../types'
 import { deleteFavoriteCollection, removeMultipleTasks, taskMatchesFilterStatus, taskMatchesSearchQuery, useStore } from '../../store'
 import { ALL_FAVORITES_COLLECTION_ID, getTaskFavoriteCollectionIds } from '../../lib/favoriteState'
 import { useVisibleTasks } from '../../hooks/usePrivacyMode'
-import { downloadImageEntriesAsZip, downloadImageIds, formatExportFileTime, getDownloadErrorMessage, getTaskOutputImageZipEntries, withSaveLocation } from '../../lib/downloadImages'
+import { downloadImageEntriesAsZip, downloadImageIds, formatExportFileTime, getDownloadErrorMessage, getTaskOutputImageZipEntries, notifyDownloadResult } from '../../lib/downloadImages'
 import { pickSaveDir } from '../../lib/saveFile'
 import { isTauri } from '../../lib/platform'
-
-function getFavoriteCollectionTasksForBatch(collectionId: string, tasks: TaskRecord[], defaultFavoriteCollectionId: string | null) {
-  const favoriteTasks = tasks.filter((task) => task.isFavorite)
-  if (collectionId === ALL_FAVORITES_COLLECTION_ID) return favoriteTasks
-  return favoriteTasks.filter((task) => getTaskFavoriteCollectionIds(task, defaultFavoriteCollectionId).includes(collectionId))
-}
+import { getCollectionTasks } from '../favorites/favoriteUtils'
 
 export function useGalleryBatchSelection() {
   const zipDownloadRoutes = useStore((s) => s.settings.zipDownloadRoutes)
@@ -54,13 +48,13 @@ export function useGalleryBatchSelection() {
       {
         id: ALL_FAVORITES_COLLECTION_ID,
         name: '全部',
-        tasks: getFavoriteCollectionTasksForBatch(ALL_FAVORITES_COLLECTION_ID, tasks, defaultFavoriteCollectionId),
+        tasks: getCollectionTasks(ALL_FAVORITES_COLLECTION_ID, tasks, defaultFavoriteCollectionId),
       },
       ...favoriteCollections.map((collection) => ({
         id: collection.id,
         name: collection.name,
         collection,
-        tasks: getFavoriteCollectionTasksForBatch(collection.id, tasks, defaultFavoriteCollectionId),
+        tasks: getCollectionTasks(collection.id, tasks, defaultFavoriteCollectionId),
       })),
     ]
   }, [defaultFavoriteCollectionId, favoriteCollections, tasks])
@@ -132,14 +126,7 @@ export function useGalleryBatchSelection() {
         ? await downloadImageEntriesAsZip(getTaskOutputImageZipEntries(selectedTasks), fileNameBase)
         : await downloadImageIds(imageIds, fileNameBase)
       if (result.canceled) return
-
-      if (result.successCount === 0) {
-        showToast(getDownloadErrorMessage(result.error), 'error')
-      } else if (result.failCount > 0) {
-        showToast(`部分下载失败：成功 ${result.successCount}，失败 ${result.failCount}`, 'error')
-      } else {
-        showToast(withSaveLocation(result.successCount > 1 ? `下载成功：${result.successCount} 张图片` : '下载成功', result.location), 'success')
-      }
+      notifyDownloadResult(result, showToast)
     } catch (err) {
       console.error(err)
       showToast(getDownloadErrorMessage(err), 'error')
@@ -182,14 +169,16 @@ export function useGalleryBatchSelection() {
         if (selectedCollections.length > 1 && !dir) await new Promise((resolve) => window.setTimeout(resolve, 100))
       }
 
-      if (successCount === 0 && failCount > 0) {
-        showToast(getDownloadErrorMessage(error), 'error')
-      } else if (successCount === 0) {
+      if (successCount === 0 && failCount === 0) {
         showToast('选中的收藏夹没有图片', 'info')
-      } else if (failCount > 0) {
-        showToast(`部分下载失败：成功 ${successCount}，失败 ${failCount}`, 'error')
       } else {
-        showToast(withSaveLocation(useZipDownload && downloadedCollectionCount > 1 ? `下载成功：${downloadedCollectionCount} 个压缩包，${successCount} 张图片` : `下载成功：${successCount} 张图片`, location), 'success')
+        notifyDownloadResult(
+          { successCount, failCount, location, error },
+          showToast,
+          useZipDownload && downloadedCollectionCount > 1
+            ? `下载成功：${downloadedCollectionCount} 个压缩包，${successCount} 张图片`
+            : `下载成功：${successCount} 张图片`,
+        )
       }
     } catch (err) {
       console.error(err)

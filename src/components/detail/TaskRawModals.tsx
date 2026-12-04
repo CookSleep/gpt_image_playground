@@ -1,12 +1,11 @@
-import { useRef, type ReactNode, type RefObject } from 'react'
+import { useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import { useStore } from '../../store'
 import { CloseIcon, CopyIcon } from '../icons'
 
-type ModalRef = RefObject<HTMLDivElement | null>
-
 interface RawDialogProps {
-  modalRef: ModalRef
   title: string
   response?: boolean
   onClose: () => void
@@ -14,10 +13,13 @@ interface RawDialogProps {
   children: ReactNode
 }
 
-function RawDialog({ modalRef, title, response, onClose, onCopy, children }: RawDialogProps) {
+function RawDialog({ title, response, onClose, onCopy, children }: RawDialogProps) {
+  const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
+  const layer = useDialogLayer(onClose, 'app-dialogs', hasDialogRoot)
   const backdropPointerDown = useRef(false)
-  return (
+  const content = (
     <div
+      data-no-drag-select
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm sm:p-6"
       onPointerDown={(e) => {
         backdropPointerDown.current = e.target === e.currentTarget
@@ -29,7 +31,6 @@ function RawDialog({ modalRef, title, response, onClose, onCopy, children }: Raw
       }}
     >
       <div
-        ref={modalRef}
         className={`flex w-full ${response ? 'max-w-3xl' : 'max-w-2xl'} max-h-[90vh] flex-col overflow-hidden rounded-2xl bg-white shadow-xl dark:bg-[#1c1c1e]`}
         onPointerDown={(e) => {
           if (response && !(e.target as Element).closest('[data-selectable-text]')) {
@@ -63,6 +64,8 @@ function RawDialog({ modalRef, title, response, onClose, onCopy, children }: Raw
       </div>
     </div>
   )
+
+  return hasDialogRoot ? createPortal(content, layer) : content
 }
 
 interface TaskRawModalsProps {
@@ -70,14 +73,12 @@ interface TaskRawModalsProps {
   rawResponsePayload?: string
   showUrls: boolean
   showResponse: boolean
-  urlsRef: ModalRef
-  responseRef: ModalRef
   onCloseUrls: () => void
   onCloseResponse: () => void
 }
 
 export default function TaskRawModals({
-  rawImageUrls, rawResponsePayload, showUrls, showResponse, urlsRef, responseRef, onCloseUrls, onCloseResponse,
+  rawImageUrls, rawResponsePayload, showUrls, showResponse, onCloseUrls, onCloseResponse,
 }: TaskRawModalsProps) {
   const showToast = useStore((s) => s.showToast)
   const copy = async (value: string) => {
@@ -92,7 +93,7 @@ export default function TaskRawModals({
   return (
     <>
       {showUrls && rawImageUrls.length > 0 && (
-        <RawDialog modalRef={urlsRef} title={`原始图片链接 (${rawImageUrls.length})`} onCopy={() => copy(rawImageUrls.join('\n'))} onClose={onCloseUrls}>
+        <RawDialog title={`原始图片链接 (${rawImageUrls.length})`} onCopy={() => copy(rawImageUrls.join('\n'))} onClose={onCloseUrls}>
           <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 bg-gray-50/50 dark:bg-black/20 overscroll-contain">
             <div className="space-y-2.5">
               {rawImageUrls.map((url, i) => (
@@ -101,7 +102,7 @@ export default function TaskRawModals({
                     <div className="text-xs font-medium text-gray-400 dark:text-gray-500">
                       图片 {i + 1}
                     </div>
-                    <div className="text-sm text-gray-700 dark:text-gray-300 truncate select-text" title={url}>
+                    <div className="text-sm text-gray-700 dark:text-gray-300 truncate select-text">
                       {url}
                     </div>
                   </div>
@@ -121,7 +122,7 @@ export default function TaskRawModals({
         </RawDialog>
       )}
       {showResponse && rawResponsePayload && (
-        <RawDialog modalRef={responseRef} title="原始响应数据" response onCopy={() => copy(rawResponsePayload)} onClose={onCloseResponse}>
+        <RawDialog title="原始响应数据" response onCopy={() => copy(rawResponsePayload)} onClose={onCloseResponse}>
           <div className="flex-1 min-h-0 overflow-y-auto p-5 bg-gray-50/50 dark:bg-black/20 overscroll-contain">
             <pre data-selectable-text className="text-[11px] sm:text-xs text-gray-600 dark:text-gray-300 font-mono whitespace-pre-wrap break-all select-text">
               {rawResponsePayload.replace(/"(b64_json|base64|data)":\s*"[^"]+"/g, '"$1": "<base64_data>"')}

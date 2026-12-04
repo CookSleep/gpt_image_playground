@@ -4,8 +4,10 @@ import { apiFetch } from './platform'
 import {
   formatHttpError,
   formatNetworkError,
+  isAbortError,
   normalizeRemoteKey,
   normalizeRemotePrefix,
+  parseXmlDocument,
   SyncStorageError,
   withSyncRetry,
   type SyncStorage,
@@ -33,11 +35,7 @@ function decodePathname(pathname: string): string {
 }
 
 function parsePropfindEntries(xmlText: string, requestUrl: string, basePathname: string): { files: string[]; dirs: string[] } {
-  const parser = new DOMParser()
-  const doc = parser.parseFromString(xmlText, 'application/xml')
-  if (doc.getElementsByTagName('parsererror').length > 0) {
-    throw new SyncStorageError('解析 WebDAV 目录列表失败，服务器返回了无效的 XML。')
-  }
+  const doc = parseXmlDocument(xmlText, '解析 WebDAV 目录列表失败，服务器返回了无效的 XML。')
 
   const normalizedBase = decodePathname(basePathname).replace(/\/+$/, '')
   const reqPath = decodePathname(new URL(requestUrl).pathname).replace(/\/+$/, '')
@@ -92,7 +90,7 @@ export function createWebDavStorage(config: WebDavSyncConfig): SyncStorage {
     try {
       return await apiFetch(url, { ...init, signal })
     } catch (err) {
-      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) throw err
+      if (isAbortError(err, signal)) throw err
       throw formatNetworkError('webdav', err)
     }
   }
@@ -138,6 +136,29 @@ export function createWebDavStorage(config: WebDavSyncConfig): SyncStorage {
 
   const keyToUrl = (key: string) => `${baseUrl}/${encodePathSegments(normalizeRemoteKey(key))}`
 
+  const propfindDirectory = (dir: string, signal?: AbortSignal) => {
+    const targetUrl = dir ? `${baseUrl}/${encodePathSegments(dir)}/` : `${baseUrl}/`
+    return withSyncRetry(async () => {
+      const res = await request(targetUrl, {
+        method: 'PROPFIND',
+        headers: buildHeaders({
+          Depth: '1',
+          'Content-Type': 'application/xml; charset=utf-8',
+        }),
+        body: PROPFIND_BODY,
+      }, signal)
+      if (res.status === 404) {
+        void res.body?.cancel()
+        return { files: [] as string[], dirs: [] as string[] }
+      }
+      if (res.status !== 200 && res.status !== 207) {
+        void res.body?.cancel()
+        throw formatHttpError('webdav', res.status, '列举目录')
+      }
+      return parsePropfindEntries(await res.text(), targetUrl, basePathname)
+    }, signal)
+  }
+
   return {
     protocol: 'webdav',
 
@@ -163,10 +184,10 @@ export function createWebDavStorage(config: WebDavSyncConfig): SyncStorage {
         }
         if (res.status === 200) {
           // 防止误连普通 HTML 页面返回 200 时误判为 WebDAV 成功
-          const xmlText = await res.text()
-          const doc = new DOMParser().parseFromString(xmlText, 'application/xml')
-          if (doc.getElementsByTagName('parsererror').length > 0 || doc.getElementsByTagNameNS('*', 'multistatus').length === 0) {
-            throw new SyncStorageError('目标地址未返回有效的 WebDAV 响应，请检查 WebDAV 地址是否正确。')
+          const errMsg = '目标地址未返回有效的 WebDAV 响应，请检查 WebDAV 地址是否正确。'
+          const doc = parseXmlDocument(await res.text(), errMsg)
+          if (doc.getElementsByTagNameNS('*', 'multistatus').length === 0) {
+            throw new SyncStorageError(errMsg)
           }
           return
         }
@@ -270,7 +291,7 @@ export function createWebDavStorage(config: WebDavSyncConfig): SyncStorage {
               }),
             }, signal)
           } catch (moveErr) {
-            if (signal?.aborted || (moveErr instanceof DOMException && moveErr.name === 'AbortError')) {
+            if (isAbortError(moveErr, signal)) {
               throw moveErr
             }
             // PUT 已成功但 MOVE 触发跨域或代理拦截时，尝试降级为直接 PUT；若真断网则直接 PUT 也会抛出网络错误
@@ -323,26 +344,7 @@ export function createWebDavStorage(config: WebDavSyncConfig): SyncStorage {
     async list(prefix, signal) {
       const clean = normalizeRemotePrefix(prefix)
       const cleanPrefix = clean ? `${clean}/` : ''
-      const targetUrl = clean ? `${baseUrl}/${encodePathSegments(clean)}/` : `${baseUrl}/`
-      const { files } = await withSyncRetry(async () => {
-        const res = await request(targetUrl, {
-          method: 'PROPFIND',
-          headers: buildHeaders({
-            Depth: '1',
-            'Content-Type': 'application/xml; charset=utf-8',
-          }),
-          body: PROPFIND_BODY,
-        }, signal)
-        if (res.status === 404) {
-          void res.body?.cancel()
-          return { files: [] as string[], dirs: [] as string[] }
-        }
-        if (res.status !== 200 && res.status !== 207) {
-          void res.body?.cancel()
-          throw formatHttpError('webdav', res.status, '列举目录')
-        }
-        return parsePropfindEntries(await res.text(), targetUrl, basePathname)
-      }, signal)
+      const { files } = await propfindDirectory(clean, signal)
       return cleanPrefix ? files.filter((file) => file.startsWith(cleanPrefix)) : files
     },
 
@@ -355,26 +357,7 @@ export function createWebDavStorage(config: WebDavSyncConfig): SyncStorage {
 
       while (queue.length) {
         const dir = queue.shift()!
-        const targetUrl = dir ? `${baseUrl}/${encodePathSegments(dir)}/` : `${baseUrl}/`
-        const { files, dirs } = await withSyncRetry(async () => {
-          const res = await request(targetUrl, {
-            method: 'PROPFIND',
-            headers: buildHeaders({
-              Depth: '1',
-              'Content-Type': 'application/xml; charset=utf-8',
-            }),
-            body: PROPFIND_BODY,
-          }, signal)
-          if (res.status === 404) {
-            void res.body?.cancel()
-            return { files: [] as string[], dirs: [] as string[] }
-          }
-          if (res.status !== 200 && res.status !== 207) {
-            void res.body?.cancel()
-            throw formatHttpError('webdav', res.status, '列举目录')
-          }
-          return parsePropfindEntries(await res.text(), targetUrl, basePathname)
-        }, signal)
+        const { files, dirs } = await propfindDirectory(dir, signal)
         for (const file of files) {
           if (!rootPrefix || file.startsWith(rootPrefix)) allFiles.push(file)
         }

@@ -4,7 +4,7 @@ import { setUpdateModalOpen, useReleaseUpdates } from '../hooks/useReleaseUpdate
 import { useTooltip } from '../hooks/useTooltip'
 import { detectOs } from '../lib/announcements'
 import { getPageScroller, getPageScrollTop } from '../lib/pageScroll'
-import { isTauri } from '../lib/platform'
+import { isIOS, isTauri } from '../lib/platform'
 import { isPresetConfigOnlyEnabled } from '../lib/presetConfig'
 import { RELEASES_PAGE_URL, shouldShowUpdate } from '../lib/releaseUpdates'
 import { hasSyncContentSelected, validateSyncConnectionConfig } from '../lib/syncConfig'
@@ -164,8 +164,7 @@ export default function Header() {
         setIsPwaInstalled(isInstalledPwa())
       }
     } else {
-      const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-      if (isIos) {
+      if (isIOS) {
         setConfirmDialog({
           title: '安装为应用',
           message: '在 Safari 浏览器中，点击底部「分享」按钮，选择「添加到主屏幕」即可安装此应用。',
@@ -195,7 +194,7 @@ export default function Header() {
             <h1 className="inline-flex min-w-0 items-start relative mr-2">
               {showFavoriteCollectionTitle ? (
                 <>
-                  <span className="min-w-0 truncate text-[17px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:hidden" title={favoriteCollectionTitle}>{favoriteCollectionTitle}</span>
+                  <span className="min-w-0 truncate text-[17px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:hidden">{favoriteCollectionTitle}</span>
                   <a
                     href="https://github.com/CookSleep/gpt_image_playground"
                     target="_blank"
@@ -271,7 +270,7 @@ export default function Header() {
           )}
           {showFavoriteCollectionTitle && (
             <div className="absolute left-1/2 top-1/2 hidden max-w-[30%] -translate-x-1/2 -translate-y-1/2 sm:flex">
-              <div className="truncate rounded px-2 py-1 text-sm font-semibold text-gray-700 dark:text-gray-300" title={favoriteCollectionTitle}>
+              <div className="truncate rounded px-2 py-1 text-sm font-semibold text-gray-700 dark:text-gray-300">
                 {favoriteCollectionTitle}
               </div>
             </div>

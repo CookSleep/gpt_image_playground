@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { deleteAgentConversation, useStore } from '../store'
+import { useEffect, useRef, type RefObject } from 'react'
+import { useStore } from '../store'
 import type { AgentConversation } from '../types'
-import { getAgentConversationTaskIds, getConversationSearchText } from '../lib/agentConversationState'
-import { useVisibleAgentConversations } from '../hooks/usePrivacyMode'
+import { useAgentConversationActions } from '../hooks/useAgentConversationActions'
 import { CheckIcon, CloseIcon, EditIcon, TrashIcon } from './icons'
 import { TooltipButton } from './TooltipButton'
 
@@ -41,106 +40,38 @@ type HistoryModalProps = {
 }
 
 export default function HistoryModal({ onClose, ignoreOutsideClickRef }: HistoryModalProps) {
-  const conversations = useVisibleAgentConversations()
-  const activeConversationId = useStore((s) => s.activeAgentConversationId)
-  const setActiveConversationId = useStore((s) => s.setActiveAgentConversationId)
-  const renameConversation = useStore((s) => s.renameAgentConversation)
-  const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const confirmDialogOpen = useStore((s) => Boolean(s.confirmDialog))
   const setAppMode = useStore((s) => s.setAppMode)
-  const tasks = useStore((s) => s.tasks)
-  const agentGeneratingTitleIds = useStore((s) => s.agentGeneratingTitleIds)
-  const editingId = useStore((s) => s.agentEditingConversationId)
-  const setEditingId = useStore((s) => s.setAgentEditingConversationId)
+  const {
+    activeConversationId,
+    setActiveConversationId,
+    agentGeneratingTitleIds,
+    editingId,
+    setEditingId,
+    editingTitle,
+    setEditingTitle,
+    searchQuery,
+    setSearchQuery,
+    filteredConversations,
+    startRename,
+    confirmRename,
+    handleRenameKeyDown,
+    requestDelete,
+  } = useAgentConversationActions({
+    onAfterDelete: (previousCount) => {
+      if (previousCount <= 1) onClose()
+    },
+  })
 
-  const [editingTitle, setEditingTitle] = useState('')
-  const [searchQuery, setSearchQuery] = useState('')
-
-  useEffect(() => {
-    if (editingId) {
-      const convo = conversations.find((c) => c.id === editingId)
-      if (convo) setEditingTitle(convo.title)
-    }
-  }, [editingId, conversations])
-
-  useEffect(() => {
-    return () => {
-      setEditingId(null)
-    }
+  useEffect(() => () => {
+    setEditingId(null)
   }, [setEditingId])
-
-  const sortedConversations = useMemo(
-    () => [...conversations].sort((a, b) => b.updatedAt - a.updatedAt),
-    [conversations],
-  )
-
-  const filteredConversations = useMemo(() => {
-    const query = searchQuery.trim().toLocaleLowerCase()
-    if (!query) return sortedConversations
-    return sortedConversations.filter((conversation) => getConversationSearchText(conversation).includes(query))
-  }, [searchQuery, sortedConversations])
 
   const handleSelect = (id: string) => {
     if (editingId) return
     setAppMode('agent')
     setActiveConversationId(id)
     onClose()
-  }
-
-  const startRename = (e: React.MouseEvent, id: string, currentTitle: string) => {
-    e.stopPropagation()
-    if (agentGeneratingTitleIds[id]) return
-    setEditingId(id)
-    setEditingTitle(currentTitle)
-  }
-
-  const confirmRename = () => {
-    if (editingId && editingTitle.trim() && !agentGeneratingTitleIds[editingId]) {
-      renameConversation(editingId, editingTitle.trim())
-    }
-    setEditingId(null)
-  }
-
-  const handleRenameKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      confirmRename()
-    } else if (e.key === 'Escape') {
-      e.preventDefault()
-      setEditingId(null)
-    }
-  }
-
-  const handleDelete = (e: React.MouseEvent, id: string) => {
-    e.stopPropagation()
-    const targetConversation = conversations.find((item) => item.id === id) ?? null
-    const relatedTaskIds = getAgentConversationTaskIds(targetConversation, tasks, useStore.getState().agentConversations)
-    const relatedTaskIdSet = new Set(relatedTaskIds)
-    const generatedImageCount = new Set(
-      tasks
-        .filter((task) => relatedTaskIdSet.has(task.id))
-        .flatMap((task) => task.outputImages || []),
-    ).size
-
-    setConfirmDialog({
-      title: '删除对话',
-      message: '确定要删除这个 Agent 对话吗？',
-      checkbox: relatedTaskIds.length > 0
-        ? {
-            label: generatedImageCount > 0
-              ? `同时删除对话中生成的图片（${generatedImageCount} 张）和关联任务`
-              : `同时删除对话关联任务（${relatedTaskIds.length} 个）`,
-            tone: 'danger',
-          }
-        : undefined,
-      awaitAction: true,
-      action: async (deleteGeneratedImages = false) => {
-        await deleteAgentConversation(id, deleteGeneratedImages)
-        if (conversations.length <= 1) {
-          onClose()
-        }
-      },
-    })
   }
 
   const modalRef = useRef<HTMLDivElement>(null)
@@ -161,7 +92,6 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
     }
   }, [confirmDialogOpen, ignoreOutsideClickRef, onClose])
 
-  // Group by time
   const groups: Record<string, AgentConversation[]> = {}
   for (const c of filteredConversations) {
     const timeLabel = formatTime(c.updatedAt)
@@ -170,14 +100,14 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
   }
 
   return (
-    <div 
+    <div
       ref={modalRef}
       className="absolute top-12 left-0 w-80 sm:w-96 max-w-[calc(100vw-2rem)] max-h-[70vh] bg-white dark:bg-[#1c1c1e] rounded-xl shadow-2xl overflow-hidden flex flex-col border border-gray-200 dark:border-white/10 z-50 text-gray-900 dark:text-gray-200 animate-dropdown-down"
     >
       <div className="flex items-center justify-between p-3 border-b border-gray-200 dark:border-white/10 shrink-0">
-        <input 
-          type="text" 
-          placeholder="搜索聊天..." 
+        <input
+          type="text"
+          placeholder="搜索聊天..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="flex-1 bg-transparent border-none outline-none text-sm px-2 text-gray-900 dark:text-white placeholder-gray-400"
@@ -194,9 +124,9 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
         {Object.entries(groups).map(([label, items]) => (
           <div key={label}>
             <div className="mt-4 mb-1 px-3 text-xs font-medium text-gray-500">{label}</div>
-            {items.map(c => (
-              <div 
-                key={c.id} 
+            {items.map((c) => (
+              <div
+                key={c.id}
                 className="group flex h-14 items-center justify-between gap-2 rounded-lg px-3 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
                 onClick={() => handleSelect(c.id)}
               >
@@ -248,7 +178,10 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
                       </TooltipButton>
                       <TooltipButton
                         tooltip="删除"
-                        onClick={(e) => handleDelete(e, c.id)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          requestDelete(c.id)
+                        }}
                         className="p-1.5 hover:bg-gray-200 dark:hover:bg-white/10 rounded-md text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors"
                       >
                         <TrashIcon className="w-3.5 h-3.5" />

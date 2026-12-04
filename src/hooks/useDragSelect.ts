@@ -1,23 +1,59 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getPageScroller, getPageScrollTop } from '../lib/pageScroll'
+import { isMac } from '../lib/platform'
+
+export interface DragSelectRect {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
 
 interface UseDragSelectOptions {
   containerSelector: string
   itemSelector: string
-  getItemId: (element: Element) => string | null
+  getItemId?: (element: Element) => string | null
+  getHitIds?: (rect: DragSelectRect) => Iterable<string>
   onSelectionChange: (selectedIds: string[]) => void
   initialSelectedIds?: string[]
   onSuppressClick?: () => void
+  onCtrlWheel?: () => void
+  ignoreDraggable?: boolean
 }
 
-export function useDragSelect({
-  containerSelector,
-  itemSelector,
-  getItemId,
-  onSelectionChange,
-  initialSelectedIds = [],
-  onSuppressClick,
-}: UseDragSelectOptions) {
+function getDomHitIds(
+  containerSelector: string,
+  itemSelector: string,
+  getItemId: ((element: Element) => string | null) | undefined,
+  rect: DragSelectRect,
+) {
+  if (!getItemId) return []
+  const hitIds: string[] = []
+  const scrollTop = getPageScrollTop()
+  const containers = document.querySelectorAll(containerSelector)
+
+  containers.forEach((container) => {
+    const items = container.querySelectorAll(itemSelector)
+    items.forEach((item) => {
+      const box = item.getBoundingClientRect()
+      const id = getItemId(item)
+      if (!id) return
+
+      const itemLeft = box.left + window.scrollX
+      const itemRight = box.right + window.scrollX
+      const itemTop = box.top + scrollTop
+      const itemBottom = box.bottom + scrollTop
+
+      if (rect.left < itemRight && rect.right > itemLeft && rect.top < itemBottom && rect.bottom > itemTop) {
+        hitIds.push(id)
+      }
+    })
+  })
+
+  return hitIds
+}
+
+export function useDragSelect(options: UseDragSelectOptions) {
   const [selectionBox, setSelectionBox] = useState<{ startPageX: number; startPageY: number; currentPageX: number; currentPageY: number } | null>(null)
   const isDragging = useRef(false)
   const dragStart = useRef<{ pageX: number; pageY: number } | null>(null)
@@ -28,79 +64,15 @@ export function useDragSelect({
   const startedOnItem = useRef(false)
   const startedWithCtrl = useRef(false)
   const initialSelection = useRef<string[]>([])
-  const isMac = /Mac|iPod|iPhone|iPad/.test(navigator.platform)
-
-  const getPagePoint = useCallback((clientX: number, clientY: number) => ({
-    pageX: clientX + window.scrollX,
-    pageY: clientY + getPageScrollTop(),
-  }), [])
-
-  const beginSelection = useCallback((target: HTMLElement, clientX: number, clientY: number, isCtrl: boolean) => {
-    const point = getPagePoint(clientX, clientY)
-
-    startedOnItem.current = Boolean(target.closest(itemSelector))
-    startedWithCtrl.current = isCtrl
-    initialSelection.current = [...initialSelectedIds]
-
-    isDragging.current = true
-    hasDragged.current = false
-    dragStart.current = point
-    lastClientPoint.current = { x: clientX, y: clientY }
-    document.body.classList.add('select-none')
-    document.body.classList.add('drag-selecting')
-    setSelectionBox({
-      startPageX: point.pageX,
-      startPageY: point.pageY,
-      currentPageX: point.pageX,
-      currentPageY: point.pageY,
-    })
-  }, [getPagePoint, initialSelectedIds, itemSelector])
-
-  const updateSelectionFromPoint = useCallback((pageX: number, pageY: number) => {
-    const start = dragStart.current
-    if (!start) return
-
-    const minX = Math.min(start.pageX, pageX)
-    const maxX = Math.max(start.pageX, pageX)
-    const minY = Math.min(start.pageY, pageY)
-    const maxY = Math.max(start.pageY, pageY)
-
-    const containers = document.querySelectorAll(containerSelector)
-    const scrollTop = getPageScrollTop()
-    const newSelected = new Set(initialSelection.current)
-    const initialSelected = new Set(initialSelection.current)
-
-    containers.forEach((container) => {
-      const items = container.querySelectorAll(itemSelector)
-      items.forEach((item) => {
-        const rect = item.getBoundingClientRect()
-        const id = getItemId(item)
-        if (!id) return
-
-        const itemLeft = rect.left + window.scrollX
-        const itemRight = rect.right + window.scrollX
-        const itemTop = rect.top + scrollTop
-        const itemBottom = rect.bottom + scrollTop
-
-        const isIntersecting =
-          minX < itemRight && maxX > itemLeft && minY < itemBottom && maxY > itemTop
-
-        if (isIntersecting) {
-          if (initialSelected.has(id)) {
-            newSelected.delete(id)
-          } else {
-            newSelected.add(id)
-          }
-        } else if (!initialSelected.has(id)) {
-          newSelected.delete(id)
-        }
-      })
-    })
-
-    onSelectionChange(Array.from(newSelected))
-  }, [containerSelector, getItemId, itemSelector, onSelectionChange])
+  const optionsRef = useRef(options)
+  optionsRef.current = options
 
   useEffect(() => {
+    const getPagePoint = (clientX: number, clientY: number) => ({
+      pageX: clientX + window.scrollX,
+      pageY: clientY + getPageScrollTop(),
+    })
+
     const stopDragScroll = () => {
       if (dragScrollIntervalRef.current) {
         clearInterval(dragScrollIntervalRef.current)
@@ -118,17 +90,68 @@ export function useDragSelect({
       }, 16)
     }
 
+    const beginSelection = (target: Element, clientX: number, clientY: number, isCtrl: boolean) => {
+      const opts = optionsRef.current
+      const point = getPagePoint(clientX, clientY)
+
+      startedOnItem.current = Boolean(target.closest(opts.itemSelector))
+      startedWithCtrl.current = isCtrl
+      initialSelection.current = [...(opts.initialSelectedIds ?? [])]
+
+      isDragging.current = true
+      hasDragged.current = false
+      dragStart.current = point
+      lastClientPoint.current = { x: clientX, y: clientY }
+      document.body.classList.add('select-none')
+      document.body.classList.add('drag-selecting')
+      setSelectionBox({
+        startPageX: point.pageX,
+        startPageY: point.pageY,
+        currentPageX: point.pageX,
+        currentPageY: point.pageY,
+      })
+    }
+
+    const updateSelectionFromPoint = (pageX: number, pageY: number) => {
+      const start = dragStart.current
+      if (!start) return
+
+      const opts = optionsRef.current
+      const rect: DragSelectRect = {
+        left: Math.min(start.pageX, pageX),
+        right: Math.max(start.pageX, pageX),
+        top: Math.min(start.pageY, pageY),
+        bottom: Math.max(start.pageY, pageY),
+      }
+      const hitIds = opts.getHitIds
+        ? opts.getHitIds(rect)
+        : getDomHitIds(opts.containerSelector, opts.itemSelector, opts.getItemId, rect)
+
+      const initialSelected = new Set(initialSelection.current)
+      const newSelected = new Set(initialSelection.current)
+      for (const id of new Set(hitIds)) {
+        if (initialSelected.has(id)) newSelected.delete(id)
+        else newSelected.add(id)
+      }
+
+      opts.onSelectionChange(Array.from(newSelected))
+    }
+
     const endSelection = (clearEmptySurfaceClick = false, suppressClick = false) => {
+      const opts = optionsRef.current
       if (isDragging.current) {
         document.body.classList.remove('select-none')
         document.body.classList.remove('drag-selecting')
       }
       if (isDragging.current && clearEmptySurfaceClick && !hasDragged.current && !startedOnItem.current && !startedWithCtrl.current) {
-        onSelectionChange([])
+        opts.onSelectionChange([])
       }
-      if (suppressClick && hasDragged.current) onSuppressClick?.()
+      if (isDragging.current && suppressClick && hasDragged.current) {
+        opts.onSuppressClick?.()
+      }
       stopDragScroll()
       isDragging.current = false
+      hasDragged.current = false
       dragStart.current = null
       lastClientPoint.current = null
       setSelectionBox(null)
@@ -143,26 +166,18 @@ export function useDragSelect({
       if (e.button !== 0) return
       const target = getEventElement(e)
       if (!target) return
-      if (!target.closest(containerSelector)) return
+      const opts = optionsRef.current
+      if (!target.closest(opts.containerSelector)) return
       if (target.closest('[data-input-bar]')) return
       if (target.closest('[data-no-drag-select], [data-lightbox-root]')) return
-      
-      const closestInteractive = target.closest('button, a, input, textarea, select, [draggable="true"]')
-      
-      // If we clicked on an interactive element (like a button or draggable thumb)
-      if (closestInteractive) {
-        // If it's the ReferenceThumb button itself, don't start box selection, allow native drag and drop
-        if (closestInteractive.closest('.reference-thumb-wrapper')) return
-        
-        // If it's a button/link inside TaskCard (like delete/reuse), don't start selection
-        // Wait, if it's the TaskCard wrapper itself (which is not a button), closestInteractive would be null.
-        // If the user clicked a real button inside TaskCard, closestInteractive is the button.
-        // We MUST return here so the button click works!
-        return
-      }
+
+      const interactiveSelector = opts.ignoreDraggable === false
+        ? 'button, a, input, textarea, select'
+        : 'button, a, input, textarea, select, [draggable="true"]'
+      if (target.closest(interactiveSelector)) return
 
       const isCtrl = isMac ? e.metaKey : e.ctrlKey
-      beginSelection(target as HTMLElement, e.clientX, e.clientY, isCtrl)
+      beginSelection(target, e.clientX, e.clientY, isCtrl)
       e.preventDefault()
     }
 
@@ -218,6 +233,7 @@ export function useDragSelect({
       if (!hasDragged.current) return
       if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
+      optionsRef.current.onCtrlWheel?.()
     }
 
     const handleDocumentMouseUp = () => {
@@ -237,7 +253,7 @@ export function useDragSelect({
       document.removeEventListener('wheel', handleDocumentWheel, true)
       window.removeEventListener('scroll', handleDocumentScroll, true)
     }
-  }, [beginSelection, containerSelector, isMac, itemSelector, onSelectionChange, onSuppressClick, updateSelectionFromPoint])
+  }, [])
 
   return { selectionBox, isDragging: isDragging.current }
 }

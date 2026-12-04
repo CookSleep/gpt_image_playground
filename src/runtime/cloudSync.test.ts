@@ -49,6 +49,17 @@ vi.mock('../lib/db', () => ({
   }),
 }))
 
+vi.mock('../lib/imageBlob', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/imageBlob')>()
+  return {
+    ...actual,
+    getStoredImageRecord: vi.fn(async (id: string) => {
+      const img = mockDb.images.get(id)
+      return img ? actual.toImageRecord(img) : undefined
+    }),
+  }
+})
+
 vi.mock('../lib/imageCache', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/imageCache')>()
   return {
@@ -167,6 +178,9 @@ describe('cloudSync end-to-end incremental sync', () => {
     expect(resA1.synced).toBe(true)
     expect(resA1.uploadedTasks).toBe(1)
     expect(resA1.uploadedImages).toBe(1)
+    // 网页版上传图片直接从 Blob 读取二进制，无需经 getImage 转成 dataUrl 再解码
+    const dbMod = await import('../lib/db')
+    expect(dbMod.getImage).not.toHaveBeenCalled()
 
     const savedStateA = mockDb.syncState!
 

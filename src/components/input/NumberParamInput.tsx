@@ -19,23 +19,31 @@ export function useNumberParam(spec: ReturnType<typeof resolveImageSpec>, field:
   function parse(text: string) {
     const trimmed = text.trim()
     const value = trimmed ? Number(trimmed) : empty
-    const reason = trimmed && !Number.isInteger(value) ? '请输入整数'
+    const reason = trimmed && !Number.isInteger(value) ? '此值须为整数'
       : field === 'n' && value !== null && control.min !== undefined && value < control.min ? `最小请求数量为 ${control.min}`
       : field === 'n' && value !== null && control.max !== undefined && value > control.max ? `最大请求数量为 ${control.max}`
       : spec.output.valueReason(field, value)
     return { value, reason }
   }
 
-  const { value, reason } = parse(input)
+  const { reason } = parse(input)
+  const latestRef = useRef({ draft, saved, control, field, parse })
+  latestRef.current = { draft, saved, control, field, parse }
+
   const edit = (text: string) => {
+    latestRef.current.draft = text
     setDraft(text)
     return Boolean(parse(text).reason)
   }
   const commit = () => {
-    if (draft !== null && !control.disabledReason && !reason && value !== saved) {
-      useStore.getState().setParams({ [field]: value })
-    }
+    const latest = latestRef.current
+    if (latest.draft === null) return
+    const next = latest.parse(latest.draft)
+    latestRef.current.draft = null
     setDraft(null)
+    if (!latest.control.disabledReason && !next.reason && next.value !== latest.saved) {
+      useStore.getState().setParams({ [latest.field]: next.value })
+    }
   }
 
   return { input, edit, reason, control, auto, commit }
@@ -57,13 +65,15 @@ interface Props {
 export default function NumberParamInput({
   param, label, className, fitWidth, placeholder, onEdit, onFocus, onBlur, onLimit, blurOnEnter,
 }: Props) {
-  const pending = useRef<(() => void) | null>(null)
-  pending.current = param.commit
+  const commitRef = useRef(param.commit)
+  commitRef.current = param.commit
   // 弹层关闭时浏览器可能不派发 blur。
-  useEffect(() => () => pending.current?.(), [])
+  useEffect(() => () => commitRef.current(), [])
 
   const handleIncrease = (event: React.SyntheticEvent<HTMLInputElement>) => {
-    if (param.control.max === undefined || Number(param.input) < param.control.max) return
+    if (param.control.max === undefined) return
+    const current = Number(param.input)
+    if (!param.input.trim() || !Number.isFinite(current) || current < param.control.max) return
     event.preventDefault()
     onLimit?.()
   }
@@ -80,11 +90,13 @@ export default function NumberParamInput({
       onBlur={() => {
         onBlur?.()
         param.commit()
-        pending.current = null
       }}
       onKeyDown={(e) => {
         if (blurOnEnter && e.key === 'Enter') e.currentTarget.blur()
         if (e.key === 'ArrowUp' || e.key === '+') handleIncrease(e)
+      }}
+      onWheel={(e) => {
+        if (e.currentTarget === document.activeElement && e.deltaY < 0) handleIncrease(e)
       }}
       disabled={Boolean(param.control.disabledReason)}
       type={param.auto ? 'text' : 'number'}

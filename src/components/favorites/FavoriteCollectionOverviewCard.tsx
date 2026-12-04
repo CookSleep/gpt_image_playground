@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { TaskRecord, FavoriteCollection } from '../../types'
 import { ensureImageThumbnailCached, subscribeImageThumbnail } from '../../lib/imageCache'
+import { isMac } from '../../lib/platform'
+import { useSwipeSelect } from '../../hooks/useSwipeSelect'
 import { TooltipButton as FavoriteActionButton } from '../TooltipButton'
 import { CheckIcon, CloseIcon, EditIcon, FavoriteIcon, FolderIcon, TrashIcon } from '../icons'
 import type { CollectionCard } from './favoriteUtils'
@@ -71,141 +73,38 @@ export function FavoriteCollectionOverviewCard({
   onToggleSelection: () => void
   suppressClickUntilRef: { current: number }
 }) {
-  const [isSwiping, setIsSwiping] = useState(false)
-  const [swipeStartedSelected, setSwipeStartedSelected] = useState(false)
-  const [swipeActionActive, setSwipeActionActive] = useState(false)
-  const [swipeDirection, setSwipeDirection] = useState<-1 | 0 | 1>(0)
-  const cardRef = useRef<HTMLElement>(null)
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null)
-  const horizontalSwipeRef = useRef(false)
-  const suppressSwipeClickUntilRef = useRef(0)
-  const swipeResetTimerRef = useRef<number | null>(null)
-  const swipeFrameRef = useRef<number | null>(null)
-  const swipeOffsetRef = useRef(0)
-  const pendingSwipeOffsetRef = useRef(0)
+  const swipe = useSwipeSelect<HTMLElement>({
+    isSelected,
+    shouldIgnoreTarget: (target) => target instanceof Element && Boolean(target.closest('button, a, input, textarea, select')),
+    onToggle: onToggleSelection,
+  })
 
-  const applySwipeOffset = (offset: number) => {
-    swipeOffsetRef.current = offset
-    if (cardRef.current) cardRef.current.style.transform = offset ? `translateX(${offset}px)` : ''
-  }
-
-  const cancelSwipeFrame = () => {
-    if (swipeFrameRef.current != null) {
-      window.cancelAnimationFrame(swipeFrameRef.current)
-      swipeFrameRef.current = null
-    }
-  }
-
-  const scheduleSwipeOffset = (offset: number) => {
-    if (swipeFrameRef.current == null && swipeOffsetRef.current === offset) return
-    pendingSwipeOffsetRef.current = offset
-    if (swipeFrameRef.current != null) return
-    swipeFrameRef.current = window.requestAnimationFrame(() => {
-      swipeFrameRef.current = null
-      applySwipeOffset(pendingSwipeOffsetRef.current)
-    })
-  }
-
-  const resetSwipe = () => {
-    touchStartRef.current = null
-    horizontalSwipeRef.current = false
-    setIsSwiping(false)
-    setSwipeDirection(0)
-    setSwipeActionActive(false)
-    cancelSwipeFrame()
-    applySwipeOffset(0)
-  }
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if ((e.target as HTMLElement).closest('button, a, input, textarea, select')) {
-      resetSwipe()
-      return
-    }
-    if (swipeResetTimerRef.current != null) {
-      window.clearTimeout(swipeResetTimerRef.current)
-      swipeResetTimerRef.current = null
-    }
-    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
-    horizontalSwipeRef.current = false
-    setSwipeStartedSelected(isSelected)
-    setSwipeActionActive(false)
-    setSwipeDirection(0)
-    cancelSwipeFrame()
-    applySwipeOffset(0)
-    setIsSwiping(true)
-  }
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (!touchStartRef.current) return
-    const deltaX = e.touches[0].clientX - touchStartRef.current.x
-    const deltaY = e.touches[0].clientY - touchStartRef.current.y
-    if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 10) {
-      horizontalSwipeRef.current = true
-      e.preventDefault()
-      const boundedOffset = Math.max(-60, Math.min(60, deltaX))
-      setSwipeDirection(boundedOffset > 0 ? 1 : boundedOffset < 0 ? -1 : 0)
-      setSwipeActionActive(Math.abs(deltaX) >= 40)
-      scheduleSwipeOffset(boundedOffset)
-    }
-  }
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    setIsSwiping(false)
-    cancelSwipeFrame()
-    setSwipeDirection(0)
-    if (!touchStartRef.current) return
-    const deltaX = e.changedTouches[0].clientX - touchStartRef.current.x
-    touchStartRef.current = null
-    const isSwipeAction = horizontalSwipeRef.current && Math.abs(deltaX) > 40
-    horizontalSwipeRef.current = false
-    setSwipeActionActive(isSwipeAction)
-    swipeResetTimerRef.current = window.setTimeout(() => {
-      setSwipeActionActive(false)
-      swipeResetTimerRef.current = null
-    }, 220)
-    if (isSwipeAction) {
-      suppressSwipeClickUntilRef.current = Date.now() + 350
-      e.preventDefault()
-      e.stopPropagation()
-      onToggleSelection()
-    }
-  }
-
-  useEffect(() => () => {
-    if (swipeResetTimerRef.current != null) window.clearTimeout(swipeResetTimerRef.current)
-    cancelSwipeFrame()
-  }, [])
-
-  useEffect(() => {
-    if (!isSwiping) applySwipeOffset(0)
-  }, [isSwiping])
-
-  const showSwipeAction = swipeActionActive
+  const showSwipeAction = swipe.swipeActionActive
   const swipeBgClass = showSwipeAction
-    ? swipeStartedSelected
+    ? swipe.swipeStartedSelected
       ? 'bg-gray-500 dark:bg-gray-600'
       : 'bg-blue-500'
     : 'bg-gray-200 dark:bg-gray-700'
 
   return (
     <div className="relative rounded-xl">
-      <div className={`absolute inset-0 rounded-xl flex items-center transition-opacity duration-200 pointer-events-none ${isSwiping || swipeDirection !== 0 || swipeActionActive ? 'opacity-100' : 'opacity-0'} ${swipeBgClass} ${swipeDirection > 0 ? 'justify-start pl-6' : 'justify-end pr-6'}`}>
-        {swipeStartedSelected && showSwipeAction ? (
+      <div className={`absolute inset-0 rounded-xl flex items-center transition-opacity duration-200 pointer-events-none ${swipe.isSwiping || swipe.swipeDirection !== 0 || swipe.swipeActionActive ? 'opacity-100' : 'opacity-0'} ${swipeBgClass} ${swipe.swipeDirection > 0 ? 'justify-start pl-6' : 'justify-end pr-6'}`}>
+        {swipe.swipeStartedSelected && showSwipeAction ? (
           <CloseIcon className={`w-8 h-8 transition-transform duration-150 ${showSwipeAction ? 'scale-110 text-white' : 'scale-90 text-white/60'}`} />
         ) : (
           <CheckIcon className={`w-8 h-8 transition-transform duration-150 ${showSwipeAction ? 'scale-110 text-white' : 'scale-90 text-white/60'}`} strokeWidth={3} />
         )}
       </div>
       <article
-        ref={cardRef}
-        className={`relative bg-white dark:bg-gray-900 rounded-xl border overflow-hidden cursor-pointer touch-pan-y will-change-transform duration-200 hover:shadow-lg dark:hover:bg-gray-800/80 ${!isSwiping ? 'transition-[box-shadow,border-color,background-color,transform]' : 'transition-[box-shadow,border-color,background-color]'} ${isSelected ? 'border-blue-500 shadow-md ring-2 ring-blue-500/50' : 'border-gray-200 dark:border-white/[0.08] hover:border-gray-300 dark:hover:border-white/[0.18]'}`}
+        ref={swipe.cardRef}
+        className={`relative bg-white dark:bg-gray-900 rounded-xl border overflow-hidden cursor-pointer touch-pan-y will-change-transform duration-200 hover:shadow-lg dark:hover:bg-gray-800/80 ${!swipe.isSwiping ? 'transition-[box-shadow,border-color,background-color,transform]' : 'transition-[box-shadow,border-color,background-color]'} ${isSelected ? 'border-blue-500 shadow-md ring-2 ring-blue-500/50' : 'border-gray-200 dark:border-white/[0.08] hover:border-gray-300 dark:hover:border-white/[0.18]'}`}
         onClick={(e) => {
-          if (Date.now() < suppressClickUntilRef.current || Date.now() < suppressSwipeClickUntilRef.current) {
+          if (Date.now() < suppressClickUntilRef.current || swipe.shouldSuppressClick()) {
             e.preventDefault()
             e.stopPropagation()
             return
           }
-          const isCtrl = /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? e.metaKey : e.ctrlKey
+          const isCtrl = isMac ? e.metaKey : e.ctrlKey
           if (isCtrl) {
             e.preventDefault()
             onToggleSelection()
@@ -213,10 +112,7 @@ export function FavoriteCollectionOverviewCard({
           }
           onOpen()
         }}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={resetSwipe}
+        {...swipe.handlers}
       >
         <div className="flex h-40">
           <div className="w-40 min-w-[10rem] h-full bg-gray-100 dark:bg-black/20 relative flex items-center justify-center overflow-hidden flex-shrink-0">
@@ -238,7 +134,7 @@ export function FavoriteCollectionOverviewCard({
                     onBlur={confirmRename}
                   />
                 ) : (
-                  <span className="truncate" title={card.name}>{card.name}</span>
+                  <span className="truncate">{card.name}</span>
                 )}
               </div>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">{card.tasks.length} 条任务</p>

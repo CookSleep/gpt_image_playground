@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { TaskParams } from '../types'
 import type { SizePolicy } from '../domain/image'
 import { SIZE_PATTERN, SIZE_RATIOS, parseRatio } from '../lib/size'
-import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
+import { useDialogLayer } from '../hooks/useDialogLayer'
 import { CloseIcon, InfoCircleIcon } from './icons'
 import ViewportTooltip from './ViewportTooltip'
 
@@ -34,7 +35,8 @@ function findPresetForSize(sizePolicy: SizePolicy, size: string) {
 }
 
 export default function SizePickerModal({ currentSize, onSelect, onClose, autoDisabledReason, resolveSizeSelection, sizePolicy, currentRatio, currentResolution }: Props) {
-  usePreventBackgroundScroll(true)
+  const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
+  const layer = useDialogLayer(onClose, 'app-dialogs', hasDialogRoot)
 
   const modalRef = useRef<HTMLDivElement>(null)
   const mouseDownTargetRef = useRef<EventTarget | null>(null)
@@ -166,7 +168,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
     }`
   }
 
-  return (
+  const content = (
     <div
       data-no-drag-select
       className="fixed inset-0 z-[70] flex items-center justify-center p-4"
@@ -434,4 +436,6 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
       </div>
     </div>
   )
+
+  return hasDialogRoot ? createPortal(content, layer) : content
 }

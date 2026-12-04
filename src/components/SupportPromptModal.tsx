@@ -1,8 +1,6 @@
 import { createPortal } from 'react-dom'
-import { getAppLayer } from '../lib/dialogLayers'
 import { useStore } from '../store'
-import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
-import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
+import { useDialogLayer } from '../hooks/useDialogLayer'
 import { CloseIcon, HeartIcon } from './icons'
 
 export default function SupportPromptModal() {
@@ -22,12 +20,12 @@ export default function SupportPromptModal() {
   )
   const visible = supportPromptOpen && !blockedByHigherPriorityModal
 
-  useCloseOnEscape(visible, dismissSupportPrompt)
-  usePreventBackgroundScroll(visible)
+  const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
+  const layer = useDialogLayer(dismissSupportPrompt, 'app-dialogs', visible && hasDialogRoot)
 
   if (!visible) return null
 
-  return createPortal(
+  const content = (
     <div
       data-no-drag-select
       className="fixed inset-0 z-[70] flex items-center justify-center p-4"
@@ -90,7 +88,8 @@ export default function SupportPromptModal() {
           </a>
         </div>
       </div>
-    </div>,
-    getAppLayer(),
+    </div>
   )
+
+  return hasDialogRoot ? createPortal(content, layer) : content
 }

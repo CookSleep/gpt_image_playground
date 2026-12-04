@@ -1,9 +1,10 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState } from 'react'
 import type { TaskRecord } from '../types'
 import { getGeneratedImageCount, getTaskLifecycle } from '../lib/taskState'
 import { useStore, retryTask } from '../store'
 import { ensureImageThumbnailCached, subscribeImageThumbnail } from '../lib/imageCache'
 import { useNearViewport } from '../hooks/useNearViewport'
+import { useSwipeSelect } from '../hooks/useSwipeSelect'
 import { formatImageRatio } from '../lib/size'
 import { getImageActualParams } from '../lib/imageActualParams'
 import { getParamDisplay, ActualValueBadge } from '../lib/paramDisplay'
@@ -36,171 +37,20 @@ export default function TaskCard({
   const [coverRatio, setCoverRatio] = useState<string>('')
   const [coverSize, setCoverSize] = useState<string>('')
   const [now, setNow] = useState(Date.now())
-  const [isSwiping, setIsSwiping] = useState(false)
-  const [swipeStartedSelected, setSwipeStartedSelected] = useState(false)
-  const [swipeActionActive, setSwipeActionActive] = useState(false)
-  const [swipeDirection, setSwipeDirection] = useState<-1 | 0 | 1>(0)
   const [streamPreviewLoaded, setStreamPreviewLoaded] = useState(false)
   const toggleTaskSelection = useStore((s) => s.toggleTaskSelection)
   const settings = useStore((s) => s.settings)
   const openFavoritePicker = useStore((s) => s.openFavoritePicker)
   const privacyMode = useStore((s) => Boolean(s.privacyMode))
   const streamPreviewSrc = useStore((s) => s.streamPreviews[task.id] || '')
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null)
-  const swipeResetTimerRef = useRef<number | null>(null)
-  const suppressClickUntilRef = useRef(0)
-  const horizontalSwipeRef = useRef(false)
-  const swipeDirectionRef = useRef<-1 | 0 | 1>(0)
-  const swipeActionActiveRef = useRef(false)
-  const cardRef = useRef<HTMLDivElement>(null)
+  const swipe = useSwipeSelect<HTMLDivElement>({
+    isSelected: Boolean(isSelected),
+    disabled: disableSwipe,
+    shouldIgnoreTarget: (target) => target instanceof Element && Boolean(target.closest('[data-tag-scroll-area]')),
+    onToggle: () => toggleTaskSelection(task.id),
+  })
   // 虚拟列表会多渲染上下各一屏；仍等卡片接近可视区域再读缩略图，快速拖动滚动条时一闪而过的卡片不必读取
-  const nearViewport = useNearViewport(cardRef)
-  const swipeOffsetRef = useRef(0)
-  const pendingSwipeOffsetRef = useRef(0)
-  const swipeFrameRef = useRef<number | null>(null)
-
-  const updateSwipeDirection = (nextDirection: -1 | 0 | 1) => {
-    if (swipeDirectionRef.current === nextDirection) return
-    swipeDirectionRef.current = nextDirection
-    setSwipeDirection(nextDirection)
-  }
-
-  const updateSwipeActionActive = (nextActive: boolean) => {
-    if (swipeActionActiveRef.current === nextActive) return
-    swipeActionActiveRef.current = nextActive
-    setSwipeActionActive(nextActive)
-  }
-
-  const applySwipeOffset = (offset: number) => {
-    swipeOffsetRef.current = offset
-    if (cardRef.current) {
-      cardRef.current.style.transform = offset ? `translateX(${offset}px)` : ''
-    }
-  }
-
-  const cancelSwipeFrame = () => {
-    if (swipeFrameRef.current != null) {
-      window.cancelAnimationFrame(swipeFrameRef.current)
-      swipeFrameRef.current = null
-    }
-  }
-
-  const scheduleSwipeOffset = (offset: number) => {
-    if (swipeFrameRef.current == null && swipeOffsetRef.current === offset) return
-    pendingSwipeOffsetRef.current = offset
-    if (swipeFrameRef.current != null) return
-    swipeFrameRef.current = window.requestAnimationFrame(() => {
-      swipeFrameRef.current = null
-      applySwipeOffset(pendingSwipeOffsetRef.current)
-    })
-  }
-
-  const isTagScrollTarget = (target: EventTarget | null) => {
-    return target instanceof Element && Boolean(target.closest('[data-tag-scroll-area]'))
-  }
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (disableSwipe || isTagScrollTarget(e.target)) {
-      touchStartRef.current = null
-      horizontalSwipeRef.current = false
-      setIsSwiping(false)
-      cancelSwipeFrame()
-      applySwipeOffset(0)
-      updateSwipeDirection(0)
-      updateSwipeActionActive(false)
-      return
-    }
-
-    if (swipeResetTimerRef.current != null) {
-      window.clearTimeout(swipeResetTimerRef.current)
-      swipeResetTimerRef.current = null
-    }
-    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
-    horizontalSwipeRef.current = false
-    setSwipeStartedSelected(Boolean(isSelected))
-    updateSwipeActionActive(false)
-    updateSwipeDirection(0)
-    cancelSwipeFrame()
-    applySwipeOffset(0)
-    setIsSwiping(true)
-  }
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (isTagScrollTarget(e.target)) return
-    if (!touchStartRef.current) return
-    const deltaX = e.touches[0].clientX - touchStartRef.current.x
-    const deltaY = e.touches[0].clientY - touchStartRef.current.y
-    
-    // 如果主要是水平滑动
-    if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 10) {
-      horizontalSwipeRef.current = true
-      e.preventDefault()
-      // 限制滑动距离，例如最大 60px
-      const boundedOffset = Math.max(-60, Math.min(60, deltaX))
-      const nextDirection = boundedOffset > 0 ? 1 : boundedOffset < 0 ? -1 : 0
-      const nextActionActive = Math.abs(deltaX) >= 40
-      scheduleSwipeOffset(boundedOffset)
-      updateSwipeDirection(nextDirection)
-      updateSwipeActionActive(nextActionActive)
-    }
-  }
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (isTagScrollTarget(e.target)) {
-      touchStartRef.current = null
-      horizontalSwipeRef.current = false
-      setIsSwiping(false)
-      cancelSwipeFrame()
-      updateSwipeDirection(0)
-      updateSwipeActionActive(false)
-      return
-    }
-
-    setIsSwiping(false)
-    cancelSwipeFrame()
-    updateSwipeDirection(0)
-    
-    if (!touchStartRef.current) return
-    const deltaX = e.changedTouches[0].clientX - touchStartRef.current.x
-    touchStartRef.current = null
-    const isSwipeAction = horizontalSwipeRef.current && Math.abs(deltaX) > 40
-    horizontalSwipeRef.current = false
-    updateSwipeActionActive(isSwipeAction)
-    swipeResetTimerRef.current = window.setTimeout(() => {
-      updateSwipeActionActive(false)
-      swipeResetTimerRef.current = null
-    }, 220)
-
-    // 如果是水平滑动，且垂直偏移较小，认为是滑动选择
-    if (isSwipeAction) {
-      suppressClickUntilRef.current = Date.now() + 350
-      e.preventDefault()
-      e.stopPropagation()
-      toggleTaskSelection(task.id)
-    }
-  }
-
-  const handleTouchCancel = () => {
-    touchStartRef.current = null
-    horizontalSwipeRef.current = false
-    setIsSwiping(false)
-    cancelSwipeFrame()
-    updateSwipeDirection(0)
-    updateSwipeActionActive(false)
-  }
-
-  useEffect(() => () => {
-    if (swipeResetTimerRef.current != null) {
-      window.clearTimeout(swipeResetTimerRef.current)
-    }
-    cancelSwipeFrame()
-  }, [])
-
-  useEffect(() => {
-    if (!isSwiping) {
-      applySwipeOffset(0)
-    }
-  }, [isSwiping])
+  const nearViewport = useNearViewport(swipe.cardRef)
 
   useEffect(() => {
     setStreamPreviewLoaded(false)
@@ -265,9 +115,9 @@ export default function TaskCard({
     const ss = String(seconds % 60).padStart(2, '0')
     return `${mm}:${ss}`
   })()
-  const showSwipeAction = swipeActionActive
+  const showSwipeAction = swipe.swipeActionActive
   const swipeBgClass = showSwipeAction
-    ? swipeStartedSelected
+    ? swipe.swipeStartedSelected
       ? 'bg-gray-500 dark:bg-gray-600'
       : 'bg-blue-500'
     : 'bg-gray-200 dark:bg-gray-700'
@@ -304,12 +154,12 @@ export default function TaskCard({
       {/* 侧滑底图 */}
       <div
         className={`absolute inset-0 rounded-xl flex items-center transition-opacity duration-200 pointer-events-none ${
-          isSwiping || swipeDirection !== 0 || swipeActionActive ? 'opacity-100' : 'opacity-0'
+          swipe.isSwiping || swipe.swipeDirection !== 0 || swipe.swipeActionActive ? 'opacity-100' : 'opacity-0'
         } ${swipeBgClass} ${
-          swipeDirection > 0 ? 'justify-start pl-6' : 'justify-end pr-6'
+          swipe.swipeDirection > 0 ? 'justify-start pl-6' : 'justify-end pr-6'
         }`}
       >
-        {swipeStartedSelected && showSwipeAction ? (
+        {swipe.swipeStartedSelected && showSwipeAction ? (
           <CloseIcon className={`w-8 h-8 transition-transform duration-150 ${showSwipeAction ? 'scale-110 text-white' : 'scale-90 text-white/60'}`} />
         ) : (
           <CheckIcon className={`w-8 h-8 transition-transform duration-150 ${showSwipeAction ? 'scale-110 text-white' : 'scale-90 text-white/60'}`} strokeWidth={3} />
@@ -317,11 +167,11 @@ export default function TaskCard({
       </div>
 
       <div
-        ref={cardRef}
+        ref={swipe.cardRef}
         className={`relative bg-white dark:bg-gray-900 rounded-xl border overflow-hidden cursor-pointer touch-pan-y will-change-transform duration-200 hover:shadow-lg dark:hover:bg-gray-800/80 ${
-          isSwiping ? '!bg-white dark:!bg-gray-900' : ''
+          swipe.isSwiping ? '!bg-white dark:!bg-gray-900' : ''
         } ${
-          !isSwiping ? 'transition-[box-shadow,border-color,background-color,transform]' : 'transition-[box-shadow,border-color,background-color]'
+          !swipe.isSwiping ? 'transition-[box-shadow,border-color,background-color,transform]' : 'transition-[box-shadow,border-color,background-color]'
         } ${
           task.status === 'running'
             ? 'border-blue-400 generating'
@@ -330,17 +180,14 @@ export default function TaskCard({
             : 'border-gray-200 dark:border-white/[0.08] hover:border-gray-300 dark:hover:border-white/[0.18]'
         }`}
         onClick={(e) => {
-          if (Date.now() < suppressClickUntilRef.current) {
+          if (swipe.shouldSuppressClick()) {
             e.preventDefault()
             e.stopPropagation()
             return
           }
           onClick(e)
         }}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchCancel}
+        {...swipe.handlers}
         draggable={task.status === 'done' && task.outputImages?.length > 0}
         onDragStart={(e) => {
           if (task.status !== 'done' || !task.outputImages?.length) return;
@@ -480,10 +327,7 @@ export default function TaskCard({
             >
               {/* API Name */}
               {(task.apiProfileName || task.apiProvider) && (
-                <span 
-                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-gray-600 dark:text-gray-300 text-xs flex-shrink-0"
-                  title={task.apiProfileName || task.apiProvider}
-                >
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-gray-600 dark:text-gray-300 text-xs flex-shrink-0">
                   <CodeIcon className="w-3 h-3 flex-shrink-0 text-gray-400" />
                   <span className="truncate max-w-[8rem]">
                     {task.apiProfileName || task.apiProvider}
@@ -492,10 +336,7 @@ export default function TaskCard({
               )}
               {/* Model */}
               {showModel && (
-                <span 
-                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-gray-600 dark:text-gray-300 text-xs flex-shrink-0"
-                  title={task.apiModel}
-                >
+                <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-gray-600 dark:text-gray-300 text-xs flex-shrink-0">
                   <SparklesIcon className="w-3 h-3 flex-shrink-0 text-gray-400" />
                   <span className="truncate max-w-[8rem]">
                     {task.apiModel}

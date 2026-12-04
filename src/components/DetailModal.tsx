@@ -1,8 +1,8 @@
-import { useEffect, useState, useMemo, useRef } from 'react'
+import { useEffect, useState, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { usesResponsesApi } from '../domain/image/modelCatalog'
 import { useStore, reuseConfig, editOutputs, removeTask, showCodexCliPrompt, getCodexCliPromptKey } from '../store'
-import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
-import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
+import { useDialogLayer } from '../hooks/useDialogLayer'
 import { useTooltip } from '../hooks/useTooltip'
 import { ActualValueBadge } from '../lib/paramDisplay'
 import { copyImageSourceToClipboard, copyTextToClipboard, getClipboardFailureMessage } from '../lib/clipboard'
@@ -25,6 +25,7 @@ export default function DetailModal() {
   const tasks = useStore((s) => s.tasks)
   const detailTaskId = useStore((s) => s.detailTaskId)
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
+  const lightboxOpen = useStore((s) => Boolean(s.lightboxImageId))
   const setLightboxImageId = useStore((s) => s.setLightboxImageId)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
@@ -37,9 +38,6 @@ export default function DetailModal() {
   const [now, setNow] = useState(Date.now())
   const [showRawUrlsModal, setShowRawUrlsModal] = useState(false)
   const [showRawResponseModal, setShowRawResponseModal] = useState(false)
-  const modalRef = useRef<HTMLDivElement>(null)
-  const rawUrlsModalRef = useRef<HTMLDivElement>(null)
-  const rawResponseModalRef = useRef<HTMLDivElement>(null)
   const retriedAtTooltip = useTooltip()
   const copyTaskIdTooltip = useTooltip()
   const copyImageIdTooltip = useTooltip()
@@ -55,8 +53,9 @@ export default function DetailModal() {
   const currentOutputImageId = currentOutputSlot?.imageId || ''
   const images = useTaskImages(task, currentOutputImageId)
 
-  useCloseOnEscape(Boolean(task), () => setDetailTaskId(null))
-  usePreventBackgroundScroll(Boolean(task), [modalRef, rawUrlsModalRef, rawResponseModalRef])
+  // 大图灯箱在 #app-layer 内，打开灯箱时暂退弹窗层避免遮挡和 inert 锁定
+  const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
+  const layer = useDialogLayer(() => setDetailTaskId(null), 'app-dialogs', Boolean(task) && !lightboxOpen && hasDialogRoot)
 
   useEffect(() => {
     setImageIndex(0)
@@ -156,7 +155,7 @@ export default function DetailModal() {
     }
   }
 
-  return (
+  const content = (
     <div
       data-no-drag-select
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -164,7 +163,6 @@ export default function DetailModal() {
     >
       <div className="absolute inset-0 bg-black/20 dark:bg-black/40 backdrop-blur-md animate-overlay-in" />
       <div
-        ref={modalRef}
         className="relative bg-white/90 dark:bg-gray-900/90 backdrop-blur-xl border border-white/50 dark:border-white/[0.08] rounded-3xl shadow-[0_8px_40px_rgb(0,0,0,0.12)] dark:shadow-[0_8px_40px_rgb(0,0,0,0.4)] max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col md:flex-row z-10 ring-1 ring-black/5 dark:ring-white/10 animate-modal-in"
         onClick={(e) => e.stopPropagation()}
       >
@@ -422,11 +420,11 @@ export default function DetailModal() {
         rawResponsePayload={task.rawResponsePayload}
         showUrls={showRawUrlsModal}
         showResponse={showRawResponseModal}
-        urlsRef={rawUrlsModalRef}
-        responseRef={rawResponseModalRef}
         onCloseUrls={() => setShowRawUrlsModal(false)}
         onCloseResponse={() => setShowRawResponseModal(false)}
       />
     </div>
   )
+
+  return hasDialogRoot ? createPortal(content, layer) : content
 }

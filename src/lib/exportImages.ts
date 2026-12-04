@@ -1,7 +1,7 @@
 import type { StoredImage, StoredImageThumbnail } from '../types'
 import { getImageExtension } from './dataUrl'
 import { CURRENT_THUMBNAIL_VERSION, getImage, getImageThumbnail } from './db'
-import { getImageFile, getImageStats, getThumbnailFile } from './dbTauri'
+import { dataUrlToPayload, getImageFile, getImageStats, getThumbnailFile } from './dbTauri'
 import { getExportFileEstimatedBytes, type ExportImageFile, type ExportImageSize, type ExportThumbnailFile } from './exportZip'
 import { getDataUrlDecodedByteSize } from '../providers/imagePipeline'
 import { fromImageRecord, getStoredImageRecord, getStoredThumbnailRecord } from './imageBlob'
@@ -67,22 +67,76 @@ export async function readExportImages(ids: string[], onProgress?: (done: number
   return { images, thumbnailsByImageId }
 }
 
+export interface LocalImageBytes {
+  bytes: Uint8Array
+  mime: string
+  width?: number
+  height?: number
+  source?: StoredImage['source']
+  createdAt?: number
+}
+
+/** 读取本地原图二进制与元数据：客户端直接读文件，网页版优先读取 Blob，旧版字符串记录回退解码 */
+export async function readLocalImageBytes(id: string): Promise<LocalImageBytes | null> {
+  if (isTauri) {
+    const file = await getImageFile(id)
+    if (!file) return null
+    return {
+      bytes: file.bytes,
+      mime: file.meta.mime,
+      width: file.meta.width ?? undefined,
+      height: file.meta.height ?? undefined,
+      source: file.meta.source ?? undefined,
+      createdAt: file.meta.createdAt ?? undefined,
+    }
+  }
+
+  const rec = await getStoredImageRecord(id)
+  if (!rec) return null
+  if (rec.blob && rec.blob.type) {
+    try {
+      return {
+        bytes: new Uint8Array(await rec.blob.arrayBuffer()),
+        mime: rec.blob.type,
+        width: rec.width,
+        height: rec.height,
+        source: rec.source,
+        createdAt: rec.createdAt,
+      }
+    } catch (err) {
+      console.warn('读取图片失败', id, err)
+      return null
+    }
+  }
+  const dataUrl = rec.dataUrl ?? (await fromImageRecord(rec))?.dataUrl
+  if (!dataUrl) return null
+  const payload = dataUrlToPayload(dataUrl)
+  return {
+    bytes: payload.bytes,
+    mime: payload.mime,
+    width: rec.width,
+    height: rec.height,
+    source: rec.source,
+    createdAt: rec.createdAt,
+  }
+}
+
 /** 读取原图；顺带读取可直接使用的缩略图二进制，返回的 thumbnail 为空表示需要 getImageThumbnail */
 async function readExportImage(id: string): Promise<{ image: StoredImage | ExportImageFile; thumbnail?: ExportThumbnailFile } | undefined> {
   if (!isTauri) return readWebExportImage(id)
 
-  const file = await getImageFile(id)
+  const file = await readLocalImageBytes(id)
   if (!file) return undefined
-  const ext = getImageExtension(file.meta.mime)
+  const ext = getImageExtension(file.mime)
   const image = ext
     ? {
       id,
       ext,
       bytes: file.bytes,
-      createdAt: file.meta.createdAt ?? undefined,
-      source: file.meta.source ?? undefined,
-      width: file.meta.width ?? undefined,
-      height: file.meta.height ?? undefined,
+      createdAt: file.createdAt,
+      source: file.source,
+      width: file.width,
+      height: file.height,
     }
     : await getImage(id)
   if (!image) return undefined

@@ -235,13 +235,13 @@ export function diffEntityMap<T>(
 }
 
 /** 清理早于保留窗口的已同步删除墓碑，防止墓碑无限增长 */
-export function pruneExpiredBaselineTombstones(
-  map: Record<string, BaselineEntry>,
+export function pruneExpiredTombstones<T extends { hlc: string; deleted?: boolean }>(
+  map: Record<string, T>,
   now = Date.now(),
   ttlMs = TOMBSTONE_TTL_MS,
-): Record<string, BaselineEntry> {
+): Record<string, T> {
   const cutoff = now - ttlMs
-  const out: Record<string, BaselineEntry> = {}
+  const out: Record<string, T> = {}
   for (const [id, entry] of Object.entries(map)) {
     if (entry.deleted) {
       const parsed = parseHlc(entry.hlc)
@@ -252,36 +252,19 @@ export function pruneExpiredBaselineTombstones(
   return out
 }
 
-function pruneExpiredEntityRecords<T>(
-  map: Record<string, SyncEntityRecord<T>> | undefined,
-  cutoff: number,
-): Record<string, SyncEntityRecord<T>> | undefined {
-  if (!map) return undefined
-  const out: Record<string, SyncEntityRecord<T>> = {}
-  for (const [id, rec] of Object.entries(map)) {
-    if (rec.deleted) {
-      const parsed = parseHlc(rec.hlc)
-      if (!parsed || parsed.wall < cutoff) continue
-    }
-    out[id] = rec
-  }
-  return out
-}
-
 export function pruneChangeSetTombstones(
   changes: SyncChangeSet,
   now = Date.now(),
   ttlMs = TOMBSTONE_TTL_MS,
 ): SyncChangeSet {
-  const cutoff = now - ttlMs
   return {
-    tasks: pruneExpiredEntityRecords(changes.tasks, cutoff) ?? {},
-    favoriteCollections: pruneExpiredEntityRecords(changes.favoriteCollections, cutoff) ?? {},
+    tasks: pruneExpiredTombstones(changes.tasks, now, ttlMs),
+    favoriteCollections: pruneExpiredTombstones(changes.favoriteCollections, now, ttlMs),
     ...(changes.favoriteMeta ? { favoriteMeta: changes.favoriteMeta } : {}),
-    agentConversations: pruneExpiredEntityRecords(changes.agentConversations, cutoff) ?? {},
+    agentConversations: pruneExpiredTombstones(changes.agentConversations, now, ttlMs),
     images: changes.images,
-    ...(changes.profiles ? { profiles: pruneExpiredEntityRecords(changes.profiles, cutoff) } : {}),
-    ...(changes.customProviders ? { customProviders: pruneExpiredEntityRecords(changes.customProviders, cutoff) } : {}),
+    ...(changes.profiles ? { profiles: pruneExpiredTombstones(changes.profiles, now, ttlMs) } : {}),
+    ...(changes.customProviders ? { customProviders: pruneExpiredTombstones(changes.customProviders, now, ttlMs) } : {}),
     ...(changes.settingsPrefs ? { settingsPrefs: changes.settingsPrefs } : {}),
   }
 }
@@ -289,11 +272,11 @@ export function pruneChangeSetTombstones(
 export function pruneSyncBaseline(baseline: SyncBaseline, now = Date.now(), ttlMs = TOMBSTONE_TTL_MS): SyncBaseline {
   return {
     ...baseline,
-    tasks: pruneExpiredBaselineTombstones(baseline.tasks, now, ttlMs),
-    favoriteCollections: pruneExpiredBaselineTombstones(baseline.favoriteCollections, now, ttlMs),
-    agentConversations: pruneExpiredBaselineTombstones(baseline.agentConversations, now, ttlMs),
-    profiles: pruneExpiredBaselineTombstones(baseline.profiles, now, ttlMs),
-    customProviders: pruneExpiredBaselineTombstones(baseline.customProviders, now, ttlMs),
+    tasks: pruneExpiredTombstones(baseline.tasks, now, ttlMs),
+    favoriteCollections: pruneExpiredTombstones(baseline.favoriteCollections, now, ttlMs),
+    agentConversations: pruneExpiredTombstones(baseline.agentConversations, now, ttlMs),
+    profiles: pruneExpiredTombstones(baseline.profiles, now, ttlMs),
+    customProviders: pruneExpiredTombstones(baseline.customProviders, now, ttlMs),
   }
 }
 

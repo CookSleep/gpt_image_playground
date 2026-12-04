@@ -1,10 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { getAppLayer } from '../../lib/dialogLayers'
 import { addImageFromUrl, useStore } from '../../store'
 import { isTauri } from '../../lib/platform'
-import { useCloseOnEscape } from '../../hooks/useCloseOnEscape'
-import { usePreventBackgroundScroll } from '../../hooks/usePreventBackgroundScroll'
+import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { LinkIcon } from '../icons'
 
 /** 以图片链接添加参考图：每行一个链接，按顺序下载入库，并记录原链接 */
@@ -12,15 +10,19 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
   const [text, setText] = useState('')
   const [errorLines, setErrorLines] = useState<Set<number>>(() => new Set())
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-  const panelRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
   const highlightRef = useRef<HTMLDivElement>(null)
 
   const handleClose = () => {
     if (!progress) onClose()
   }
 
-  useCloseOnEscape(true, handleClose)
-  usePreventBackgroundScroll(true, panelRef)
+  const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
+  const layer = useDialogLayer(handleClose, 'app-dialogs', hasDialogRoot)
+
+  useEffect(() => {
+    textareaRef.current?.focus()
+  }, [])
 
   const handleSubmit = async () => {
     if (progress) return
@@ -110,7 +112,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
     })
   }
 
-  return createPortal(
+  const content = (
     <div
       data-no-drag-select
       className="fixed inset-0 z-[70] flex items-center justify-center p-4"
@@ -118,7 +120,6 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
     >
       <div className="absolute inset-0 bg-black/20 dark:bg-black/40 backdrop-blur-md animate-overlay-in" />
       <div
-        ref={panelRef}
         className="relative z-10 flex max-h-full w-full max-w-md flex-col rounded-3xl border border-white/50 bg-white/90 p-6 shadow-[0_8px_40px_rgb(0,0,0,0.12)] ring-1 ring-black/5 backdrop-blur-xl animate-confirm-in dark:border-white/[0.08] dark:bg-gray-900/90 dark:shadow-[0_8px_40px_rgb(0,0,0,0.4)] dark:ring-white/10"
         onClick={(e) => e.stopPropagation()}
       >
@@ -147,6 +148,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
               </div>
             </div>
             <textarea
+              ref={textareaRef}
               value={text}
               onChange={(e) => {
                 setText(e.target.value)
@@ -188,7 +190,8 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
           </button>
         </div>
       </div>
-    </div>,
-    getAppLayer(),
+    </div>
   )
+
+  return hasDialogRoot ? createPortal(content, layer) : content
 }

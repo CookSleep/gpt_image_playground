@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { normalizeSyncConfig, validateSyncConnectionConfig } from './syncConfig'
 import { createS3Storage, signS3Request } from './syncS3'
-import { normalizeRemoteKey } from './syncStorage'
+import { isAbortError, normalizeRemoteKey, parseXmlDocument, SyncStorageError } from './syncStorage'
 import { createWebDavStorage } from './syncWebDav'
 
 describe('syncStorage & transports', () => {
@@ -21,6 +21,18 @@ describe('syncStorage & transports', () => {
     expect(() => normalizeRemoteKey('../secret')).toThrow()
     expect(() => normalizeRemoteKey('blobs/../meta.json')).toThrow()
     expect(() => normalizeRemoteKey('')).toThrow()
+  })
+
+  it('detects abort errors and validates XML documents via shared helpers', () => {
+    const controller = new AbortController()
+    expect(isAbortError(new Error('network'), controller.signal)).toBe(false)
+    expect(isAbortError(new DOMException('aborted', 'AbortError'))).toBe(true)
+    controller.abort()
+    expect(isAbortError(new Error('any'), controller.signal)).toBe(true)
+
+    const doc = parseXmlDocument('<root><item>ok</item></root>', 'bad xml')
+    expect(doc.getElementsByTagName('item')[0]?.textContent).toBe('ok')
+    expect(() => parseXmlDocument('<root><unclosed>', 'bad xml')).toThrow(SyncStorageError)
   })
 
   it('generates deterministic AWS SigV4 signature and lists paginated S3 objects', async () => {
