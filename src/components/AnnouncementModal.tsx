@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { getAppLayer } from '../lib/dialogLayers'
+import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { useStore } from '../store'
 import { useAnnouncements } from '../hooks/useAnnouncements'
 import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
@@ -19,9 +20,10 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
     s.privacyMode || s.confirmDialog || s.supportPromptOpen || s.showSettings || s.detailTaskId || s.lightboxImageId || s.maskEditorImageId || s.sketchBoard
     || s.isManageCollectionsModalOpen || s.favoritePickerTaskIds,
   ))
+  const dataTransferActive = useSettingsDataTransfer((s) => Boolean(s.mode))
   const updateModalOpen = useReleaseUpdates((s) => s.modalOpen)
   const isDark = useIsDarkMode()
-  const visible = Boolean(announcement) && !blocked && !updateModalOpen
+  const visible = Boolean(announcement) && !blocked && !updateModalOpen && !dataTransferActive
   // X、Esc、点遮罩表示不想看公告，把剩下的未读公告一并记为已读；“下一条”和主按钮只读掉当前一条
   const close = () => dismiss(pending.map((item) => item.id))
   const next = () => dismiss([announcement.id])

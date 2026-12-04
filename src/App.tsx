@@ -2,7 +2,9 @@ import { createPortal } from 'react-dom'
 import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import type { SkillInfo } from './types'
-import { initStore, useStore } from './store'
+import { initStore, syncCloudData, useStore } from './store'
+import { isPresetConfigOnlyEnabled } from './lib/presetConfig'
+import { hasSyncContentSelected, validateSyncConnectionConfig } from './lib/syncConfig'
 import { clearUrlSettingParams, hasUrlSettingParams } from './lib/urlSettings'
 import { createDefaultDeploymentProfile, hasDefaultPresetConfig } from './providers/profileConfig'
 import { getCustomProviderConfigUrl, hasEmbeddedDefaultConfig, loadCustomProviderSettingsFromUrl, loadEmbeddedDefaultConfig } from './lib/customProviderConfigUrl'
@@ -199,7 +201,20 @@ export default function App() {
       }
     })
       .then(() => {
-        if (importParams) promptImportLink(importParams, true)
+        if (importParams) {
+          promptImportLink(importParams, true)
+          return
+        }
+        const state = useStore.getState()
+        if (
+          state.syncConfig.enabled
+          && state.syncConfig.autoSyncOnStartup
+          && !state.confirmDialog
+          && !validateSyncConnectionConfig(state.syncConfig)
+          && hasSyncContentSelected(state.syncConfig, isPresetConfigOnlyEnabled())
+        ) {
+          void syncCloudData({ reason: 'startup' })
+        }
       })
       .catch((error) => {
         console.warn('启动时加载配置失败', error)

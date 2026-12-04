@@ -4,7 +4,6 @@ import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { validateCustomProviderIds } from '../providers/customProviderSchema'
 import { mergeImportedSettings } from '../providers/presetMerge'
 import { getPresetConfig, getPresetProfile, getPresetProfileIds, getPresetProviderIds, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked } from '../lib/presetConfig'
-import { hasSameProfileEndpoint, hasSameProfileTarget } from '../lib/defaultApiUrl'
 import {
   getAllTasks, clearTasks as dbClearTasks, getAllAgentConversations, getImage, getAllImageIds,
   putImage, putImageThumbnail, clearImages, storeImage,
@@ -27,7 +26,7 @@ import { isEmptyAgentConversation, normalizeAgentConversations } from '../lib/ag
 import { getPersistableAgentConversations } from '../lib/agentResponseState'
 import {
   cleanStaleAgentInputDrafts, hydrateInputDraftImages, normalizeAgentInputDrafts,
-  restoreAgentInputDraftState, restoreAgentDraftsAfterImport,
+  restoreAgentInputDraftState,
 } from '../lib/inputDraftState'
 import { mergeFavoriteCollections, normalizeLoadedFavoriteState, resolveDefaultFavoriteCollectionId } from '../lib/favoriteState'
 import { mergePersistedAgentConversations } from '../lib/persistedState'
@@ -35,19 +34,49 @@ import { AGENT_STOPPED_MESSAGE, getTaskRecoveryKind, markInterruptedRunningTasks
 import { getReferencedImageIds } from '../lib/imageReferences'
 import { apiFetch, isTauri } from '../lib/platform'
 import { pickSaveDir, saveFile, saveFileToDir, type SaveOptions } from '../lib/saveFile'
-import { endDataProgress, setDataProgressCancelable, startDataProgress, updateDataProgress } from '../lib/dataProgress'
+import { endDataProgress, setDataProgressCancelable, startDataProgress, updateDataProgress, useSettingsDataTransfer } from '../lib/dataProgress'
 import { throwIfAborted } from '../lib/serverSentEvents'
-import { isPrivacyHiddenConversation } from '../lib/privacyMode'
+import { refreshSyncStatusFromStorage, resetLocalSyncBaseline } from '../lib/syncStateStorage'
 import { useStore, mergeImportedAgentConversations } from '../store/state'
 import { getPersistableTask, putTask, flushAgentConversations, initAgentConversationPersistence } from '../store/persistence'
 import {
-  endBatch, skipSupportPromptForImportedData, showSupportPromptForExistingLocalData, forgetImageSourceUrl, deleteStoredImageIfUnreferenced,
+  endBatch, showSupportPromptForExistingLocalData, forgetImageSourceUrl, deleteStoredImageIfUnreferenced,
 } from '../store/helpers'
+import { applyTaskDomainState, isSamePresetTarget, syncPresetVisibility } from './dataApply'
 import { clearTaskExecution } from './taskRunner'
 import { getAgentRoundControllerKey } from './agentHelpers'
 import { clearAllTaskRecoveries, scheduleTaskRecovery } from './asyncRecovery'
 
-/** 初始化：从 IndexedDB 加载任务，按需恢复输入图片，并清理孤立图片 */
+let blobMigrationTimer: ReturnType<typeof setTimeout> | null = null
+let blobMigrationUnsubscribe: (() => void) | null = null
+
+function scheduleImageBlobMigration() {
+  if (isTauri) return
+  if (blobMigrationTimer) {
+    clearTimeout(blobMigrationTimer)
+    blobMigrationTimer = null
+  }
+  if (blobMigrationUnsubscribe) {
+    blobMigrationUnsubscribe()
+    blobMigrationUnsubscribe = null
+  }
+  const runWhenIdle = () => {
+    blobMigrationTimer = null
+    if (!useSettingsDataTransfer.getState().mode) {
+      void migrateImagesToBlob()
+      return
+    }
+    blobMigrationUnsubscribe = useSettingsDataTransfer.subscribe((transfer) => {
+      if (transfer.mode) return
+      blobMigrationUnsubscribe?.()
+      blobMigrationUnsubscribe = null
+      blobMigrationTimer = setTimeout(runWhenIdle, 2_000)
+    })
+  }
+  blobMigrationTimer = setTimeout(runWhenIdle, 2_000)
+}
+
+/** 初始化：从 IndexedDB 加载任务与同步状态，按需恢复输入图片，并清理孤立图片 */
 export async function initStore(applyPresetSettings?: () => Promise<void>) {
   const legacyAgentConversations = normalizeAgentConversations(useStore.getState().agentConversations)
   const [storedTasks, conversations, imageIds] = await Promise.all([
@@ -56,6 +85,9 @@ export async function initStore(applyPresetSettings?: () => Promise<void>) {
     getAllImageIds({ includeThumbnails: true }).catch((err) => {
       console.warn('读取图片清理列表失败', err)
       return [] as string[]
+    }),
+    refreshSyncStatusFromStorage().catch((err) => {
+      console.warn('加载同步状态失败', err)
     }),
   ])
   const storedAgentConversations = normalizeAgentConversations(conversations)
@@ -197,8 +229,8 @@ export async function initStore(applyPresetSettings?: () => Promise<void>) {
     useStore.setState({ imageSourceUrls: Object.fromEntries(Object.entries(imageSourceUrls).filter(([id]) => currentIds.has(id))) })
   }
   void scheduleMissingThumbnailBackfill(imageIds.filter((id) => currentIds.has(id)))
-  // 网页版旧数据在首屏恢复后逐条转换，避免与输入图片读取争用资源。
-  if (!isTauri) setTimeout(() => void migrateImagesToBlob(), 2_000)
+  // 网页版旧数据在首屏恢复后逐条转换，避免与输入图片读取或启动自动同步争用资源。
+  scheduleImageBlobMigration()
 
   // 历史任务和 Agent 回合须先绑定到迁移后的配置，再开始轮询。
   try {
@@ -257,6 +289,10 @@ export async function clearData(
       setSettings({ ...DEFAULT_SETTINGS })
     }
     setParams({ ...DEFAULT_PARAMS })
+  }
+
+  if (options.clearTasks || options.clearConfig) {
+    await resetLocalSyncBaseline({ clearTasks: options.clearTasks, clearConfig: options.clearConfig })
   }
 
   showToast('所选数据已清空', 'success')
@@ -431,8 +467,7 @@ export async function importData(
         const preset = getPresetProfile(profile.id)
         if (!preset) continue
         const sameTarget = paramsLocked
-          ? hasSameProfileTarget(preset, profile, 'link')
-            || (profile.provider === preset.provider && profile.apiProxy === preset.apiProxy && hasSameProfileEndpoint(preset.provider, preset.baseUrl, profile.baseUrl))
+          ? isSamePresetTarget(preset, profile)
           : preset.provider === profile.provider
         if (!sameTarget) {
           throw new Error(`备份中的配置「${profile.name}」与当前预置配置目标不一致`)
@@ -514,59 +549,34 @@ export async function importData(
       const defaultFavoriteCollectionId = mergedFavorites.importedCollections.length
         ? resolveDefaultFavoriteCollectionId(favoriteCollections, importedDefaultFavoriteCollectionId)
         : state.defaultFavoriteCollectionId
-      const normalizedFavorites = normalizeLoadedFavoriteState(tasks, favoriteCollections, defaultFavoriteCollectionId)
-      useStore.setState({
-        tasks: normalizedFavorites.tasks,
-        favoriteCollections: normalizedFavorites.collections,
-        defaultFavoriteCollectionId: normalizedFavorites.defaultFavoriteCollectionId,
-      })
-      if (normalizedFavorites.changed) await Promise.all(normalizedFavorites.tasks.map((task) => putTask(task)))
       const normalizedAgentConversations = normalizeAgentConversations(importedAgentConversations)
         .filter((conversation) => !isEmptyAgentConversation(conversation))
-      useStore.setState((state) => {
-        const agentConversations = mergeImportedAgentConversations(state.agentConversations, normalizedAgentConversations)
-        const visible = agentConversations.filter((item) => !isPrivacyHiddenConversation(state.privacyMode, item))
-        const visibleIds = new Set(visible.map((item) => item.id))
-        const activeAgentConversationId = state.activeAgentConversationId && visibleIds.has(state.activeAgentConversationId)
-          ? state.activeAgentConversationId
-          : normalizedAgentConversations.find((item) => visibleIds.has(item.id))?.id ?? visible[0]?.id ?? null
-        const privacy = state.privacyMode
-        return {
-          agentConversations,
-          activeAgentConversationId,
-          ...restoreAgentDraftsAfterImport(state, state.agentConversations, normalizedAgentConversations, activeAgentConversationId),
-          ...(privacy ? {
-            privacyMode: { ...privacy, inputSnapshot: {
-              ...privacy.inputSnapshot,
-              ...restoreAgentDraftsAfterImport(privacy.inputSnapshot, state.agentConversations, normalizedAgentConversations, privacy.inputSnapshot.activeAgentConversationId),
-            } },
-          } : {}),
-        }
+      await applyTaskDomainState({
+        tasks,
+        tasksToPut: [],
+        favoriteCollections,
+        defaultFavoriteCollectionId,
+        agentConversations: mergeImportedAgentConversations(state.agentConversations, normalizedAgentConversations),
+        draftSourceConversations: normalizedAgentConversations,
+        preferImportedActiveConversation: true,
+        importedImageIds,
       })
-      await flushAgentConversations()
-      skipSupportPromptForImportedData(tasks)
-      void scheduleMissingThumbnailBackfill(importedImageIds)
     }
 
     if (settingsManifests.length) {
-      const state = useStore.getState()
       const providerIds = new Set(settingsManifests.flatMap((part) =>
         part.manifest.settings?.customProviders?.map((provider) => provider.id) ?? [],
       ))
       const profileIds = new Set(settingsManifests.flatMap((part) =>
         part.manifest.settings?.profiles?.map((profile) => profile.id) ?? [],
       ))
-      const presetProviderIds = getPresetProviderIds()
-      const presetProfileIds = getPresetProfileIds()
-      for (const id of providerIds) {
-        if (presetProviderIds.has(id)) state.restorePresetProvider(id)
-      }
-      for (const id of profileIds) {
-        if (presetProfileIds.has(id)) state.restorePresetProfile(id)
-      }
+      syncPresetVisibility(
+        Array.from(profileIds, (id): [string, boolean] => [id, false]),
+        Array.from(providerIds, (id): [string, boolean] => [id, false]),
+      )
       const current = useStore.getState()
       const settings = settingsManifests.reduce(
-        (current, part) => mergeImportedSettings(current, part.manifest.settings, { preserveInternalIds: true }),
+        (current, part) => mergeImportedSettings(current, part.manifest.settings, { preserveInternalIds: true, importPreferences: true }),
         current.settings,
       )
       current.setSettings(settings)

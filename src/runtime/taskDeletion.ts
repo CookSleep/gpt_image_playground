@@ -3,11 +3,12 @@ import { getAgentTaskImageSlots, setAgentRoundOutputTaskIds } from '../lib/agent
 import {
   deleteAgentRoundFromConversation, getAgentRoundDeletionTaskIds, getAgentRoundSubtreeIds,
   getAgentSharedTaskIds, getActiveAgentRounds, getAgentBranchLeafId, getAgentSiblingRounds,
-  remapAgentRoundMentionsForPathChange, remapAgentTaskReferencesAfterDeletion,
+  isEmptyAgentConversation, remapAgentRoundMentionsForPathChange, remapAgentTaskReferencesAfterDeletion,
 } from '../lib/agentConversationState'
 import { agentDraftKey, reconcileAgentDraftsAfterDeletion, restoreAgentInputDraftState } from '../lib/inputDraftState'
 import { AGENT_STOPPED_MESSAGE, getGeneratedImageCount, getTaskOutputSlots } from '../lib/taskState'
 import { addTaskReferencedImageIds } from '../lib/imageReferences'
+import { recordSyncDeletion } from '../lib/syncStateStorage'
 import { useStore, type AppState, type AgentDeletionResult } from '../store/state'
 import { putTask } from '../store/persistence'
 import { deleteUnreferencedImageIds, taskMatchesFilterStatus, taskHasOutputErrors } from '../store/helpers'
@@ -63,6 +64,7 @@ export async function deleteAgentRoundAndTasks(conversationId: string, roundId: 
   if (hasRunningAgentDeletionWork(conversation, roundIds, taskIds, state)) return 'running'
 
   let deleted = false
+  let becameEmpty = false
   try {
     await removeTasks([...taskIds], (latest, deletedTaskIds) => {
       const latestConversation = latest.agentConversations.find((item) => item.id === conversationId)
@@ -72,6 +74,7 @@ export async function deleteAgentRoundAndTasks(conversationId: string, roundId: 
       const oldActivePath = getActiveAgentRounds(latestConversation)
       const sharedTaskIds = getAgentSharedTaskIds(latestConversation, latest.agentConversations)
       const nextConversation = deleteAgentRoundFromConversation(latestConversation, roundId, Date.now(), latest.tasks, sharedTaskIds)
+      becameEmpty = isEmptyAgentConversation(nextConversation)
       const newActivePath = getActiveAgentRounds(nextConversation)
       const removedAssistantMessageIds = new Set(latestConversation.messages
         .filter((message) => message.role === 'assistant' && roundIds.has(message.roundId))
@@ -98,8 +101,10 @@ export async function deleteAgentRoundAndTasks(conversationId: string, roundId: 
         agentEditingRoundId: nextEditId,
       }
     })
+    if (deleted && becameEmpty) void recordSyncDeletion('agentConversations', [conversationId])
   } catch (err) {
     if (!deleted) throw err
+    if (becameEmpty) void recordSyncDeletion('agentConversations', [conversationId])
     console.warn('Agent 轮次已删除，但持久化或图片清理失败', err)
     return 'deleted-with-warning'
   }
@@ -289,6 +294,7 @@ async function removeTasks(taskIds: string[], updateState?: TaskDeletionStateUpd
     updatedTasks: [...updatedTasks.values()],
     updatedConversations: [...updatedConversations.values()],
   })
+  if (deletedTasks.length) void recordSyncDeletion('tasks', deletedTasks.map((task) => task.id))
   await deleteUnreferencedImageIds(deletedImageIds)
   return deletedTasks.length
 }

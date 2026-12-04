@@ -41,7 +41,7 @@ export function findEquivalentApiProfile(
 export function mergeImportedSettings(
   currentSettings: Partial<AppSettings> | unknown,
   importedSettings: Partial<AppSettings> | unknown,
-  options: { preserveInternalIds?: boolean, keepInitialProfile?: boolean } = {},
+  options: { preserveInternalIds?: boolean, keepInitialProfile?: boolean, importPreferences?: boolean } = {},
 ): AppSettings {
   const current = normalizeSettings(currentSettings)
   if (isRecord(importedSettings)) validateCustomProviderIds(importedSettings.customProviders)
@@ -54,7 +54,34 @@ export function mergeImportedSettings(
     })),
   })
 
-  if (!options.keepInitialProfile && hasOnlyDefaultProfiles(current)) return imported
+  const rawImported = isRecord(importedSettings) ? importedSettings : {}
+  const pickPresentPreferences = (source: Record<string, unknown>, normalized: AppSettings): Partial<AppSettings> => {
+    const excluded = new Set([
+      'baseUrl', 'apiKey', 'model', 'timeout', 'apiMode', 'codexCli', 'apiProxy',
+      'streamImages', 'streamPartialImages', 'profiles', 'customProviders',
+      'activeProfileId', 'saveLocationMode', 'writeLogFile',
+    ])
+    const patch: Record<string, unknown> = {}
+    for (const key of Object.keys(source)) {
+      if (excluded.has(key) || source[key] === undefined) continue
+      if (key in normalized) patch[key] = normalized[key as keyof AppSettings]
+    }
+    return patch as Partial<AppSettings>
+  }
+
+  if (!options.keepInitialProfile && hasOnlyDefaultProfiles(current)) {
+    return options.importPreferences
+      ? normalizeSettings({
+          ...current,
+          ...pickPresentPreferences(rawImported, imported),
+          customProviders: imported.customProviders,
+          profiles: imported.profiles,
+          activeProfileId: imported.activeProfileId,
+          saveLocationMode: current.saveLocationMode,
+          writeLogFile: current.writeLogFile,
+        })
+      : imported
+  }
 
   const { providers: customProviders, providerIdMap } = mergeImportedCustomProviders(current.customProviders, imported.customProviders)
   const profiles = [...current.profiles]
@@ -74,11 +101,22 @@ export function mergeImportedSettings(
     profiles.push(profile)
   }
 
+  const base = options.importPreferences
+    ? {
+        ...current,
+        ...pickPresentPreferences(rawImported, imported),
+        saveLocationMode: current.saveLocationMode,
+        writeLogFile: current.writeLogFile,
+      }
+    : current
+
   return normalizeSettings({
-    ...current,
+    ...base,
     customProviders,
     profiles,
-    activeProfileId: current.activeProfileId,
+    activeProfileId: profiles.some((item) => item.id === current.activeProfileId)
+      ? current.activeProfileId
+      : imported.activeProfileId,
   })
 }
 

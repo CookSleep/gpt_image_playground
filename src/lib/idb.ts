@@ -1,10 +1,11 @@
 const DB_NAME = 'gpt-image-playground'
-// v4：缩略图 store 按 thumbnailVersion 建索引，启动时不读取图片即可知道哪些缺少缩略图
-const DB_VERSION = 4
+// v5：新增 syncState store，避免网页端大量同步元状态撑爆 localStorage 配额
+const DB_VERSION = 5
 export const STORE_TASKS = 'tasks'
 export const STORE_IMAGES = 'images'
 export const STORE_THUMBNAILS = 'thumbnails'
 export const STORE_AGENT_CONVERSATIONS = 'agentConversations'
+export const STORE_SYNC_STATE = 'syncState'
 export const THUMBNAIL_VERSION_INDEX = 'thumbnailVersion'
 
 let dbPromise: Promise<IDBDatabase> | null = null
@@ -51,6 +52,9 @@ export function openDB(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_AGENT_CONVERSATIONS)) {
         db.createObjectStore(STORE_AGENT_CONVERSATIONS, { keyPath: 'id' })
+      }
+      if (!db.objectStoreNames.contains(STORE_SYNC_STATE)) {
+        db.createObjectStore(STORE_SYNC_STATE)
       }
     }
     req.onsuccess = () => {

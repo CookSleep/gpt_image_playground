@@ -1,4 +1,4 @@
-import { type AgentConversation, type AgentInputDraft, type AppMode, type AppSettings, type FavoriteCollection, type InputImage, type MaskDraft, type PresetConfig, type TaskParams } from '../types'
+import { type AgentConversation, type AgentInputDraft, type AppMode, type AppSettings, type FavoriteCollection, type InputImage, type MaskDraft, type PresetConfig, type SyncConfig, type TaskParams } from '../types'
 import { isPlainRecord } from './isRecord'
 import { getStoredProviderIdMap, remapStoredProviderIds } from '../providers/customProviderSchema'
 import { normalizePresetAgent } from '../providers/providerImport'
@@ -7,11 +7,13 @@ import { normalizeAgentConversations } from './agentConversationState'
 import { ensureDefaultFavoriteCollection, normalizeFavoriteCollections, resolveDefaultFavoriteCollectionId } from './favoriteState'
 import { cleanStaleAgentInputDrafts, getPersistableAgentInputDrafts, isEmptyAgentInputDraft, normalizeAgentInputDraft, normalizeAgentInputDrafts, normalizeAgentInputDraftsByKey, saveGalleryInputDraft } from './inputDraftState'
 import { getPersistableAgentConversations, stripPersistedAgentConversations } from './agentResponseState'
+import { DEFAULT_SYNC_CONFIG, normalizeSyncConfig } from './syncConfig'
 import { normalizeStoredTaskParams } from '../domain/image'
 import { isHttpUrl } from '../providers/imagePipeline'
 
 export interface PersistedAppState {
   settings: AppSettings
+  syncConfig?: SyncConfig
   previousPresetConfig?: PresetConfig | null
   dismissedPresetProfileIds?: string[]
   dismissedPresetProviderIds?: string[]
@@ -54,6 +56,7 @@ type PersistedStateFallback = Pick<
 }
 
 export type NormalizedPersistedAppState = PersistedAppState & {
+  syncConfig: SyncConfig
   previousPresetConfig: PresetConfig | null
   dismissedPresetProfileIds: string[]
   dismissedPresetProviderIds: string[]
@@ -80,6 +83,7 @@ export function createPersistedState(state: PersistedStateSource, includeLegacyA
   const galleryInputDraft = saveGalleryInputDraft(state)
   return {
     settings,
+    ...(state.syncConfig ? { syncConfig: normalizeSyncConfig(state.syncConfig) } : {}),
     previousPresetConfig: state.previousPresetConfig ?? null,
     dismissedPresetProfileIds: state.dismissedPresetProfileIds ?? [],
     dismissedPresetProviderIds: state.dismissedPresetProviderIds ?? [],
@@ -193,6 +197,7 @@ export function normalizePersistedState(
   return {
     state: {
       settings,
+      syncConfig: persistedState.syncConfig ? normalizeSyncConfig(persistedState.syncConfig) : DEFAULT_SYNC_CONFIG,
       previousPresetConfig,
       dismissedPresetProfileIds: normalizeStringArray(persistedState.dismissedPresetProfileIds, fallback.dismissedPresetProfileIds ?? []),
       dismissedPresetProviderIds: normalizeStringArray(persistedState.dismissedPresetProviderIds, fallback.dismissedPresetProviderIds ?? [])

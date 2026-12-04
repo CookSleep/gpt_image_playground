@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { useStore } from '../store'
+import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { getShortcutFromEvent } from '../lib/keyboardShortcut'
 import { getPageScroller } from '../lib/pageScroll'
 import { isPrivacyHiddenConversation, isPrivacyHiddenTask } from '../lib/privacyMode'
@@ -19,7 +20,7 @@ export function usePrivacyModeShortcut() {
   useEffect(() => {
     if (!shortcut) return
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (shortcutRecording || e.isComposing || getShortcutFromEvent(e) !== shortcut) return
+      if (shortcutRecording || useSettingsDataTransfer.getState().mode === 'sync' || e.isComposing || getShortcutFromEvent(e) !== shortcut) return
       e.preventDefault()
       e.stopPropagation()
       if (e.repeat) return

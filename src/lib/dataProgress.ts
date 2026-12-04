@@ -4,21 +4,22 @@ import { create } from 'zustand'
 export type DataProgressUnit = 'image' | 'file' | 'byte'
 
 export interface DataProgress {
-  mode: 'export' | 'import'
+  mode: 'export' | 'import' | 'sync'
+  title?: string
   stage: string
   done: number
   /** 0 表示总量未知，显示不确定进度 */
   total: number
   unit?: DataProgressUnit
-  /** 当前阶段能否取消；导入写入数据库后不可取消，避免留下半份数据 */
+  /** 当前阶段能否取消；导入/同步写入本地数据库后不可取消，避免留下半份数据 */
   cancelable: boolean
 }
 
 // 独立的小 store，只有进度弹窗订阅，导出导入过程中不会让设置弹窗重渲染
 export const useDataProgress = create<{ progress: DataProgress | null }>(() => ({ progress: null }))
 
-// 设置中从点击导出导入到结束（含选择保存位置）；隐私模式据此在传输期间保留设置弹窗
-export const useSettingsDataTransfer = create<{ mode: DataProgress['mode'] | null }>(() => ({ mode: null }))
+// 设置中从点击导出导入/清空到结束（含选择保存位置）；隐私模式据此在传输期间保留设置弹窗
+export const useSettingsDataTransfer = create<{ mode: DataProgress['mode'] | 'clear' | null }>(() => ({ mode: null }))
 
 // 同一阶段内的计数更新至多每 100ms 写一次 store，避免逐张图片触发渲染
 const THROTTLE_MS = 100
@@ -26,11 +27,11 @@ const THROTTLE_MS = 100
 let controller: AbortController | null = null
 let lastEmitAt = 0
 
-/** 开始一次导出或导入，返回用于检查是否已取消的 signal */
-export function startDataProgress(mode: DataProgress['mode'], cancelable: boolean) {
+/** 开始一次导出、导入或云同步操作，返回用于检查是否已取消的 signal */
+export function startDataProgress(mode: DataProgress['mode'], cancelable: boolean, title?: string) {
   controller = new AbortController()
   lastEmitAt = Date.now()
-  useDataProgress.setState({ progress: { mode, stage: '准备中', done: 0, total: 0, cancelable } })
+  useDataProgress.setState({ progress: { mode, ...(title ? { title } : {}), stage: '准备中', done: 0, total: 0, cancelable } })
   return controller.signal
 }
 

@@ -22,10 +22,15 @@ vi.mock('./lib/db', () => {
   const images = new Map<string, StoredImage>()
   const thumbnails = new Map<string, StoredImageThumbnail>()
   const agentConversations = new Map<string, AgentConversation>()
+  let syncState: string | null = null
   let imageSeq = 0
 
   return {
     CURRENT_THUMBNAIL_VERSION: 2,
+    getSyncStateRecord: async () => syncState,
+    putSyncStateRecord: async (value: string) => {
+      syncState = value
+    },
     getAllTasks: async () => [...tasks.values()],
     putTask: async (task: TaskRecord) => {
       tasks.set(task.id, task)

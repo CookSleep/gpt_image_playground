@@ -24,6 +24,7 @@ import ModelListModal from './settings/ModelListModal'
 import ProfileImportUrlModal from './settings/ProfileImportUrlModal'
 import SettingsNavigation from './settings/SettingsNavigation'
 import SkillSettingsSection from './settings/SkillSettingsSection'
+import SyncSettingsTab from './settings/SyncSettingsTab'
 import ZipDownloadRouteModal from './settings/ZipDownloadRouteModal'
 
 export default function SettingsModal() {
@@ -172,7 +173,7 @@ export default function SettingsModal() {
   const handleTabChange = (nextTab: SettingsTab) => {
     if (nextTab === activeTab) return
     // Safari 点击按钮不会触发输入框失焦，切换选项卡前先提交待保存草稿
-    if (activeTab === 'api' || activeTab === 'agent' || nextTab === 'data') {
+    if (activeTab === 'api' || activeTab === 'agent' || nextTab === 'sync' || nextTab === 'data') {
       commitPendingDraft()
     }
     setActiveTab(nextTab)
@@ -191,7 +192,16 @@ export default function SettingsModal() {
     const now = Date.now()
     if (now - dataTransferToastAtRef.current < 1000) return
     dataTransferToastAtRef.current = now
-    showToast(dataTransferMode === 'export' ? '正在导出' : '正在导入', 'info')
+    showToast(
+      dataTransferMode === 'export'
+        ? '正在导出'
+        : dataTransferMode === 'sync'
+          ? '正在同步'
+          : dataTransferMode === 'clear'
+            ? '正在清除数据'
+            : '正在导入',
+      'info',
+    )
   }
 
   useEffect(() => {
@@ -309,6 +319,13 @@ export default function SettingsModal() {
                     modelList: providerAdapter.customProvider?.modelList,
                   })}
                   onCopyImportUrl={setCopyImportUrlProfile}
+                />
+              )}
+
+              {activeTab === 'sync' && (
+                <SyncSettingsTab
+                  onBeforeSync={commitPendingDraft}
+                  onReloadSettings={reloadDraftFromStore}
                 />
               )}
 

@@ -88,6 +88,15 @@ export const tauriStorage: StateStorage = {
   },
 }
 
+/** 立即将指定 key 写入 SQLite 并等待落盘，失败时抛出错误，供需要严格确认落盘的同步状态使用 */
+export async function setTauriStorageItemStrict(key: string, value: string): Promise<void> {
+  if (loadError) throw loadError
+  dirty.delete(key)
+  await flushTauriStorage()
+  await call('kv_set', { key, value })
+  cache.set(key, value)
+}
+
 let closeGuard: (() => boolean | Promise<boolean>) | undefined
 
 /** 设置关闭窗口前的确认；返回 false 时保持窗口打开。store 加载后由 App 设置 */

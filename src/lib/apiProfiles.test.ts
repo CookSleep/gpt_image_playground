@@ -656,6 +656,34 @@ describe('mergeImportedSettings', () => {
     expect(merged.profiles.map((profile) => profile.id)).toEqual([profileA.id, profileB.id])
     expect(merged.profiles.map((profile) => profile.provider)).toEqual([providerA.id, providerB.id])
   })
+
+  it('imports portable preferences when importPreferences is enabled even if local profiles already exist', () => {
+    const current = normalizeSettings({
+      colorMode: 'light',
+      enterSubmit: false,
+      saveLocationMode: 'default',
+      writeLogFile: false,
+      profiles: [createDefaultOpenAIProfile({ id: 'local-1', apiKey: 'sk-local' })],
+      activeProfileId: 'local-1',
+    })
+    const backup = normalizeSettings({
+      colorMode: 'dark',
+      enterSubmit: true,
+      agentWebSearch: true,
+      saveLocationMode: 'ask',
+      writeLogFile: true,
+      profiles: [createDefaultOpenAIProfile({ id: 'backup-1', apiKey: 'sk-backup' })],
+      activeProfileId: 'backup-1',
+    })
+
+    const merged = mergeImportedSettings(current, backup, { preserveInternalIds: true, importPreferences: true })
+    expect(merged.colorMode).toBe('dark')
+    expect(merged.enterSubmit).toBe(true)
+    expect(merged.agentWebSearch).toBe(true)
+    expect(merged.saveLocationMode).toBe('default')
+    expect(merged.writeLogFile).toBe(false)
+    expect(merged.profiles.map((p) => p.id)).toEqual(['local-1', 'backup-1'])
+  })
 })
 
 describe('mergePresetImportedSettings', () => {

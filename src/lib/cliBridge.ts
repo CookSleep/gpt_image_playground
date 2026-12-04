@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { ApiProfile, AppSettings, InputImage, TaskParams, TaskRecord } from '../types'
 import { isRecord } from './isRecord'
+import { useSettingsDataTransfer } from './dataProgress'
 import {
   parseCliParameterPatch, getInputImageProfile, getImageParameterPatch, type ImageParameterContext,
   getImageModelFields, getImageModelFamily, getCustomRequestCapabilities, getImageSizeMode, resolveImageSpec,
@@ -33,6 +34,7 @@ import {
   removeApiProfile,
   removeCustomProvider,
 } from './settingsActions'
+import { recordSyncDeletion } from './syncStateStorage'
 import { createInputImageFromFile, removeTaskOutput, submitTask, useStore, waitForTaskSettled } from '../store'
 
 // 仅客户端：执行命令行发来的命令（Rust 侧见 src-tauri/src/cli.rs）。
@@ -446,6 +448,9 @@ async function fetchProfileModels(args: Record<string, unknown>) {
   }
   let models = catalog
   if (append) {
+    if (useSettingsDataTransfer.getState().mode) {
+      throw new Error('应用正在同步或导入导出数据，请稍后再试')
+    }
     const latest = getSettings()
     const currentMapping = getCustomProviderDefinition(latest, profile.provider)?.modelList
     const current = latest.profiles.find((item) => item.id === id)
@@ -507,6 +512,7 @@ function deleteApiProfile(args: Record<string, unknown>) {
   if (id === state.reusedTaskApiProfileId) state.setReusedTaskApiProfile(null)
   if (getPresetProfileIds().has(id)) state.dismissPresetProfile(id)
   const saved = commit(removeApiProfile(settings, id))
+  void recordSyncDeletion('profiles', [id])
   return text(`已删除 API 配置，当前启用：${getActiveApiProfile(saved).name}（${saved.activeProfileId}）`)
 }
 
@@ -534,11 +540,27 @@ function deleteCustomProvider(args: Record<string, unknown>) {
   if (block) throw new Error(block)
   if (isPresetProvider(id)) useStore.getState().dismissPresetProvider(id)
   commit(removeCustomProvider(settings, id))
+  void recordSyncDeletion('customProviders', [id])
   return text('已删除自定义服务商，使用它的 API 配置已切回 OpenAI 兼容接口')
 }
 
+const CLI_WRITE_TOOLS = new Set([
+  'generate_image',
+  'delete_task_result',
+  'update_settings',
+  'save_api_profile',
+  'delete_api_profile',
+  'save_custom_provider',
+  'delete_custom_provider',
+])
+
 async function runTool(request: CliRequest): Promise<CliReply> {
   const args = isRecord(request.arguments) ? request.arguments : {}
+  const isWriteTool = CLI_WRITE_TOOLS.has(request.tool)
+    || (request.tool === 'fetch_profile_models' && Boolean(args.append))
+  if (isWriteTool && useSettingsDataTransfer.getState().mode) {
+    throw new Error('应用正在同步或导入导出数据，请稍后再试')
+  }
   switch (request.tool) {
     case 'generate_image':
       return generateImage(request.id, args)

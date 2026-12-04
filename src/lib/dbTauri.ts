@@ -1,6 +1,7 @@
 import { invoke, type InvokeArgs, type InvokeOptions } from '@tauri-apps/api/core'
 import type { AgentConversation, TaskRecord, StoredImage, StoredImageThumbnail } from '../types'
 import { base64ToBytes, bytesToBase64 } from './dataUrl'
+import { getTauriStorageLoadError, setTauriStorageItemStrict, tauriStorage } from './tauriStorage'
 
 // 与 src-tauri/src/storage/images.rs 中的 RAW_DATA_URL_MIME 保持一致
 export const RAW_DATA_URL_MIME = 'text/x-data-url'
@@ -263,9 +264,34 @@ export async function deleteImage(id: string): Promise<undefined> {
   return undefined
 }
 
+export async function getExistingImageIds(ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set()
+  const paths = await call<Array<string | null>>('image_paths', { ids })
+  const existing = new Set<string>()
+  for (let i = 0; i < ids.length; i++) {
+    if (paths[i]) existing.add(ids[i])
+  }
+  return existing
+}
+
 export async function clearImages(): Promise<undefined> {
   await call('images_clear')
   return undefined
+}
+
+// ===== Sync State =====
+
+const TAURI_SYNC_STATE_KEY = 'gpt-image-playground-sync-state'
+
+export async function getSyncStateRecord(): Promise<string | null> {
+  const loadErr = getTauriStorageLoadError()
+  if (loadErr) throw loadErr
+  const value = tauriStorage.getItem(TAURI_SYNC_STATE_KEY)
+  return typeof value === 'string' ? value : null
+}
+
+export async function putSyncStateRecord(value: string): Promise<void> {
+  await setTauriStorageItemStrict(TAURI_SYNC_STATE_KEY, value)
 }
 
 /** 与 Rust 侧 StorageInfo 对应，设置页“数据管理”中展示 */

@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest'
+import {
+  compareHlc,
+  createEmptyBaseline,
+  diffEntityMap,
+  gunzipJson,
+  gzipJson,
+  nextHlc,
+  pruneSyncBaseline,
+  receiveHlc,
+  resolveEntityMap,
+  TOMBSTONE_TTL_MS,
+  type BaselineEntry,
+  type SyncEntityRecord,
+} from './syncModel'
+
+describe('syncModel', () => {
+  it('maintains HLC monotonicity across clock skew and remote receives', () => {
+    const h1 = nextHlc(null, 'devA', 1_700_000_000_000)
+    const h2 = nextHlc(h1, 'devA', 1_700_000_000_000)
+    // 物理时钟回拨时仍保持严格递增
+    const h3 = nextHlc(h2, 'devA', 1_699_999_999_000)
+    expect(compareHlc(h1, h2)).toBeLessThan(0)
+    expect(compareHlc(h2, h3)).toBeLessThan(0)
+
+    // 接收来自未来时钟设备的 HLC 后本地时钟自动前移
+    const remoteFuture = nextHlc(null, 'devB', 1_700_000_060_000)
+    const h4 = receiveHlc(h3, remoteFuture, 'devA', 1_700_000_001_000)
+    expect(compareHlc(remoteFuture, h4)).toBeLessThan(0)
+  })
+
+  it('does not generate deletion tombstones when baseline is empty', () => {
+    let clock: string | null = null
+    const bump = () => {
+      clock = nextHlc(clock, 'devA', 1_700_000_000_000)
+      return clock
+    }
+    const diff = diffEntityMap({}, {}, bump)
+    expect(Object.keys(diff)).toHaveLength(0)
+  })
+
+  it('merges concurrent adds, edits and deletes deterministically by HLC', () => {
+    let clockA: string | null = null
+    let clockB: string | null = null
+    const bumpA = (t: number) => {
+      clockA = nextHlc(clockA, 'devA', t)
+      return clockA
+    }
+    const bumpB = (t: number) => {
+      clockB = nextHlc(clockB, 'devB', t)
+      return clockB
+    }
+
+    const baseHlc = bumpA(1_700_000_000_000)
+    const baseline: Record<string, BaselineEntry> = {
+      t1: { hlc: baseHlc, hash: 'old-hash' },
+      t2: { hlc: baseHlc, hash: 'old-hash-2' },
+    }
+
+    // 设备 A 删除了 t1，保留 t2 未变，新增 t3
+    const currentA: Record<string, { id: string; title: string }> = {
+      t2: { id: 't2', title: 'v1' },
+      t3: { id: 't3', title: 'from-A' },
+    }
+    // 调整 t2 baseline hash 为真实值
+    const realBaseline: Record<string, BaselineEntry> = {
+      t1: baseline.t1,
+      t2: { hlc: baseHlc, hash: diffEntityMap({ t2: currentA.t2 }, {}, () => baseHlc).t2 ? '' : '' },
+    }
+    const seeded = resolveEntityMap({ t1: { id: 't1', title: 'v1' }, t2: { id: 't2', title: 'v1' } }, {}, {
+      t1: { hlc: baseHlc, value: { id: 't1', title: 'v1' } },
+      t2: { hlc: baseHlc, value: { id: 't2', title: 'v1' } },
+    }, {})
+    realBaseline.t1 = seeded.baseline.t1
+    realBaseline.t2 = seeded.baseline.t2
+
+    const deleteHlcA = bumpA(1_700_000_010_000)
+    // 只有显式删除标记才会生成删除墓碑；没有显式标记时即便本地缺失也不反推删除
+    const diffWithoutExplicitDelete = diffEntityMap(currentA, realBaseline, () => bumpA(1_700_000_010_000))
+    expect(diffWithoutExplicitDelete.t1).toBeUndefined()
+
+    const localDiffA = diffEntityMap(currentA, realBaseline, () => bumpA(1_700_000_010_000), { t1: deleteHlcA })
+    expect(localDiffA.t1?.deleted).toBe(true)
+    expect(localDiffA.t2).toBeUndefined()
+    expect(localDiffA.t3?.value?.title).toBe('from-A')
+
+    // 设备 B 稍晚修改了 t2，并新增了 t4
+    const remoteChangesFromB: Record<string, SyncEntityRecord<{ id: string; title: string }>> = {
+      t2: { hlc: bumpB(1_700_000_020_000), value: { id: 't2', title: 'v2-from-B' } },
+      t4: { hlc: bumpB(1_700_000_020_001), value: { id: 't4', title: 'from-B' } },
+    }
+
+    const merged = resolveEntityMap(currentA, realBaseline, localDiffA, remoteChangesFromB)
+    expect(merged.items.t1).toBeUndefined()
+    expect(merged.items.t2?.title).toBe('v2-from-B')
+    expect(merged.items.t3?.title).toBe('from-A')
+    expect(merged.items.t4?.title).toBe('from-B')
+    expect(merged.baseline.t1?.deleted).toBe(true)
+    expect(merged.outbound.t1?.deleted).toBe(true)
+    expect(merged.outbound.t3?.value?.title).toBe('from-A')
+    expect(merged.outbound.t2).toBeUndefined()
+  })
+
+  it('round-trips JSON with gzip compression', () => {
+    const payload = { version: 1, items: ['画廊', '同步', { ok: true }] }
+    const compressed = gzipJson(payload)
+    expect(compressed).toBeInstanceOf(Uint8Array)
+    expect(gunzipJson<typeof payload>(compressed)).toEqual(payload)
+  })
+
+  it('prunes expired tombstones older than TTL while keeping live records and fresh tombstones', () => {
+    const now = 1_750_000_000_000
+    const oldHlc = nextHlc(null, 'devA', now - TOMBSTONE_TTL_MS - 1000)
+    const freshHlc = nextHlc(null, 'devA', now - 1000)
+    const baseline = {
+      ...createEmptyBaseline(),
+      tasks: {
+        'live-old': { hlc: oldHlc, hash: 'h1' },
+        'deleted-old': { hlc: oldHlc, hash: '', deleted: true },
+        'deleted-fresh': { hlc: freshHlc, hash: '', deleted: true },
+      },
+    }
+    const pruned = pruneSyncBaseline(baseline, now)
+    expect(pruned.tasks['live-old']).toBeDefined()
+    expect(pruned.tasks['deleted-fresh']).toBeDefined()
+    expect(pruned.tasks['deleted-old']).toBeUndefined()
+  })
+})

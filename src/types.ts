@@ -667,6 +667,37 @@ export interface FalApiResponse {
   seed?: number
 }
 
+// ===== 云同步配置 =====
+
+export type SyncProtocol = 'webdav' | 's3'
+
+export interface WebDavSyncConfig {
+  url: string
+  username: string
+  password: string
+}
+
+export interface S3SyncConfig {
+  endpoint: string
+  region: string
+  bucket: string
+  accessKeyId: string
+  secretAccessKey: string
+  prefix: string
+  forcePathStyle: boolean
+}
+
+export interface SyncConfig {
+  enabled: boolean
+  protocol: SyncProtocol
+  autoSyncOnStartup: boolean
+  syncTasks: boolean
+  syncSettings: boolean
+  concurrency: number
+  webdav: WebDavSyncConfig
+  s3: S3SyncConfig
+}
+
 // ===== 导出数据 =====
 
 /** ZIP manifest.json 格式 */

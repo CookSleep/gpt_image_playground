@@ -3,6 +3,7 @@ import {
   ALL_FAVORITES_COLLECTION_ID, deleteFavoriteCollectionState, getTaskFavoriteCollectionIds,
   normalizeFavoriteCollectionIds, normalizeFavoriteCollectionName, sameFavoriteCollectionIds,
 } from '../lib/favoriteState'
+import { recordSyncDeletion } from '../lib/syncStateStorage'
 import { useStore, genId } from '../store/state'
 import { putTask } from '../store/persistence'
 import { removeMultipleTasks } from './taskDeletion'
@@ -93,5 +94,6 @@ export async function deleteFavoriteCollection(collectionId: string, deleteTasks
     await Promise.all(updated.filter((task) => patches.has(task.id)).map((task) => putTask(task)))
   }
   if (result.taskIdsToDelete.length) await removeMultipleTasks(result.taskIdsToDelete)
+  void recordSyncDeletion('favoriteCollections', [collectionId])
   useStore.getState().showToast(`已删除收藏夹「${collection.name}」`, 'success')
 }

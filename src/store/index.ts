@@ -41,3 +41,7 @@ export {
   initStore, exportData, importData, clearData, restoreExplicitPresetConfig, addImageFromFile, createInputImageFromFile, addImageFromUrl,
   type ClearOptions, type ExportOptions, type ImportOptions,
 } from '../runtime/dataTransfer'
+export {
+  syncCloudData, testCloudSyncConnection, cleanupUnusedCloudImages, clearCloudSyncData,
+  type CloudSyncOptions, type CloudSyncResult, type CleanupCloudImagesResult, type ClearCloudDataResult,
+} from '../runtime/cloudSync'

@@ -4,6 +4,7 @@ import type { ApiProfile, AppSettings } from '../../types'
 import { DEFAULT_DROPDOWN_MAX_HEIGHT, DROPDOWN_PANEL_CLASS, DROPDOWN_SCROLL_CLASS, getDropdownMaxHeight } from '../../lib/dropdown'
 import { getDefaultPresetProfileId, getPresetProfileIds, isPresetConfigDeletionPrevented, isPresetConfigOnlyEnabled } from '../../lib/presetConfig'
 import { getApiProfileDeleteBlock, newId, removeApiProfile } from '../../lib/settingsActions'
+import { recordSyncDeletion } from '../../lib/syncStateStorage'
 import { createDefaultOpenAIProfile, getApiProviderLabel, getDefaultApiProfileId } from '../../providers/profileConfig'
 import { useStore } from '../../store'
 import { normalizeSettings } from '../../store/settingsSchema'
@@ -255,6 +256,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
     if (id === reusedTaskApiProfileId) setReusedTaskApiProfile(null)
     if (presetProfileIds.has(id)) dismissPresetProfile(id)
     commitSettings(removeApiProfile(draft, id))
+    void recordSyncDeletion('profiles', [id])
   }
 
   return (

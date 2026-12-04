@@ -1,6 +1,6 @@
 import type { SettingsTab } from '../../store'
 import { isTauri } from '../../lib/platform'
-import { DatabaseIcon, InfoCircleIcon, SparklesIcon } from '../icons'
+import { CloudSyncIcon, DatabaseIcon, InfoCircleIcon, SparklesIcon } from '../icons'
 
 const SETTINGS_TABS = [
   {
@@ -41,6 +41,12 @@ const SETTINGS_TABS = [
     id: 'skill', label: 'Skill',
     icon: (
       <SparklesIcon className="w-4 h-4" />
+    ),
+  },
+  {
+    id: 'sync', label: '云同步',
+    icon: (
+      <CloudSyncIcon className="w-4 h-4" />
     ),
   },
   {

@@ -24,6 +24,14 @@ export function addTaskReferencedImageIds(ids: Set<string>, task: TaskRecord) {
   }
 }
 
+export function addConversationReferencedImageIds(ids: Set<string>, conversation: AgentConversation) {
+  for (const item of [...conversation.rounds, ...conversation.messages]) {
+    for (const id of item.inputImageIds ?? []) ids.add(id)
+    if (item.maskTargetImageId) ids.add(item.maskTargetImageId)
+    if (item.maskImageId) ids.add(item.maskImageId)
+  }
+}
+
 export function getReferencedImageIds(state: ImageReferenceState) {
   const ids = new Set(getPrivacySnapshotImageIds(state.privacyMode))
   for (const task of state.tasks) addTaskReferencedImageIds(ids, task)
@@ -35,11 +43,7 @@ export function getReferencedImageIds(state: ImageReferenceState) {
     }
   }
   for (const conversation of state.agentConversations) {
-    for (const item of [...conversation.rounds, ...conversation.messages]) {
-      for (const id of item.inputImageIds ?? []) ids.add(id)
-      if (item.maskTargetImageId) ids.add(item.maskTargetImageId)
-      if (item.maskImageId) ids.add(item.maskImageId)
-    }
+    addConversationReferencedImageIds(ids, conversation)
   }
   return ids
 }

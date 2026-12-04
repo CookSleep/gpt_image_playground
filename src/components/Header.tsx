@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
-import { useStore } from '../store'
+import { syncCloudData, useStore } from '../store'
 import { setUpdateModalOpen, useReleaseUpdates } from '../hooks/useReleaseUpdates'
 import { useTooltip } from '../hooks/useTooltip'
 import { detectOs } from '../lib/announcements'
 import { getPageScroller, getPageScrollTop } from '../lib/pageScroll'
 import { isTauri } from '../lib/platform'
+import { isPresetConfigOnlyEnabled } from '../lib/presetConfig'
 import { RELEASES_PAGE_URL, shouldShowUpdate } from '../lib/releaseUpdates'
+import { hasSyncContentSelected, validateSyncConnectionConfig } from '../lib/syncConfig'
+import { useSyncStatus } from '../lib/syncStateStorage'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import ViewportTooltip from './ViewportTooltip'
+import { TooltipButton } from './TooltipButton'
 import HelpModal from './HelpModal'
 import HistoryModal from './HistoryModal'
 import { useFavoriteCollectionTitle } from './FavoriteCollections'
-import { DesktopDownloadIcon, EditIcon, HelpCircleIcon, HistoryIcon, InstallIcon, SettingsIcon } from './icons'
+import { CloudSyncIcon, DesktopDownloadIcon, EditIcon, HelpCircleIcon, HistoryIcon, InstallIcon, SettingsIcon } from './icons'
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
@@ -32,6 +36,8 @@ export default function Header() {
   const setAppMode = useStore((s) => s.setAppMode)
   const setShowSettings = useStore((s) => s.setShowSettings)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
+  const syncConfig = useStore((s) => s.syncConfig)
+  const syncing = useSyncStatus((s) => s.syncing)
   const agentMobileHeaderVisible = useStore((s) => s.agentMobileHeaderVisible)
   const agentConversations = useStore((s) => s.agentConversations)
   const activeAgentConversationId = useStore((s) => s.activeAgentConversationId)
@@ -48,7 +54,7 @@ export default function Header() {
   const [hintVisible, setHintVisible] = useState(false)
   const [scrollDirection, setScrollDirection] = useState<'up' | 'down'>('up')
   const [showHistoryModal, setShowHistoryModal] = useState(false)
-  const historyButtonRef = useRef<HTMLButtonElement>(null)
+  const historyButtonRef = useRef<HTMLSpanElement>(null)
   const createConversation = useStore((s) => s.createAgentConversation)
   const privacyModeEpoch = useStore((s) => s.privacyModeEpoch)
   const [popupEpoch, setPopupEpoch] = useState(privacyModeEpoch)
@@ -111,10 +117,18 @@ export default function Header() {
     }
   }, [appMode, agentMobileHeaderVisible])
 
-  const installTooltip = useTooltip()
   const clientTooltip = useTooltip()
-  const helpTooltip = useTooltip()
-  const settingsTooltip = useTooltip()
+
+  const canDirectSync = !validateSyncConnectionConfig(syncConfig) && hasSyncContentSelected(syncConfig, isPresetConfigOnlyEnabled())
+
+  const handleQuickSyncClick = () => {
+    dismissAllTooltips()
+    if (!canDirectSync) {
+      setShowSettings(true, 'sync')
+      return
+    }
+    void syncCloudData({ reason: 'manual' })
+  }
 
   useEffect(() => {
     const handleBeforeInstallPrompt = (event: Event) => {
@@ -203,37 +217,36 @@ export default function Header() {
               )}
               {/* 透明伪元素把点击区域扩大到 32px 以上，外观不变 */}
               {hasUpdate && latestRelease && (
-                <button
-                  type="button"
+                <TooltipButton
+                  tooltip={`新版本 ${latestRelease.tag}`}
                   onClick={() => setUpdateModalOpen(true)}
-                  className="absolute -right-1 -top-1 translate-x-full -translate-y-1/4 px-1 py-0.5 rounded-[4px] border border-red-500/30 text-[9px] font-black bg-red-500 text-white hover:bg-red-600 transition-all animate-fade-in leading-none shadow-sm before:absolute before:left-0 before:-right-[9px] before:-inset-y-[9px] before:content-['']"
-                  title={`新版本 ${latestRelease.tag}`}
+                  wrapperClassName="absolute -right-1 -top-1 translate-x-full -translate-y-1/4 inline-flex"
+                  className="px-1 py-0.5 rounded-[4px] border border-red-500/30 text-[9px] font-black bg-red-500 text-white hover:bg-red-600 transition-all animate-fade-in leading-none shadow-sm before:absolute before:left-0 before:-right-[9px] before:-inset-y-[9px] before:content-['']"
                 >
                   NEW
-                </button>
+                </TooltipButton>
               )}
             </h1>
             {appMode === 'agent' && <div className="hidden sm:flex items-center gap-1 relative">
-              <button
-                ref={historyButtonRef}
-                type="button"
-                onClick={() => setShowHistoryModal((visible) => !visible)}
-                className="p-1.5 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/[0.04] rounded-lg transition-colors"
-                title="历史任务"
-              >
-                <HistoryIcon className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
+              <span ref={historyButtonRef} className="inline-flex">
+                <TooltipButton
+                  tooltip="历史任务"
+                  onClick={() => setShowHistoryModal((visible) => !visible)}
+                  className="p-1.5 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/[0.04] rounded-lg transition-colors"
+                >
+                  <HistoryIcon className="w-5 h-5" />
+                </TooltipButton>
+              </span>
+              <TooltipButton
+                tooltip="新对话"
                 onClick={() => {
                   setAppMode('agent')
                   createConversation()
                 }}
                 className="p-1.5 text-gray-500 hover:text-gray-800 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/[0.04] rounded-lg transition-colors"
-                title="新对话"
               >
                 <EditIcon className="w-5 h-5" />
-              </button>
+              </TooltipButton>
               {showHistoryModal && (
                 <HistoryModal onClose={() => setShowHistoryModal(false)} ignoreOutsideClickRef={historyButtonRef} />
               )}
@@ -282,24 +295,16 @@ export default function Header() {
           <div className="flex items-center gap-1 shrink-0">
             {/* 客户端本身就是安装版，不显示 PWA 安装入口 */}
             {!isTauri && !isPwaInstalled && (
-              <div
-                className="relative"
-                {...installTooltip.handlers}
+              <TooltipButton
+                tooltip="安装为应用"
+                onClick={() => {
+                  dismissAllTooltips()
+                  void handleInstallClick()
+                }}
+                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
               >
-                <button
-                  onClick={() => {
-                    dismissAllTooltips()
-                    handleInstallClick()
-                  }}
-                  className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
-                  aria-label="安装为应用"
-                >
-                  <InstallIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
-                </button>
-                <ViewportTooltip visible={installTooltip.visible} className="whitespace-nowrap">
-                  安装为应用
-                </ViewportTooltip>
-              </div>
+                <InstallIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
+              </TooltipButton>
             )}
             {/* 窄屏时按钮区空间不足，同样不显示 */}
             {SHOW_CLIENT_DOWNLOAD && (
@@ -322,39 +327,34 @@ export default function Header() {
                 </ViewportTooltip>
               </div>
             )}
-            <div
-              className="relative"
-              {...helpTooltip.handlers}
-            >
-              <button
-                onClick={() => {
-                  dismissAllTooltips()
-                  setShowHelp(true)
-                }}
-                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
-                aria-label="操作指南"
+            {syncConfig.enabled && (
+              <TooltipButton
+                tooltip={canDirectSync ? '立即同步' : '配置云同步'}
+                ariaLabel="云同步"
+                onClick={handleQuickSyncClick}
+                disabled={syncing}
+                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors disabled:opacity-50"
               >
-                <HelpCircleIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
-              </button>
-              <ViewportTooltip visible={helpTooltip.visible} className="whitespace-nowrap">
-                操作指南
-              </ViewportTooltip>
-            </div>
-            <div
-              className="relative"
-              {...settingsTooltip.handlers}
+                <CloudSyncIcon className={`w-5 h-5 text-gray-600 dark:text-gray-400 ${syncing ? 'animate-pulse text-blue-500 dark:text-blue-400' : ''}`} />
+              </TooltipButton>
+            )}
+            <TooltipButton
+              tooltip="操作指南"
+              onClick={() => {
+                dismissAllTooltips()
+                setShowHelp(true)
+              }}
+              className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
             >
-              <button
-                onClick={() => setShowSettings(true)}
-                className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
-                aria-label="设置"
-              >
-                <SettingsIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
-              </button>
-              <ViewportTooltip visible={settingsTooltip.visible} className="whitespace-nowrap">
-                设置
-              </ViewportTooltip>
-            </div>
+              <HelpCircleIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
+            </TooltipButton>
+            <TooltipButton
+              tooltip="设置"
+              onClick={() => setShowSettings(true)}
+              className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-900 transition-colors"
+            >
+              <SettingsIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
+            </TooltipButton>
           </div>
         </div>
         {/* 这一行的高度与 index.css 的 --header-row2-height、下方占位块的第二行一致，改动尺寸时需同步 */}

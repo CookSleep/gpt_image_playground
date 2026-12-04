@@ -29,11 +29,13 @@ interface DataSettingsTabProps {
 export default function DataSettingsTab({ draft, options, onOptionsChange, onReloadSettings }: DataSettingsTabProps) {
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
+  const syncEnabled = useStore((s) => s.syncConfig.enabled)
   const hasRunningOperations = useStore((s) => hasActiveDataOperations(s.tasks, s.agentConversations))
   const importInputRef = useRef<HTMLInputElement>(null)
   const dataTransferMode = useSettingsDataTransfer((s) => s.mode)
   const isExportingData = dataTransferMode === 'export'
   const isImportingData = dataTransferMode === 'import'
+  const isDataBusy = dataTransferMode !== null
   const presetConfigOnly = isPresetConfigOnlyEnabled()
 
   const importConfig = !presetConfigOnly && options.importConfig
@@ -71,8 +73,17 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
   }
 
   const handleClearAllData = async () => {
-    await trackDataTransfer(() => clearData({ clearConfig: options.clearConfig, clearTasks: options.clearTasks }))
-    onReloadSettings()
+    if (useSettingsDataTransfer.getState().mode) {
+      showToast('正在进行数据操作，请稍后再试', 'error')
+      return
+    }
+    useSettingsDataTransfer.setState({ mode: 'clear' })
+    try {
+      await trackDataTransfer(() => clearData({ clearConfig: options.clearConfig, clearTasks: options.clearTasks }))
+      onReloadSettings()
+    } finally {
+      useSettingsDataTransfer.setState({ mode: null })
+    }
   }
 
   return (
@@ -83,8 +94,12 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
         </svg>
         <div className="text-[13px] leading-relaxed text-gray-500 dark:text-gray-400">
           {isTauri
-            ? '所有的配置、任务和生成的图片均仅保存在本机的数据目录中（除非您使用的服务商存储了它们）。如果您需要更换安装位置或使用其他设备，请先导出备份。'
-            : '所有的配置、任务和生成的图片均仅保存在您的浏览器本地（除非您使用的服务商存储了它们）。如果您需要清理浏览器站点数据、重置浏览器或使用其他设备，请先导出备份。'}
+            ? syncEnabled
+              ? '所有的配置、任务和生成的图片默认保存在本机的数据目录中；执行云同步时，所选数据也会同步到您配置的存储服务。'
+              : '所有的配置、任务和生成的图片均仅保存在本机的数据目录中（除非您使用的服务商存储了它们）。如果您需要更换安装位置或使用其他设备，请先导出备份。'
+            : syncEnabled
+              ? '所有的配置、任务和生成的图片默认保存在您的浏览器本地；执行云同步时，所选数据也会同步到您配置的存储服务。'
+              : '所有的配置、任务和生成的图片均仅保存在您的浏览器本地（除非您使用的服务商存储了它们）。如果您需要清理浏览器站点数据、重置浏览器或使用其他设备，请先导出备份。'}
         </div>
       </div>
 
@@ -110,7 +125,7 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
         </div>
         <button
           onClick={handleExport}
-          disabled={(!options.exportConfig && !options.exportTasks) || isExportingData}
+          disabled={(!options.exportConfig && !options.exportTasks) || isDataBusy}
           className="w-full rounded-xl bg-gray-100/80 px-4 py-2.5 text-sm font-medium text-gray-700 transition-all hover:bg-gray-200 hover:text-gray-900 disabled:opacity-50 disabled:hover:bg-gray-100/80 disabled:hover:text-gray-700 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1] dark:hover:text-white dark:disabled:hover:bg-white/[0.06] dark:disabled:hover:text-gray-300 flex items-center justify-center gap-2"
         >
           {isExportingData ? (
@@ -144,7 +159,7 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
         </div>
         <button
           onClick={() => importInputRef.current?.click()}
-          disabled={(!importConfig && !options.importTasks) || isImportingData}
+          disabled={(!importConfig && !options.importTasks) || isDataBusy}
           className="w-full rounded-xl bg-gray-100/80 px-4 py-2.5 text-sm font-medium text-gray-700 transition-all hover:bg-gray-200 hover:text-gray-900 disabled:opacity-50 disabled:hover:bg-gray-100/80 disabled:hover:text-gray-700 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1] dark:hover:text-white dark:disabled:hover:bg-white/[0.06] dark:disabled:hover:text-gray-300 flex items-center justify-center gap-2"
         >
           {isImportingData ? (
@@ -189,11 +204,13 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
           onClick={() =>
             setConfirmDialog({
               title: '清空所选数据',
-              message: `确定要清空所选的数据吗？此操作不可恢复。`,
+              message: syncEnabled
+                ? '确定要清空本机所选的数据吗？此操作不可恢复，不会影响已同步到云端的数据。'
+                : '确定要清空所选的数据吗？此操作不可恢复。',
               action: () => handleClearAllData(),
             })
           }
-          disabled={!options.clearConfig && !options.clearTasks}
+          disabled={(!options.clearConfig && !options.clearTasks) || isDataBusy}
           className="w-full rounded-xl bg-red-500/[0.12] px-4 py-2.5 text-sm font-medium text-red-600 transition-all hover:bg-red-500/[0.18] hover:text-red-700 disabled:opacity-50 disabled:hover:bg-red-500/[0.12] disabled:hover:text-red-600 dark:bg-red-500/[0.18] dark:text-red-400/90 dark:hover:bg-red-500/[0.25] dark:hover:text-red-400 dark:disabled:hover:bg-red-500/[0.18] dark:disabled:hover:text-red-400/90"
         >
           清空所选数据

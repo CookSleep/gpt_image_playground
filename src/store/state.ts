@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, BatchProgress, PresetConfig, AppMode, TaskParams, InputImage, MaskDraft, LightboxContext, SketchBoardRequest, TaskRecord, FavoriteCollection } from '../types'
+import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, BatchProgress, PresetConfig, AppMode, SyncConfig, TaskParams, InputImage, MaskDraft, LightboxContext, SketchBoardRequest, TaskRecord, FavoriteCollection } from '../types'
 import { DEFAULT_PARAMS } from '../types'
+import { DEFAULT_SYNC_CONFIG, normalizeSyncConfig } from '../lib/syncConfig'
+import { recordSyncDeletion } from '../lib/syncStateStorage'
 import { DEFAULT_SETTINGS, getAgentImageApiProfile, getAgentTextApiProfile, normalizeSettings } from './settingsSchema'
 import { isAgentTextApiProfile, validateApiProfile } from '../providers/profileConfig'
 import { remapProfileHistory } from '../lib/profileHistory'
@@ -51,7 +53,7 @@ function isErrorToastTitle(title: string): boolean {
   return /(?:失败|错误|异常|报错|无法|不能|超时|中断|断开|请先|请输入|已达上限|不存在|已丢失)$/.test(title)
 }
 
-export type SettingsTab = 'general' | 'appearance' | 'agent' | 'skill' | 'api' | 'data' | 'about'
+export type SettingsTab = 'general' | 'appearance' | 'agent' | 'skill' | 'api' | 'sync' | 'data' | 'about'
 
 let uid = 0
 
@@ -181,6 +183,8 @@ export interface AppState {
 
   // 设置
   settings: AppSettings
+  syncConfig: SyncConfig
+  setSyncConfig: (config: Partial<SyncConfig>) => void
   previousPresetConfig: PresetConfig | null
   pendingProfileReferences?: PersistedAppState['pendingProfileReferences']
   pendingTaskProviderMigration?: PersistedAppState['pendingTaskProviderMigration']
@@ -396,6 +400,23 @@ function getRuntimeHooks() {
   return runtimeHooks
 }
 
+const PERSIST_STORAGE_KEY = 'gpt-image-playground'
+let suppressWebPersist = false
+
+const webLocalStorage = {
+  getItem(name: string) {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem(name)
+  },
+  setItem(name: string, value: string) {
+    if (typeof window === 'undefined' || suppressWebPersist) return
+    window.localStorage.setItem(name, value)
+  },
+  removeItem(name: string) {
+    if (typeof window === 'undefined') return
+    window.localStorage.removeItem(name)
+  },
+}
+
 export const useStore = create<AppState>()(
   persist(
     (set, get) => ({
@@ -479,6 +500,15 @@ export const useStore = create<AppState>()(
 
       // 设置
       settings: { ...DEFAULT_SETTINGS },
+      syncConfig: DEFAULT_SYNC_CONFIG,
+      setSyncConfig: (patch) => set((st) => ({
+        syncConfig: normalizeSyncConfig({
+          ...st.syncConfig,
+          ...patch,
+          ...(patch.webdav ? { webdav: { ...st.syncConfig.webdav, ...patch.webdav } } : {}),
+          ...(patch.s3 ? { s3: { ...st.syncConfig.s3, ...patch.s3 } } : {}),
+        }),
+      })),
       previousPresetConfig: null,
       dismissedPresetProfileIds: [],
       dismissPresetProfile: (id) => set((state) => ({
@@ -866,6 +896,7 @@ export const useStore = create<AppState>()(
           }
         })
         if (deleteRelatedTasks) await getRuntimeHooks().removeMultipleTasks([...taskIds])
+        void recordSyncDeletion('agentConversations', [id])
       },
       deleteAgentRound: (conversationId, roundId) => getRuntimeHooks().deleteAgentRound(conversationId, roundId),
       deleteAgentAssistantMessage: (conversationId, messageId) => getRuntimeHooks().deleteAgentAssistantMessage(conversationId, messageId),
@@ -1113,9 +1144,9 @@ export const useStore = create<AppState>()(
       },
     }),
     {
-      name: 'gpt-image-playground',
-      // 与 zustand 默认存储（window.localStorage）一致；客户端改用预加载到内存的 SQLite kv
-      storage: createJSONStorage(() => isTauri ? tauriStorage : window.localStorage),
+      name: PERSIST_STORAGE_KEY,
+      // 网页版通过包装的 localStorage 在跨标签页同步时抑制回写；客户端改用预加载到内存的 SQLite kv
+      storage: createJSONStorage(() => isTauri ? tauriStorage : webLocalStorage),
       version: 2,
       migrate: migratePersistedState,
       partialize: getPersistedState,
@@ -1123,3 +1154,32 @@ export const useStore = create<AppState>()(
     },
   ),
 )
+
+if (!isTauri && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== PERSIST_STORAGE_KEY || typeof event.newValue !== 'string') return
+    try {
+      const parsed = JSON.parse(event.newValue)
+      if (!parsed || typeof parsed !== 'object' || !parsed.state || typeof parsed.state !== 'object') return
+      const current = useStore.getState()
+      const plan = normalizePersistedState(parsed.state, current)
+      if (!plan) return
+      suppressWebPersist = true
+      try {
+        useStore.setState({
+          settings: plan.state.settings,
+          syncConfig: plan.state.syncConfig,
+          favoriteCollections: plan.state.favoriteCollections,
+          defaultFavoriteCollectionId: plan.state.defaultFavoriteCollectionId,
+          imageSourceUrls: plan.state.imageSourceUrls,
+          dismissedPresetProfileIds: plan.state.dismissedPresetProfileIds,
+          dismissedPresetProviderIds: plan.state.dismissedPresetProviderIds,
+        })
+      } finally {
+        suppressWebPersist = false
+      }
+    } catch {
+      // 忽略损坏的跨标签页存储事件
+    }
+  })
+}

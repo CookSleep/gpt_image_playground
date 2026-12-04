@@ -309,6 +309,14 @@ export function FolderIcon(props: SVGProps<SVGSVGElement>) {
   )
 }
 
+export function CloudSyncIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" {...props}>
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 18a4 4 0 01-.88-7.903A5 5 0 1115.9 8L16 8a5 5 0 011 9.9M9 15l3-3m0 0l3 3m-3-3v8" />
+    </svg>
+  )
+}
+
 export function CheckIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" {...props}>

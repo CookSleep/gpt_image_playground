@@ -53,8 +53,8 @@ export async function apiFetch(input: string | URL, init: RequestInit = {}): Pro
     throw signal?.aborted ? abortReason(signal) : new FetchConnectError(String(err))
   })
 
-  // 这些状态码不允许带响应体，Response 构造时传入响应体会报错
-  const nullBody = [204, 205, 304].includes(head.status)
+  // 这些状态码和 HEAD 响应不允许带响应体，立即结束底层连接避免滞留
+  const nullBody = req.method === 'HEAD' || [204, 205, 304].includes(head.status)
   if (nullBody) {
     settle()
     cancel()
