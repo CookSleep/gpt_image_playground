@@ -88,7 +88,7 @@ function getTaskState(payload: unknown, poll: CustomProviderPollMapping): 'succe
   return 'pending'
 }
 
-export function isRecoverablePollingError(err: unknown): boolean {
+export function isNetworkRecoverableError(err: unknown): boolean {
   if (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError') return true
   if (err instanceof FetchConnectError) return true
   const message = err instanceof Error ? err.message : String(err)
@@ -323,7 +323,7 @@ export async function pollCustomTaskResult(
 
       taskPayload = await taskResponse.json()
     } catch (err) {
-      if (!signal?.aborted && isRecoverablePollingError(err)) continue
+      if (!signal?.aborted && isNetworkRecoverableError(err)) continue
       throw err
     }
 
@@ -338,7 +338,7 @@ export async function pollCustomTaskResult(
       try {
         return await extractCustomImages(taskPayload, poll.result, mime, signal, profile.timeout)
       } catch (err) {
-        if (!signal?.aborted && isRecoverablePollingError(err)) continue
+        if (!signal?.aborted && isNetworkRecoverableError(err)) continue
         throw err
       }
     }

@@ -1,11 +1,10 @@
-import type { AppSettings, InputImage, TaskRecord } from '../types'
+import type { AgentConversation, AppSettings, InputImage, TaskRecord } from '../types'
 import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
-import { validateCustomProviderIds } from '../providers/customProviderSchema'
 import { mergeImportedSettings, mergePresetImportedSettings } from '../providers/presetMerge'
 import {
-  enforcePresetConfigPolicy, getPresetConfig, getPresetProfile, getPresetProfileIds, getPresetProviderIds,
-  isPresetConfigDeletionPrevented, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProviderDeletionPrevented,
+  enforcePresetConfigPolicy, getPresetConfig, getPresetProfileIds, getPresetProviderIds,
+  isPresetConfigDeletionPrevented, isPresetConfigParamsLocked, isPresetProviderDeletionPrevented,
 } from '../lib/presetConfig'
 import {
   getAllTasks, clearTasks as dbClearTasks, getAllAgentConversations, getImage, getAllImageIds,
@@ -18,7 +17,7 @@ import { blobToDataUrl, fileToDataUrl } from '../lib/dataUrl'
 import { cacheImage, cacheThumbnail, clearImageCaches, scheduleMissingThumbnailBackfill } from '../lib/imageCache'
 import { migrateImagesToBlob } from '../lib/imageBlob'
 import { remapProfileHistory } from '../lib/profileHistory'
-import { hasActiveDataOperations } from '../lib/dataOperations'
+import { hasActiveDataOperations, runExclusiveDataOperation } from '../lib/dataOperations'
 import { formatExportFileTime } from '../lib/exportFileName'
 import {
   buildExportZip, createExportBlob, getExportZipPlan, MAX_EXPORT_ZIP_BYTES, readExportZip,
@@ -40,10 +39,10 @@ import { pickSaveDir, saveFile, saveFileToDir, type SaveOptions } from '../lib/s
 import { endDataProgress, setDataProgressCancelable, startDataProgress, updateDataProgress, useSettingsDataTransfer } from '../lib/dataProgress'
 import { throwIfAborted } from '../lib/serverSentEvents'
 import { refreshSyncStatusFromStorage, resetLocalSyncBaseline } from '../lib/syncStateStorage'
-import { useStore, mergeImportedAgentConversations, endBatch, forgetImageSourceUrl, deleteStoredImageIfUnreferenced, type AppState } from '../store/state'
+import { useStore, endBatch, forgetImageSourceUrl, type AppState } from '../store/state'
 import { getPersistableTask, putTask, flushAgentConversations, initAgentConversationPersistence, persistMigratedProfileHistory } from '../store/persistence'
-import { showSupportPromptForExistingLocalData } from '../store/helpers'
-import { applyTaskDomainState, isSamePresetTarget, syncPresetVisibility } from './dataApply'
+import { deleteUnreferencedImageIds, showSupportPromptForExistingLocalData } from '../store/helpers'
+import { applyTaskDomainState, sanitizeIncomingTask, SettingsConflictError, syncPresetVisibility, validateIncomingSettingsSafety } from './dataApply'
 import { clearTaskExecution } from './taskRunner'
 import { getAgentRoundControllerKey } from './agentHelpers'
 import { clearAllTaskRecoveries, scheduleTaskRecovery } from './asyncRecovery'
@@ -215,15 +214,9 @@ export async function initStore(applyPresetSettings?: () => Promise<void>) {
   if (draftImageReadFailed) useStore.getState().showToast('部分草稿参考图读取失败，请刷新重试', 'error')
 
   // 启动时只枚举 ID，逐张清理未被引用的孤立图片。
-  const referencedIds = getReferencedImageIds(useStore.getState())
-  for (const imgId of imageIds) {
-    if (referencedIds.has(imgId)) continue
-    try {
-      await deleteStoredImageIfUnreferenced(imgId)
-    } catch (err) {
-      console.warn('清理孤立图片失败', imgId, err)
-    }
-  }
+  await deleteUnreferencedImageIds(imageIds, {
+    onError: (imgId, err) => console.warn('清理孤立图片失败', imgId, err),
+  })
   const currentIds = getReferencedImageIds(useStore.getState())
   const imageSourceUrls = useStore.getState().imageSourceUrls
   if (Object.keys(imageSourceUrls).some((id) => !currentIds.has(id))) {
@@ -250,53 +243,59 @@ export interface ClearOptions {
 
 export async function clearData(
   options: ClearOptions = { clearConfig: true, clearTasks: true },
-) {
-  const { setTasks, clearInputImages, clearMaskDraft, setSettings, setParams, showToast } = useStore.getState()
-  // 清空后剩余的批量提示词已没有对应的任务、配置或图片，直接结束批量
-  if (useStore.getState().batchProgress) endBatch()
+): Promise<boolean> {
+  return runExclusiveDataOperation('clear', async () => {
+    const { setTasks, clearInputImages, clearMaskDraft, setSettings, setParams, showToast } = useStore.getState()
+    // 清空后剩余的批量提示词已没有对应的任务、配置或图片，直接结束批量
+    if (useStore.getState().batchProgress) endBatch()
 
-  if (options.clearTasks) {
-    clearAllTaskRecoveries()
-    for (const task of useStore.getState().tasks) clearTaskExecution(task.id)
-    setTasks([])
-    await dbClearTasks()
-    await clearImages()
-    clearImageCaches()
-    setTasks([])
-    useStore.setState({
-      agentConversations: [],
-      activeAgentConversationId: null,
-      supportPromptOpen: false,
-      supportPromptSkippedForImportedData: false,
-      imageSourceUrls: {},
-    })
-    await flushAgentConversations(true)
-    clearInputImages()
-    clearMaskDraft()
-  }
-
-  if (options.clearConfig) {
-    const presetConfig = getPresetConfig()
-    useStore.setState({
-      dismissedPresetProfileIds: [],
-      dismissedPresetProviderIds: [],
-      dismissedCodexCliPrompts: [],
-      supportPromptDismissed: false,
-    })
-    if (presetConfig) {
-      useStore.setState({ settings: { ...DEFAULT_SETTINGS } })
-      await setPresetImportedSettings(presetConfig)
-    } else {
-      setSettings({ ...DEFAULT_SETTINGS })
+    if (options.clearTasks) {
+      clearAllTaskRecoveries()
+      for (const task of useStore.getState().tasks) clearTaskExecution(task.id)
+      setTasks([])
+      await dbClearTasks()
+      await clearImages()
+      clearImageCaches()
+      setTasks([])
+      useStore.setState({
+        agentConversations: [],
+        activeAgentConversationId: null,
+        supportPromptOpen: false,
+        supportPromptSkippedForImportedData: false,
+        imageSourceUrls: {},
+      })
+      await flushAgentConversations(true)
+      clearInputImages()
+      clearMaskDraft()
     }
-    setParams({ ...DEFAULT_PARAMS })
-  }
 
-  if (options.clearTasks || options.clearConfig) {
-    await resetLocalSyncBaseline({ clearTasks: options.clearTasks, clearConfig: options.clearConfig })
-  }
+    if (options.clearConfig) {
+      const presetConfig = getPresetConfig()
+      useStore.setState({
+        dismissedPresetProfileIds: [],
+        dismissedPresetProviderIds: [],
+        dismissedCodexCliPrompts: [],
+        supportPromptDismissed: false,
+      })
+      if (presetConfig) {
+        useStore.setState({ settings: { ...DEFAULT_SETTINGS } })
+        await setPresetImportedSettings(presetConfig)
+      } else {
+        setSettings({ ...DEFAULT_SETTINGS })
+      }
+      setParams({ ...DEFAULT_PARAMS })
+    }
 
-  showToast('所选数据已清空', 'success')
+    if (options.clearTasks || options.clearConfig) {
+      await resetLocalSyncBaseline({ clearTasks: options.clearTasks, clearConfig: options.clearConfig })
+    }
+
+    showToast('所选数据已清空', 'success')
+    return true
+  }, () => {
+    useStore.getState().showToast('正在进行数据操作，请稍后再试', 'error')
+    return false
+  })
 }
 
 export interface ExportOptions {
@@ -305,96 +304,100 @@ export interface ExportOptions {
 }
 
 export async function exportData(options: ExportOptions = { exportConfig: true, exportTasks: true }) {
-  // 导出全程可取消：网页版放弃后续下载，客户端丢弃正在写入的临时文件
-  const signal = startDataProgress('export', true)
-  let savedParts = 0
-  try {
-    const state = useStore.getState()
-    if (options.exportTasks && hasActiveDataOperations(state.tasks, state.agentConversations)) throw new Error('有任务正在进行，完成或停止后再导出。')
-    const tasks = options.exportTasks ? await getAllTasks() : []
-    const imageIds = options.exportTasks ? await getAllImageIds() : []
-    const { settings, agentConversations, favoriteCollections, defaultFavoriteCollectionId } = state
-    const exportedAt = Date.now()
-    const params = {
-      options,
-      exportedAt,
-      settings,
-      tasks,
-      imageTasks: tasks,
-      imageSourceUrls: state.imageSourceUrls,
-      favoriteCollections,
-      defaultFavoriteCollectionId,
-      agentConversations: options.exportTasks ? getPersistableAgentConversations(agentConversations) : [],
-    }
-    // 进度回调中检查取消，逐张读取时也能及时中断
-    const imageSizes = await getExportImageSizes(imageIds, (done) => {
-      throwIfAborted(signal)
-      updateDataProgress('统计图片', done, imageIds.length, 'image')
-    })
-    throwIfAborted(signal)
-    const plan = getExportZipPlan(params, imageSizes)
-    const backupId = `${exportedAt}`
-    // 客户端分卷备份时先选择目录，一次写入全部分卷，替代浏览器的多文件下载
-    if (isTauri && plan.length > 1) updateDataProgress('选择保存位置')
-    const dir = isTauri && plan.length > 1 ? await pickSaveDir() : null
-    if (isTauri && plan.length > 1 && !dir) return
-    let savedPath = ''
-    const imageTotal = plan.reduce((sum, part) => sum + part.imageIds.length, 0)
-    let imagesRead = 0
-
-    for (let index = 0; index < plan.length; index++) {
-      const partNumber = index + 1
-      const partLabel = plan.length > 1 ? `（第 ${partNumber} / ${plan.length} 卷）` : ''
-      throwIfAborted(signal)
-      const { images, thumbnailsByImageId } = await readExportImages(plan[index].imageIds, (done) => {
-        throwIfAborted(signal)
-        updateDataProgress(`读取图片${partLabel}`, imagesRead + done, imageTotal, 'image')
-      })
-      imagesRead += plan[index].imageIds.length
-      throwIfAborted(signal)
-      updateDataProgress(`打包${partLabel}`)
-
-      const result = await buildExportZip({
-        ...params,
-        tasks: plan[index].tasks,
-        agentConversations: plan[index].agentConversations,
-        images,
-        thumbnailsByImageId,
-        includeManifestData: plan[index].includeBaseData,
-        backupPart: plan.length > 1 ? { id: backupId, index: partNumber, total: plan.length } : undefined,
-      })
-      const suffix = plan.length > 1 ? `_${String(plan.length).padStart(2, '0')}parts_part${String(partNumber).padStart(2, '0')}` : ''
-      const fileName = `gpt-image-playground-backup_${formatExportFileTime(new Date(exportedAt))}${suffix}.zip`
-      throwIfAborted(signal)
-      updateDataProgress(`保存文件${partLabel}`)
-      const saveOpts: SaveOptions = { signal, onProgress: (written, total) => updateDataProgress(`保存文件${partLabel}`, written, total, 'byte') }
-      if (dir) {
-        await saveFileToDir(dir, result.bytes, fileName, saveOpts)
-        savedParts++
-        continue
+  await runExclusiveDataOperation('export', async () => {
+    // 导出全程可取消：网页版放弃后续下载，客户端丢弃正在写入的临时文件
+    const signal = startDataProgress('export', true)
+    let savedParts = 0
+    try {
+      const state = useStore.getState()
+      if (options.exportTasks && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress)) throw new Error('有任务正在进行，完成或停止后再导出。')
+      const tasks = options.exportTasks ? await getAllTasks() : []
+      const imageIds = options.exportTasks ? await getAllImageIds() : []
+      const { settings, agentConversations, favoriteCollections, defaultFavoriteCollectionId } = state
+      const exportedAt = Date.now()
+      const params = {
+        options,
+        exportedAt,
+        settings,
+        tasks,
+        imageTasks: tasks,
+        imageSourceUrls: state.imageSourceUrls,
+        favoriteCollections,
+        defaultFavoriteCollectionId,
+        agentConversations: options.exportTasks ? getPersistableAgentConversations(agentConversations) : [],
       }
-      // 客户端直接传字节给 Rust 写入，不再复制一份 Blob
-      const saved = await saveFile(isTauri ? result.bytes : createExportBlob(result.bytes), fileName, saveOpts)
-      if (!saved) return
-      savedParts++
-      savedPath = saved
-      if (partNumber < plan.length) await new Promise((resolve) => setTimeout(resolve, 150))
+      // 进度回调中检查取消，逐张读取时也能及时中断
+      const imageSizes = await getExportImageSizes(imageIds, (done) => {
+        throwIfAborted(signal)
+        updateDataProgress('统计图片', done, imageIds.length, 'image')
+      })
+      throwIfAborted(signal)
+      const plan = getExportZipPlan(params, imageSizes)
+      const backupId = `${exportedAt}`
+      // 客户端分卷备份时先选择目录，一次写入全部分卷，替代浏览器的多文件下载
+      if (isTauri && plan.length > 1) updateDataProgress('选择保存位置')
+      const dir = isTauri && plan.length > 1 ? await pickSaveDir() : null
+      if (isTauri && plan.length > 1 && !dir) return
+      let savedPath = ''
+      const imageTotal = plan.reduce((sum, part) => sum + part.imageIds.length, 0)
+      let imagesRead = 0
+
+      for (let index = 0; index < plan.length; index++) {
+        const partNumber = index + 1
+        const partLabel = plan.length > 1 ? `（第 ${partNumber} / ${plan.length} 卷）` : ''
+        throwIfAborted(signal)
+        const { images, thumbnailsByImageId } = await readExportImages(plan[index].imageIds, (done) => {
+          throwIfAborted(signal)
+          updateDataProgress(`读取图片${partLabel}`, imagesRead + done, imageTotal, 'image')
+        })
+        imagesRead += plan[index].imageIds.length
+        throwIfAborted(signal)
+        updateDataProgress(`打包${partLabel}`)
+
+        const result = await buildExportZip({
+          ...params,
+          tasks: plan[index].tasks,
+          agentConversations: plan[index].agentConversations,
+          images,
+          thumbnailsByImageId,
+          includeManifestData: plan[index].includeBaseData,
+          backupPart: plan.length > 1 ? { id: backupId, index: partNumber, total: plan.length } : undefined,
+        })
+        const suffix = plan.length > 1 ? `_${String(plan.length).padStart(2, '0')}parts_part${String(partNumber).padStart(2, '0')}` : ''
+        const fileName = `gpt-image-playground-backup_${formatExportFileTime(new Date(exportedAt))}${suffix}.zip`
+        throwIfAborted(signal)
+        updateDataProgress(`保存文件${partLabel}`)
+        const saveOpts: SaveOptions = { signal, onProgress: (written, total) => updateDataProgress(`保存文件${partLabel}`, written, total, 'byte') }
+        if (dir) {
+          await saveFileToDir(dir, result.bytes, fileName, saveOpts)
+          savedParts++
+          continue
+        }
+        // 客户端直接传字节给 Rust 写入，不再复制一份 Blob
+        const saved = await saveFile(isTauri ? result.bytes : createExportBlob(result.bytes), fileName, saveOpts)
+        if (!saved) return
+        savedParts++
+        savedPath = saved
+        if (partNumber < plan.length) await new Promise((resolve) => setTimeout(resolve, 150))
+      }
+      const msg = dir
+        ? `已导出 ${plan.length} 个 ZIP 到 ${dir.path}`
+        : plan.length > 1 ? `正在下载 ${plan.length} 个 ZIP，如被浏览器拦截，请允许多文件下载` : isTauri ? `已导出到 ${savedPath}` : '数据已导出'
+      useStore.getState().showToast(msg, 'success')
+    } catch (e) {
+      if (signal.aborted) {
+        useStore.getState().showToast(savedParts ? `已取消导出，已${isTauri ? '保存' : '下载'}的 ${savedParts} 个分卷不完整，可以删除` : '已取消导出', 'info')
+        return
+      }
+      console.error('exportData failed', e)
+      const detail = e instanceof Error ? e.message.trim() : String(e).trim()
+      useStore.getState().showToast(detail ? `导出失败，${detail}` : '导出失败', 'error')
+    } finally {
+      endDataProgress()
     }
-    const msg = dir
-      ? `已导出 ${plan.length} 个 ZIP 到 ${dir.path}`
-      : plan.length > 1 ? `正在下载 ${plan.length} 个 ZIP，如被浏览器拦截，请允许多文件下载` : isTauri ? `已导出到 ${savedPath}` : '数据已导出'
-    useStore.getState().showToast(msg, 'success')
-  } catch (e) {
-    if (signal.aborted) {
-      useStore.getState().showToast(savedParts ? `已取消导出，已${isTauri ? '保存' : '下载'}的 ${savedParts} 个分卷不完整，可以删除` : '已取消导出', 'info')
-      return
-    }
-    console.error('exportData failed', e)
-    const detail = e instanceof Error ? e.message.trim() : String(e).trim()
-    useStore.getState().showToast(detail ? `导出失败，${detail}` : '导出失败', 'error')
-  } finally {
-    endDataProgress()
-  }
+  }, () => {
+    useStore.getState().showToast('正在进行数据操作，请稍后再试', 'error')
+  })
 }
 
 export interface ImportOptions {
@@ -495,200 +498,212 @@ export async function restoreExplicitPresetConfig(ids: { providerIds: string[], 
   return true
 }
 
+function mergeImportedAgentConversations(current: AgentConversation[], imported: AgentConversation[]) {
+  const merged = [...current]
+  const indexes = new Map(merged.map((conversation, index) => [conversation.id, index]))
+
+  for (const conversation of imported) {
+    const index = indexes.get(conversation.id)
+    if (index == null) {
+      indexes.set(conversation.id, merged.length)
+      merged.push(conversation)
+    } else {
+      merged[index] = conversation
+    }
+  }
+
+  return merged
+}
+
 class ToastError extends Error {}
 
 export async function importData(
   input: File | File[],
   options: ImportOptions = { importConfig: true, importTasks: true },
 ): Promise<boolean> {
-  // 只允许在解析备份阶段取消；开始写入后取消会留下半份数据
-  const signal = startDataProgress('import', true)
-  try {
-    const state = useStore.getState()
-    if (options.importTasks && hasActiveDataOperations(state.tasks, state.agentConversations)) throw new ToastError('有任务正在进行，完成或停止后再导入')
-    const files = Array.isArray(input) ? input : [input]
-    if (!files.length) throw new ToastError('没有选择备份文件')
-    if (files.some((file) => file.size >= MAX_EXPORT_ZIP_BYTES)) {
-      throw new ToastError('单个 ZIP 不能超过 2 GB，请使用分卷备份')
-    }
-
-    const selected = [] as Array<{ file: File; manifest: Awaited<ReturnType<typeof readExportZipManifest>> }>
-    for (const [idx, file] of files.entries()) {
-      updateDataProgress('解析备份', idx, files.length > 1 ? files.length : 0, files.length > 1 ? 'file' : undefined)
-      const manifest = await readExportZipManifest(new Uint8Array(await file.arrayBuffer()), options.importTasks)
-      selected.push({ file, manifest })
-      throwIfAborted(signal)
-    }
-    const multipart = selected.some((part) => part.manifest.backupPart != null)
-    if (multipart) {
-      if (selected.some((part) => !part.manifest.backupPart)) throw new ToastError('不能同时选择分卷备份和普通备份')
-      const first = selected[0].manifest.backupPart!
-      const indexes = new Set(selected.map((part) => part.manifest.backupPart!.index))
-      const validSet = selected.every((part) => {
-        const backupPart = part.manifest.backupPart!
-        return backupPart.id === first.id && backupPart.total === first.total && backupPart.index >= 1 && backupPart.index <= first.total
-      })
-      if (!validSet || indexes.size !== selected.length) throw new ToastError('所选分卷不属于同一份备份，或有重复')
-      if (options.importTasks && (selected.length !== first.total || indexes.size !== first.total)) {
-        throw new ToastError(`分卷不全，请一次选择全部 ${first.total} 个 ZIP`)
-      }
-      selected.sort((a, b) => a.manifest.backupPart!.index - b.manifest.backupPart!.index)
-    }
-
-    const settingsManifests = options.importConfig ? selected.filter((part) => part.manifest.settings) : []
-    if (options.importConfig && !options.importTasks && !settingsManifests.length) throw new ToastError('这份备份里没有配置')
-    const paramsLocked = isPresetConfigParamsLocked()
-    const presetConfigOnly = isPresetConfigOnlyEnabled()
-    for (const { manifest } of settingsManifests) {
-      validateCustomProviderIds(manifest.settings?.customProviders)
-      if (!paramsLocked && !presetConfigOnly) continue
-      for (const profile of normalizeSettings(manifest.settings).profiles) {
-        const preset = getPresetProfile(profile.id)
-        if (!preset) continue
-        const sameTarget = paramsLocked
-          ? isSamePresetTarget(preset, profile)
-          : preset.provider === profile.provider
-        if (!sameTarget) {
-          throw new Error(`备份中的配置「${profile.name}」与当前预置配置目标不一致`)
-        }
-      }
-    }
-    const importedTasks = selected.flatMap((part) => part.manifest.tasks ?? [])
-    const importedAgentConversations = selected.flatMap((part) => part.manifest.agentConversations ?? [])
-    const hasTaskData = selected.some((part) => part.manifest.tasks != null || part.manifest.imageFiles != null)
-
-    // 先关闭取消再检查，确保点了取消就不会进入写入阶段
-    setDataProgressCancelable(false)
-    throwIfAborted(signal)
-
-    const importedImageIds: string[] = []
-    if (options.importTasks && hasTaskData) {
-      // 原图和缩略图合并计数，分片交替写入时进度条也只增不减
-      const fileTotal = selected.reduce((sum, part) => sum + Object.keys(part.manifest.imageFiles ?? {}).length + Object.keys(part.manifest.thumbnailFiles ?? {}).length, 0)
-      let filesDone = 0
-      for (const [idx, part] of selected.entries()) {
-        updateDataProgress(selected.length > 1 ? `读取备份（第 ${idx + 1} / ${selected.length} 个）` : '读取备份', filesDone, fileTotal, 'file')
-        const { manifest, files: zipFiles } = await readExportZip(new Uint8Array(await part.file.arrayBuffer()))
-        for (const [id, info] of Object.entries(manifest.imageFiles ?? {})) {
-          // 先计入当前文件，写到最后一个时进度到 100%
-          updateDataProgress('写入图片和缩略图', ++filesDone, fileTotal, 'file')
-          const dataUrl = readExportZipFileAsDataUrl(zipFiles, info.path)
-          if (!dataUrl) continue
-          await putImage({
-            id,
-            dataUrl,
-            createdAt: info.createdAt,
-            source: info.source,
-            width: info.width,
-            height: info.height,
-          })
-          cacheImage(id, dataUrl)
-          // 备份文件来自外部，只接受 http(s) 链接
-          if (isHttpUrl(info.sourceUrl)) {
-            const sourceUrl = info.sourceUrl
-            useStore.setState((s) => ({ imageSourceUrls: { ...s.imageSourceUrls, [id]: sourceUrl } }))
-          }
-          importedImageIds.push(id)
-        }
-
-        for (const [id, info] of Object.entries(manifest.thumbnailFiles ?? {})) {
-          updateDataProgress('写入图片和缩略图', ++filesDone, fileTotal, 'file')
-          const thumbnailDataUrl = readExportZipFileAsDataUrl(zipFiles, info.path)
-          if (!thumbnailDataUrl) continue
-          await putImageThumbnail({
-            id,
-            thumbnailDataUrl,
-            width: info.width,
-            height: info.height,
-            thumbnailVersion: info.thumbnailVersion,
-          })
-          cacheThumbnail(id, {
-            src: thumbnailDataUrl,
-            width: info.width,
-            height: info.height,
-            thumbnailVersion: info.thumbnailVersion,
-          })
-        }
-      }
-
-      updateDataProgress('写入任务和会话')
-      for (const task of importedTasks) {
-        // startedAt 来自导入文件，非法值会让计时和“重试于”显示异常
-        await putTask(Number.isFinite(task.startedAt) || task.startedAt === undefined ? task : { ...task, startedAt: undefined })
-      }
-
-      const tasks = await getAllTasks()
+  return runExclusiveDataOperation('import', async () => {
+    // 只允许在解析备份阶段取消；开始写入后取消会留下半份数据
+    const signal = startDataProgress('import', true)
+    try {
       const state = useStore.getState()
-      const importedFavoriteCollections = selected.flatMap((part) => part.manifest.favoriteCollections ?? [])
-      const mergedFavorites = mergeFavoriteCollections(state.favoriteCollections, importedFavoriteCollections)
-      const favoriteCollections = mergedFavorites.collections
-      const importedDefaultFavoriteCollectionId = selected
-        .map((part) => part.manifest.defaultFavoriteCollectionId)
-        .find((id) => id === null || favoriteCollections.some((collection) => collection.id === id))
-      const defaultFavoriteCollectionId = mergedFavorites.importedCollections.length
-        ? resolveDefaultFavoriteCollectionId(favoriteCollections, importedDefaultFavoriteCollectionId)
-        : state.defaultFavoriteCollectionId
-      const normalizedAgentConversations = normalizeAgentConversations(importedAgentConversations)
-        .filter((conversation) => !isEmptyAgentConversation(conversation))
-      await applyTaskDomainState({
-        tasks,
-        tasksToPut: [],
-        favoriteCollections,
-        defaultFavoriteCollectionId,
-        agentConversations: mergeImportedAgentConversations(state.agentConversations, normalizedAgentConversations),
-        draftSourceConversations: normalizedAgentConversations,
-        preferImportedActiveConversation: true,
-        importedImageIds,
-      })
-    }
+      if (options.importTasks && hasActiveDataOperations(state.tasks, state.agentConversations, state.batchProgress)) throw new ToastError('有任务正在进行，完成或停止后再导入')
+      const files = Array.isArray(input) ? input : [input]
+      if (!files.length) throw new ToastError('没有选择备份文件')
+      if (files.some((file) => file.size >= MAX_EXPORT_ZIP_BYTES)) {
+        throw new ToastError('单个 ZIP 不能超过 2 GB，请使用分卷备份')
+      }
 
-    if (settingsManifests.length) {
-      const providerIds = new Set(settingsManifests.flatMap((part) =>
-        part.manifest.settings?.customProviders?.map((provider) => provider.id) ?? [],
-      ))
-      const profileIds = new Set(settingsManifests.flatMap((part) =>
-        part.manifest.settings?.profiles?.map((profile) => profile.id) ?? [],
-      ))
-      syncPresetVisibility(
-        Array.from(profileIds, (id): [string, boolean] => [id, false]),
-        Array.from(providerIds, (id): [string, boolean] => [id, false]),
-      )
-      const current = useStore.getState()
-      const settings = settingsManifests.reduce(
-        (current, part) => mergeImportedSettings(current, part.manifest.settings, { preserveInternalIds: true, importPreferences: true }),
-        current.settings,
-      )
-      current.setSettings(settings)
-    }
+      const selected = [] as Array<{ file: File; manifest: Awaited<ReturnType<typeof readExportZipManifest>> }>
+      for (const [idx, file] of files.entries()) {
+        updateDataProgress('解析备份', idx, files.length > 1 ? files.length : 0, files.length > 1 ? 'file' : undefined)
+        const manifest = await readExportZipManifest(new Uint8Array(await file.arrayBuffer()), options.importTasks)
+        selected.push({ file, manifest })
+        throwIfAborted(signal)
+      }
+      const multipart = selected.some((part) => part.manifest.backupPart != null)
+      if (multipart) {
+        if (selected.some((part) => !part.manifest.backupPart)) throw new ToastError('不能同时选择分卷备份和普通备份')
+        const first = selected[0].manifest.backupPart!
+        const indexes = new Set(selected.map((part) => part.manifest.backupPart!.index))
+        const validSet = selected.every((part) => {
+          const backupPart = part.manifest.backupPart!
+          return backupPart.id === first.id && backupPart.total === first.total && backupPart.index >= 1 && backupPart.index <= first.total
+        })
+        if (!validSet || indexes.size !== selected.length) throw new ToastError('所选分卷不属于同一份备份，或有重复')
+        if (options.importTasks && (selected.length !== first.total || indexes.size !== first.total)) {
+          throw new ToastError(`分卷不全，请一次选择全部 ${first.total} 个 ZIP`)
+        }
+        selected.sort((a, b) => a.manifest.backupPart!.index - b.manifest.backupPart!.index)
+      }
 
-    let msg = '导入完成'
-    if (options.importTasks && hasTaskData) {
-      msg = `已导入 ${importedTasks.length} 个任务`
-    } else if (settingsManifests.length) {
-      msg = '配置已导入'
-    }
+      const settingsManifests = options.importConfig ? selected.filter((part) => part.manifest.settings) : []
+      if (options.importConfig && !options.importTasks && !settingsManifests.length) throw new ToastError('这份备份里没有配置')
+      for (const { manifest } of settingsManifests) {
+        validateIncomingSettingsSafety(
+          () => normalizeSettings(manifest.settings).profiles,
+          manifest.settings?.customProviders,
+          { sourceLabel: '备份中的配置', checkPresetOnly: true },
+        )
+      }
+      const importedTasks = selected.flatMap((part) => part.manifest.tasks ?? [])
+      const importedAgentConversations = selected.flatMap((part) => part.manifest.agentConversations ?? [])
+      const hasTaskData = selected.some((part) => part.manifest.tasks != null || part.manifest.imageFiles != null)
 
-    useStore.getState().showToast(msg, 'success')
-    return true
-  } catch (e) {
-    if (signal.aborted) {
-      useStore.getState().showToast('已取消导入', 'info')
+      // 先关闭取消再检查，确保点了取消就不会进入写入阶段
+      setDataProgressCancelable(false)
+      throwIfAborted(signal)
+
+      const importedImageIds: string[] = []
+      if (options.importTasks && hasTaskData) {
+        // 原图和缩略图合并计数，分片交替写入时进度条也只增不减
+        const fileTotal = selected.reduce((sum, part) => sum + Object.keys(part.manifest.imageFiles ?? {}).length + Object.keys(part.manifest.thumbnailFiles ?? {}).length, 0)
+        let filesDone = 0
+        for (const [idx, part] of selected.entries()) {
+          updateDataProgress(selected.length > 1 ? `读取备份（第 ${idx + 1} / ${selected.length} 个）` : '读取备份', filesDone, fileTotal, 'file')
+          const { manifest, files: zipFiles } = await readExportZip(new Uint8Array(await part.file.arrayBuffer()))
+          for (const [id, info] of Object.entries(manifest.imageFiles ?? {})) {
+            // 先计入当前文件，写到最后一个时进度到 100%
+            updateDataProgress('写入图片和缩略图', ++filesDone, fileTotal, 'file')
+            const dataUrl = readExportZipFileAsDataUrl(zipFiles, info.path)
+            if (!dataUrl) continue
+            await putImage({
+              id,
+              dataUrl,
+              createdAt: info.createdAt,
+              source: info.source,
+              width: info.width,
+              height: info.height,
+            })
+            cacheImage(id, dataUrl)
+            // 备份文件来自外部，只接受 http(s) 链接
+            if (isHttpUrl(info.sourceUrl)) {
+              const sourceUrl = info.sourceUrl
+              useStore.setState((s) => ({ imageSourceUrls: { ...s.imageSourceUrls, [id]: sourceUrl } }))
+            }
+            importedImageIds.push(id)
+          }
+
+          for (const [id, info] of Object.entries(manifest.thumbnailFiles ?? {})) {
+            updateDataProgress('写入图片和缩略图', ++filesDone, fileTotal, 'file')
+            const thumbnailDataUrl = readExportZipFileAsDataUrl(zipFiles, info.path)
+            if (!thumbnailDataUrl) continue
+            await putImageThumbnail({
+              id,
+              thumbnailDataUrl,
+              width: info.width,
+              height: info.height,
+              thumbnailVersion: info.thumbnailVersion,
+            })
+            cacheThumbnail(id, {
+              src: thumbnailDataUrl,
+              width: info.width,
+              height: info.height,
+              thumbnailVersion: info.thumbnailVersion,
+            })
+          }
+        }
+
+        updateDataProgress('写入任务和会话')
+        for (const task of importedTasks) {
+          await putTask(sanitizeIncomingTask(task))
+        }
+
+        const tasks = await getAllTasks()
+        const state = useStore.getState()
+        const importedFavoriteCollections = selected.flatMap((part) => part.manifest.favoriteCollections ?? [])
+        const mergedFavorites = mergeFavoriteCollections(state.favoriteCollections, importedFavoriteCollections)
+        const favoriteCollections = mergedFavorites.collections
+        const importedDefaultFavoriteCollectionId = selected
+          .map((part) => part.manifest.defaultFavoriteCollectionId)
+          .find((id) => id === null || favoriteCollections.some((collection) => collection.id === id))
+        const defaultFavoriteCollectionId = mergedFavorites.importedCollections.length
+          ? resolveDefaultFavoriteCollectionId(favoriteCollections, importedDefaultFavoriteCollectionId)
+          : state.defaultFavoriteCollectionId
+        const normalizedAgentConversations = normalizeAgentConversations(importedAgentConversations)
+          .filter((conversation) => !isEmptyAgentConversation(conversation))
+        await applyTaskDomainState({
+          tasks,
+          tasksToPut: [],
+          favoriteCollections,
+          defaultFavoriteCollectionId,
+          agentConversations: mergeImportedAgentConversations(state.agentConversations, normalizedAgentConversations),
+          draftSourceConversations: normalizedAgentConversations,
+          preferImportedActiveConversation: true,
+          importedImageIds,
+        })
+      }
+
+      if (settingsManifests.length) {
+        const providerIds = new Set(settingsManifests.flatMap((part) =>
+          part.manifest.settings?.customProviders?.map((provider) => provider.id) ?? [],
+        ))
+        const profileIds = new Set(settingsManifests.flatMap((part) =>
+          part.manifest.settings?.profiles?.map((profile) => profile.id) ?? [],
+        ))
+        syncPresetVisibility(
+          Array.from(profileIds, (id): [string, boolean] => [id, false]),
+          Array.from(providerIds, (id): [string, boolean] => [id, false]),
+        )
+        const current = useStore.getState()
+        const settings = settingsManifests.reduce(
+          (current, part) => mergeImportedSettings(current, part.manifest.settings, { preserveInternalIds: true, importPreferences: true }),
+          current.settings,
+        )
+        current.setSettings(settings)
+      }
+
+      let msg = '导入完成'
+      if (options.importTasks && hasTaskData) {
+        msg = `已导入 ${importedTasks.length} 个任务`
+      } else if (settingsManifests.length) {
+        msg = '配置已导入'
+      }
+
+      useStore.getState().showToast(msg, 'success')
+      return true
+    } catch (e) {
+      if (signal.aborted) {
+        useStore.getState().showToast('已取消导入', 'info')
+        return false
+      }
+      if (e instanceof ToastError) {
+        useStore.getState().showToast(e.message, 'error')
+        return false
+      }
+      console.error('importData failed', e)
+      const dialog = createErrorDialog('备份导入失败', e)
+      if (options.importConfig && e instanceof SettingsConflictError) {
+        dialog.message += '\n\n取消勾选「导入配置」后，仍可单独导入任务和图片。'
+      }
+      useStore.getState().setConfirmDialog(dialog)
       return false
+    } finally {
+      endDataProgress()
     }
-    if (e instanceof ToastError) {
-      useStore.getState().showToast(e.message, 'error')
-      return false
-    }
-    console.error('importData failed', e)
-    const dialog = createErrorDialog('备份导入失败', e)
-    if (options.importConfig && /与内置服务商冲突|与当前预置配置目标不一致/.test(dialog.message)) {
-      dialog.message += '\n\n取消勾选「导入配置」后，仍可单独导入任务和图片。'
-    }
-    useStore.getState().setConfirmDialog(dialog)
+  }, () => {
+    useStore.getState().showToast('正在进行数据操作，请稍后再试', 'error')
     return false
-  } finally {
-    endDataProgress()
-  }
+  })
 }
 
 export async function addImageFromFile(file: File): Promise<void> {

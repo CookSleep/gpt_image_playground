@@ -13,6 +13,8 @@ commands.allow = [
   "conversations_replace",
   "conversations_update",
   "image_get",
+  "image_meta",
+  "image_dimensions_update",
   "image_put",
   "image_delete",
   "images_clear",

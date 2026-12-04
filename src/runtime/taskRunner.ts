@@ -25,27 +25,27 @@ import {
 } from '../store/helpers'
 import { taskExecutions, taskRequestControllers, getTaskQueueCallbacks, stopTaskRequest, pauseTaskForRecovery } from './asyncRecovery'
 
-const openAIWatchdogTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const syncTaskWatchdogTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
-function isRunningOpenAITask(task: TaskRecord) {
+function isRunningSyncTask(task: TaskRecord) {
   return task.status === 'running' && (task.apiProvider ?? 'openai') !== 'fal' && !getTaskAsyncJob(task)
 }
 
-function clearOpenAIWatchdogTimer(taskId: string) {
-  const timer = openAIWatchdogTimers.get(taskId)
+function clearSyncTaskWatchdogTimer(taskId: string) {
+  const timer = syncTaskWatchdogTimers.get(taskId)
   clearTimeout(timer)
-  openAIWatchdogTimers.delete(taskId)
+  syncTaskWatchdogTimers.delete(taskId)
 }
 
 export function clearTaskExecution(taskId: string) {
-  clearOpenAIWatchdogTimer(taskId)
+  clearSyncTaskWatchdogTimer(taskId)
   stopTaskRequest(taskId)
   activeBatch?.taskIds.delete(taskId)
 }
 
-function failOpenAITaskIfStillRunning(taskId: string, error: string, now = Date.now()) {
+function failSyncTaskIfStillRunning(taskId: string, error: string, now = Date.now()) {
   const task = useStore.getState().tasks.find((item) => item.id === taskId)
-  if (!task || !isRunningOpenAITask(task)) return false
+  if (!task || !isRunningSyncTask(task)) return false
 
   updateTaskInStore(taskId, {
     ...createTaskErrorPatch(task, error, now),
@@ -55,19 +55,33 @@ function failOpenAITaskIfStillRunning(taskId: string, error: string, now = Date.
   return true
 }
 
-function scheduleOpenAIWatchdog(taskId: string, timeoutSeconds: number, profile?: TimeoutStreamingHintProfile | null) {
-  clearOpenAIWatchdogTimer(taskId)
+function scheduleSyncTaskWatchdog(taskId: string, timeoutSeconds: number, profile?: TimeoutStreamingHintProfile | null) {
+  clearSyncTaskWatchdogTimer(taskId)
   const task = useStore.getState().tasks.find((item) => item.id === taskId)
-  if (!task || !isRunningOpenAITask(task)) return
+  if (!task || !isRunningSyncTask(task)) return
 
   const timeoutMs = Math.max(0, timeoutSeconds * 1000)
   const remainingMs = Math.max(0, timeoutMs - (Date.now() - (task.startedAt ?? task.createdAt)))
   const timer = setTimeout(() => {
-    openAIWatchdogTimers.delete(taskId)
-    const failed = failOpenAITaskIfStillRunning(taskId, createOpenAITimeoutError(timeoutSeconds, profile))
-    if (failed && !isTaskHiddenByPrivacyMode(task)) useStore.getState().showToast('OpenAI 任务请求超时', 'error')
+    syncTaskWatchdogTimers.delete(taskId)
+    const failed = failSyncTaskIfStillRunning(taskId, createOpenAITimeoutError(timeoutSeconds, profile))
+    if (failed && !isTaskHiddenByPrivacyMode(task)) useStore.getState().showToast('任务请求超时', 'error')
   }, remainingMs)
-  openAIWatchdogTimers.set(taskId, timer)
+  syncTaskWatchdogTimers.set(taskId, timer)
+}
+
+function createMissingReusedProfileDialog(
+  reusedProfileName: string | null | undefined,
+  currentProfileName: string,
+  onConfirm: () => void,
+) {
+  return {
+    title: '找不到 API 配置',
+    message: `找不到复用任务所使用的 API 配置「${reusedProfileName || '未知配置'}」，要使用当前的 API 配置「${currentProfileName}」提交任务吗？`,
+    confirmText: '使用当前配置提交',
+    cancelText: '放弃提交',
+    action: onConfirm,
+  }
 }
 
 export interface SubmitInput {
@@ -99,15 +113,13 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
       if (options.useCurrentApiProfileWhenReusedMissing) {
         useStore.getState().setReusedTaskApiProfile(null)
       } else {
-        setConfirmDialog({
-          title: '找不到 API 配置',
-          message: `找不到复用任务所使用的 API 配置「${reusedTaskApiProfileName || '未知配置'}」，要使用当前的 API 配置「${activeProfile.name}」提交任务吗？`,
-          confirmText: '使用当前配置提交',
-          cancelText: '放弃提交',
-          action: () => {
+        setConfirmDialog(createMissingReusedProfileDialog(
+          reusedTaskApiProfileName,
+          activeProfile.name,
+          () => {
             void submitTask({ ...options, useCurrentApiProfileWhenReusedMissing: true })
           },
-        })
+        ))
         return []
       }
     } else {
@@ -328,7 +340,7 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
   taskRequestControllers.set(taskId, requestController)
   const taskProvider = activeProfile.provider
   if (taskProvider !== 'fal' && !prepared.output.request?.submit.taskIdPath && !prepared.output.concurrent) {
-    scheduleOpenAIWatchdog(taskId, activeProfile.timeout, activeProfile)
+    scheduleSyncTaskWatchdog(taskId, activeProfile.timeout, activeProfile)
   }
 
   try {
@@ -363,7 +375,7 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
       markupDataUrl,
       agent: task.sourceMode === 'agent',
       onResultReceived: () => {
-        if (taskExecutions.get(taskId) === execution) clearOpenAIWatchdogTimer(taskId)
+        if (taskExecutions.get(taskId) === execution) clearSyncTaskWatchdogTimer(taskId)
       },
       onPromptHintsPrepared: (promptHints) => {
         if (taskExecutions.get(taskId) !== execution) return
@@ -401,7 +413,7 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
       return
     }
     const partialImageIdsToClean = latestBeforeUpdate.streamPartialImageIds || []
-    clearOpenAIWatchdogTimer(taskId)
+    clearSyncTaskWatchdogTimer(taskId)
     useStore.getState().setTaskStreamPreview(taskId)
     updateTaskInStore(taskId, {
       ...fields,
@@ -430,7 +442,7 @@ async function executeTask(taskId: string, activeProfile: ApiProfile, requestSet
     }
   } catch (err) {
     if (taskExecutions.get(taskId) !== execution) return
-    clearOpenAIWatchdogTimer(taskId)
+    clearSyncTaskWatchdogTimer(taskId)
     const latestTask = useStore.getState().tasks.find((t) => t.id === taskId)
     if (!latestTask || latestTask.status !== 'running') return
     if (pauseTaskForRecovery(latestTask, err)) return
@@ -565,15 +577,13 @@ export async function reuseConfig(task: TaskRecord) {
     }
   })
   if (missingReusedProfile) {
-    setConfirmDialog({
-      title: '找不到 API 配置',
-      message: `找不到复用任务所使用的 API 配置「${taskProfileName}」，要使用当前的 API 配置「${currentProfile.name}」提交任务吗？`,
-      confirmText: '使用当前配置提交',
-      cancelText: '放弃提交',
-      action: () => {
+    setConfirmDialog(createMissingReusedProfileDialog(
+      taskProfileName,
+      currentProfile.name,
+      () => {
         void submitTask({ useCurrentApiProfileWhenReusedMissing: true })
       },
-    })
+    ))
     return
   }
 

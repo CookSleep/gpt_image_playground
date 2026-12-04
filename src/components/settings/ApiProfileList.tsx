@@ -3,8 +3,7 @@ import { createPortal } from 'react-dom'
 import type { ApiProfile, AppSettings } from '../../types'
 import { DEFAULT_DROPDOWN_MAX_HEIGHT, DROPDOWN_PANEL_CLASS, DROPDOWN_SCROLL_CLASS, getDropdownMaxHeight } from '../../lib/dropdown'
 import { getDefaultPresetProfileId, getPresetProfileIds, isPresetConfigDeletionPrevented, isPresetConfigOnlyEnabled } from '../../lib/presetConfig'
-import { getApiProfileDeleteBlock, newId, removeApiProfile } from '../../lib/settingsActions'
-import { recordSyncDeletion } from '../../lib/syncStateStorage'
+import { applyApiProfileDeletion, newId } from '../../lib/settingsActions'
 import { createDefaultOpenAIProfile, getApiProviderLabel, getDefaultApiProfileId } from '../../providers/profileConfig'
 import { useStore } from '../../store'
 import { normalizeSettings } from '../../store/settingsSchema'
@@ -252,11 +251,12 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
   }
 
   const deleteProfile = (id: string) => {
-    if (getApiProfileDeleteBlock(draft, id)) return
-    if (id === reusedTaskApiProfileId) setReusedTaskApiProfile(null)
-    if (presetProfileIds.has(id)) dismissPresetProfile(id)
-    commitSettings(removeApiProfile(draft, id))
-    void recordSyncDeletion('profiles', [id])
+    applyApiProfileDeletion(draft, id, {
+      reusedTaskApiProfileId,
+      clearReusedTaskApiProfile: () => setReusedTaskApiProfile(null),
+      dismissPresetProfile,
+      commit: commitSettings,
+    })
   }
 
   return (

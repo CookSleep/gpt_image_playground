@@ -6,7 +6,7 @@ import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from '../lib/devProxy'
 import { isTauri } from '../lib/platform'
 import { isPresetProfileLocked } from '../lib/presetConfig'
-import { isProfileApiProxyEligible, prepareSettingsForCommit } from '../lib/settingsActions'
+import { isProfileApiProxyEligible, isSameModelListConnection, prepareSettingsForCommit } from '../lib/settingsActions'
 import { splitModelList } from '../providers/profileConfig'
 import { builtinAdapters, findProviderAdapter } from '../providers/registry'
 import { useStore, type SettingsTab } from '../store'
@@ -66,15 +66,11 @@ export default function SettingsModal() {
     checked: Boolean(adapter?.features.apiProxy) && (apiProxyLocked || activeProfile.apiProxy),
   }
   // 拉取期间若切换连接，关闭旧目录；单独编辑模型列表仍可在保存时追加。
-  if (modelListProfile && (
-    modelListProfile.id !== activeProfile.id ||
-    modelListProfile.provider !== activeProfile.provider ||
-    modelListProfile.baseUrl !== activeProfile.baseUrl ||
-    modelListProfile.apiKey !== activeProfile.apiKey ||
-    modelListProfile.apiMode !== activeProfile.apiMode ||
-    JSON.stringify(modelListProfile.modelList) !== JSON.stringify(providerAdapter.customProvider?.modelList) ||
-    modelListProfile.apiProxy !== (proxy.available && proxy.checked)
-  )) {
+  if (modelListProfile && !isSameModelListConnection(modelListProfile, {
+    ...activeProfile,
+    apiProxy: proxy.available && proxy.checked,
+    modelList: providerAdapter.customProvider?.modelList,
+  })) {
     setModelListProfile(null)
   }
 

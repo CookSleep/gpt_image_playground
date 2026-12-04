@@ -7,7 +7,14 @@ import { getImageModelFields, resolveImageSpec, normalizeParamsForSettings } fro
 import { ensureImageCached } from './imageCache'
 import { installCliBridge } from './cliBridge'
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn(), submitTask: vi.fn(), dimensions: vi.fn(), removeTaskOutput: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  listen: vi.fn(),
+  submitTask: vi.fn(),
+  dimensions: vi.fn(),
+  removeTaskOutput: vi.fn(),
+  recordSyncDeletion: vi.fn(),
+}))
 let state: {
   appMode?: 'agent' | 'gallery'
   settings: AppSettings
@@ -15,9 +22,12 @@ let state: {
   imageSourceUrls: Record<string, string>
   inputImages: { id: string }[]
   tasks: TaskRecord[]
+  reusedTaskApiProfileId: string | null
   setParams: (patch: Partial<TaskParams>) => void
   setSettings: (settings: AppSettings) => void
-  setReusedTaskApiProfile: () => void
+  setReusedTaskApiProfile: (id: string | null) => void
+  dismissPresetProfile: (id: string) => void
+  dismissPresetProvider: (id: string) => void
 }
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke, isTauri: () => false }))
@@ -28,6 +38,7 @@ vi.mock('../providers/registry', async (importOriginal) => ({
 }))
 vi.mock('./networkProxy', () => ({ getProxySetting: async () => ({ mode: 'system', url: '' }), setProxySetting: vi.fn() }))
 vi.mock('./imageCache', () => ({ ensureImageCached: vi.fn(), ensureImageDimensionsCached: mocks.dimensions }))
+vi.mock('./syncStateStorage', () => ({ recordSyncDeletion: mocks.recordSyncDeletion }))
 vi.mock('../store', () => ({
   useStore: { getState: () => state },
   submitTask: mocks.submitTask,
@@ -48,9 +59,12 @@ beforeEach(() => {
     tasks: [],
     inputImages: [],
     imageSourceUrls: {},
+    reusedTaskApiProfileId: null,
     setParams: (patch) => { state.params = { ...state.params, ...patch } },
     setSettings: (settings) => { state.settings = settings },
-    setReusedTaskApiProfile: vi.fn(),
+    setReusedTaskApiProfile: vi.fn((id: string | null) => { state.reusedTaskApiProfileId = id }),
+    dismissPresetProfile: vi.fn(),
+    dismissPresetProvider: vi.fn(),
   }
   mocks.invoke.mockResolvedValue(undefined)
   mocks.listen.mockResolvedValue(() => {})
@@ -910,5 +924,46 @@ describe('CLI 参考图数量校验', () => {
     expect(reply.error).toContain(`最多支持 ${limit} 张参考图`)
     expect(mocks.submitTask).not.toHaveBeenCalled()
     expect(mocks.invoke.mock.calls.some(([cmd]) => cmd === 'cli_progress')).toBe(false)
+  })
+})
+
+describe('CLI API 配置与服务商管理', () => {
+  it('save_api_profile 支持修改 showInModelList 并拒绝不可写字段', async () => {
+    const enabled = await send('save_api_profile', { id: 'gpt', profile: { showInModelList: true } })
+    expect(enabled.error).toBeUndefined()
+    expect(enabled.result.data.showInModelList).toBe(true)
+    expect(state.settings.profiles.find((p) => p.id === 'gpt')?.showInModelList).toBe(true)
+
+    const disabled = await send('save_api_profile', { id: 'gpt', profile: { showInModelList: false } })
+    expect(disabled.error).toBeUndefined()
+    expect(state.settings.profiles.find((p) => p.id === 'gpt')?.showInModelList).toBeUndefined()
+
+    for (const field of ['id', 'isDefault', 'description', 'providerDrafts']) {
+      const rejected = await send('save_api_profile', { id: 'gpt', profile: { [field]: 'x' } })
+      expect(rejected.error).toContain(field)
+    }
+  })
+
+  it('delete_api_profile 清理复用状态并记录同步删除墓碑', async () => {
+    state.reusedTaskApiProfileId = 'seedream'
+    const reply = await send('delete_api_profile', { id: 'seedream' })
+    expect(reply.error).toBeUndefined()
+    expect(state.reusedTaskApiProfileId).toBeNull()
+    expect(state.settings.profiles.map((p) => p.id)).toEqual(['gpt'])
+    expect(state.settings.activeProfileId).toBe('gpt')
+    expect(mocks.recordSyncDeletion).toHaveBeenCalledWith('profiles', ['seedream'])
+  })
+
+  it('delete_custom_provider 切回 OpenAI 兼容接口并记录同步删除墓碑', async () => {
+    state.settings = normalizeSettings({
+      activeProfileId: 'custom',
+      profiles: [createDefaultOpenAIProfile({ id: 'custom', provider: 'custom-example', model: 'example-image', apiKey: 'test-key' })],
+      customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'generate' } }],
+    })
+    const reply = await send('delete_custom_provider', { id: 'custom-example' })
+    expect(reply.error).toBeUndefined()
+    expect(state.settings.customProviders).toEqual([])
+    expect(state.settings.profiles[0].provider).toBe('openai')
+    expect(mocks.recordSyncDeletion).toHaveBeenCalledWith('customProviders', ['custom-example'])
   })
 })

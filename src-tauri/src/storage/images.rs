@@ -311,7 +311,7 @@ impl Storage {
     /// 只更新仍存在的图片，避免异步解析完成后恢复已删除的记录。
     pub fn update_image_dimensions(&self, id: &str, width: i64, height: i64) -> Result<bool> {
         if width <= 0 || height <= 0 {
-            return Err(StorageError::new("invalid", "图片尺寸无效"));
+            return Err(StorageError::new("invalid_argument", "图片尺寸无效"));
         }
         let mut conn = self.lock();
         let tx = conn.transaction()?;

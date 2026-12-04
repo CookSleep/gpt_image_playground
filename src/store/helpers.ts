@@ -1,6 +1,7 @@
 import type { ApiMode, ApiProfile, AppSettings, TaskRecord } from '../types'
 import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './settingsSchema'
 import { getImageModelFamily, supportsResponsesApi } from '../domain/image/modelCatalog'
+import { isNetworkRecoverableError } from '../providers/httpTemplate'
 import { getProfileById } from '../providers/profileConfig'
 import { getTaskPromptText } from '../lib/promptImageMentions'
 import { storeImage, storeImageWithSize } from '../lib/db'
@@ -15,7 +16,7 @@ import { getReferencedImageIds } from '../lib/imageReferences'
 import { FetchConnectError, isTauri } from '../lib/platform'
 import { isPrivacyHiddenTask } from '../lib/privacyMode'
 import {
-  activeBatch, deleteStoredImageIfUnreferenced,
+  activeBatch, deleteStoredImage,
   countSuccessfulOutputImages, isAgentTask, SUPPORT_PROMPT_IMAGE_THRESHOLD, useStore, type AppState,
 } from './state'
 import { putTask } from './persistence'
@@ -155,12 +156,7 @@ export function getTaskApiProfileName(task: TaskRecord) {
   return task.apiProfileName || task.apiModel || '未知配置'
 }
 
-export function isNetworkRecoverableError(err: unknown) {
-  if (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError') return true
-  if (err instanceof FetchConnectError) return true
-  const message = err instanceof Error ? err.message : String(err)
-  return /abort|network|failed to fetch|fetch failed|load failed|timeout|连接|断开|中断/i.test(message)
-}
+export { isNetworkRecoverableError }
 
 function isApiRequestNetworkError(err: unknown): boolean {
   if (err instanceof FetchConnectError) return true
@@ -226,15 +222,56 @@ export function getRawErrorPayload(err: unknown): Pick<Partial<TaskRecord>, 'raw
   }
 }
 
-export async function deleteUnreferencedImageIds(imageIds: Iterable<string>) {
+function createReferencedImageIdsReader() {
+  let lastTasks: AppState['tasks'] | undefined
+  let lastInputImages: AppState['inputImages'] | undefined
+  let lastGalleryDraft: AppState['galleryInputDraft'] | undefined
+  let lastAgentDrafts: AppState['agentInputDrafts'] | undefined
+  let lastConversations: AppState['agentConversations'] | undefined
+  let lastPrivacyMode: AppState['privacyMode'] | undefined
+  let ids: Set<string> | null = null
+
+  return () => {
+    const state = useStore.getState()
+    if (
+      ids
+      && lastTasks === state.tasks
+      && lastInputImages === state.inputImages
+      && lastGalleryDraft === state.galleryInputDraft
+      && lastAgentDrafts === state.agentInputDrafts
+      && lastConversations === state.agentConversations
+      && lastPrivacyMode === state.privacyMode
+    ) {
+      return ids
+    }
+    lastTasks = state.tasks
+    lastInputImages = state.inputImages
+    lastGalleryDraft = state.galleryInputDraft
+    lastAgentDrafts = state.agentInputDrafts
+    lastConversations = state.agentConversations
+    lastPrivacyMode = state.privacyMode
+    ids = getReferencedImageIds(state)
+    return ids
+  }
+}
+
+export async function deleteUnreferencedImageIds(
+  imageIds: Iterable<string>,
+  options?: { onError?: (imageId: string, err: unknown) => void },
+) {
   const candidates = Array.from(new Set(Array.from(imageIds).filter(Boolean)))
   if (candidates.length === 0) return
 
-  const stillUsed = getReferencedImageIds(useStore.getState())
+  const getStillUsed = createReferencedImageIdsReader()
 
   for (const imgId of candidates) {
-    if (stillUsed.has(imgId)) continue
-    await deleteStoredImageIfUnreferenced(imgId)
+    if (getStillUsed().has(imgId)) continue
+    try {
+      await deleteStoredImage(imgId)
+    } catch (err) {
+      if (!options?.onError) throw err
+      options.onError(imgId, err)
+    }
   }
 }
 

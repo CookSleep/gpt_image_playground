@@ -1,5 +1,7 @@
 import type { AgentRound, ResponsesOutputItem, TaskRecord } from '../types'
-import { collectWebSearchCalls, getAgentRoundOutputItems, getWebSearchStatusForCalls, type AgentWebSearchStatus } from './agentWebSearch'
+import { parseBatchImageCallArguments } from './agentApi'
+import { getAgentRoundResponseOutput } from './agentResponseState'
+import { collectWebSearchCalls, getWebSearchStatusForCalls, type AgentWebSearchStatus } from './agentWebSearch'
 import { AGENT_STOPPED_MESSAGE } from './taskState'
 
 export type AgentAssistantBlock =
@@ -38,17 +40,7 @@ function taskMatchesImageOutputItem(task: TaskRecord, item: ResponsesOutputItem)
 
 function getBatchImageCount(item: ResponsesOutputItem) {
   if (item.type !== 'function_call' || item.name !== 'generate_image_batch' || !item.arguments) return 0
-  try {
-    const parsed = JSON.parse(item.arguments) as { images?: unknown }
-    if (!Array.isArray(parsed.images)) return 0
-    return parsed.images.filter((value) => {
-      if (!value || typeof value !== 'object') return false
-      const prompt = (value as Record<string, unknown>).prompt
-      return typeof prompt === 'string' && Boolean(prompt.trim())
-    }).length
-  } catch {
-    return 0
-  }
+  return parseBatchImageCallArguments(item.arguments)?.length ?? 0
 }
 
 function getTextFromOutputItem(item: ResponsesOutputItem) {
@@ -65,7 +57,7 @@ function getTextFromOutputItem(item: ResponsesOutputItem) {
 }
 
 export function getAgentAssistantBlocks(round: AgentRound | null, taskSlots: AgentRoundTaskSlot[], allTasks: TaskRecord[], hasText: boolean): AgentAssistantBlock[] {
-  const outputItems = getAgentRoundOutputItems(round, allTasks)
+  const outputItems = getAgentRoundResponseOutput(round, allTasks) ?? []
   const slotIds = new Set<string>()
   const uniqueTaskSlots = taskSlots.filter((slot) => {
     if (slotIds.has(slot.taskId)) return false

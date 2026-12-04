@@ -1,6 +1,5 @@
-import type { AgentRound, ResponsesApiResponse, ResponsesOutputItem, TaskRecord } from '../types'
+import type { ResponsesOutputItem } from '../types'
 import { isRecord } from './isRecord'
-import { normalizeResponsesOutputItems } from './responsesOutputState'
 
 export interface AgentWebSearchCallSummary {
   id?: string
@@ -49,23 +48,4 @@ export function getWebSearchStatusForCalls(calls: AgentWebSearchCallSummary[]): 
     text: completed ? '完成搜索' : getRunningStatusText(latestCall.actionType),
     completed,
   }
-}
-
-export function getAgentRoundOutputItems(round: AgentRound | null, tasks: TaskRecord[]): ResponsesOutputItem[] {
-  if (!round) return []
-  if (round.responseOutput?.length) return round.responseOutput
-
-  for (const taskId of round.outputTaskIds) {
-    const task = tasks.find((item) => item.id === taskId)
-    if (!task?.rawResponsePayload) continue
-    try {
-      const payload = JSON.parse(task.rawResponsePayload) as ResponsesApiResponse
-      const output = normalizeResponsesOutputItems(payload.output)
-      if (output.length) return output
-    } catch {
-      continue
-    }
-  }
-
-  return []
 }

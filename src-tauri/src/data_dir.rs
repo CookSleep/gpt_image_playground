@@ -973,7 +973,7 @@ fn startup(
     }
     match lock(base) {
         // ERROR_SHARING_VIOLATION：同时启动的另一个实例正在迁移并显示进度，本实例直接退出
-        Err(err) if err.raw_os_error() == Some(32) => std::process::exit(0),
+        Err(err) if cfg!(windows) && err.raw_os_error() == Some(32) => std::process::exit(0),
         Err(err) => {
             let _ = fs::remove_file(base.join(PENDING));
             notices.extend(notice(

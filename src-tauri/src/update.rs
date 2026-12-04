@@ -292,7 +292,7 @@ pub async fn update_download<R: Runtime>(
             log::warn!("保存更新包失败：{err}");
             save_error(err)
         })?;
-    *DOWNLOADED.lock().unwrap() = Some(update);
+    *DOWNLOADED.lock().unwrap_or_else(|err| err.into_inner()) = Some(update);
     Ok(())
 }
 
@@ -310,7 +310,7 @@ pub async fn update_install<R: Runtime>(app: AppHandle<R>) -> Result<(), String>
         .ok_or("本地安装包已失效，请重新下载")?;
     let cached = DOWNLOADED
         .lock()
-        .unwrap()
+        .unwrap_or_else(|err| err.into_inner())
         .clone()
         .filter(|update| parse_version(&update.version) == parse_version(&meta.version));
     let update = match cached {

@@ -4,7 +4,13 @@ import { createJSONStorage, persist } from 'zustand/middleware'
 import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, BatchProgress, PresetConfig, AppMode, SyncConfig, TaskParams, InputImage, MaskDraft, LightboxContext, SketchBoardRequest, TaskRecord, FavoriteCollection } from '../types'
 import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SYNC_CONFIG, normalizeSyncConfig } from '../lib/syncConfig'
-import { DEFAULT_SETTINGS, getAgentImageApiProfile, getAgentTextApiProfile, normalizeSettings } from './settingsSchema'
+import {
+  DEFAULT_SETTINGS,
+  getAgentImageApiProfile,
+  getAgentTextApiProfile,
+  LEGACY_ACTIVE_PROFILE_SETTING_KEYS,
+  normalizeSettings,
+} from './settingsSchema'
 import { isAgentTextApiProfile, validateApiProfile } from '../providers/profileConfig'
 import { enforcePresetConfigPolicy, isPresetProviderDeletionPrevented } from '../lib/presetConfig'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
@@ -95,23 +101,6 @@ export function getAgentProfileValidationError(settings: AppSettings, textProfil
   }
 
   return null
-}
-
-export function mergeImportedAgentConversations(current: AgentConversation[], imported: AgentConversation[]) {
-  const merged = [...current]
-  const indexes = new Map(merged.map((conversation, index) => [conversation.id, index]))
-
-  for (const conversation of imported) {
-    const index = indexes.get(conversation.id)
-    if (index == null) {
-      indexes.set(conversation.id, merged.length)
-      merged.push(conversation)
-    } else {
-      merged[index] = conversation
-    }
-  }
-
-  return merged
 }
 
 export function createAgentConversation(now = Date.now()): AgentConversation {
@@ -392,11 +381,15 @@ export function forgetImageSourceUrl(imageId: string) {
   })
 }
 
-export async function deleteStoredImageIfUnreferenced(imageId: string) {
-  if (getReferencedImageIds(useStore.getState()).has(imageId)) return
+export async function deleteStoredImage(imageId: string) {
   await deleteImage(imageId)
   deleteImageCacheEntry(imageId)
   forgetImageSourceUrl(imageId)
+}
+
+export async function deleteStoredImageIfUnreferenced(imageId: string) {
+  if (getReferencedImageIds(useStore.getState()).has(imageId)) return
+  await deleteStoredImage(imageId)
 }
 
 export async function deleteImageIfUnreferenced(imageId: string) {
@@ -538,34 +531,23 @@ export const useStore = create<AppState>()(
       setSettings: (s) => set((st) => {
         const previous = normalizeSettings(st.settings)
         const incoming = s as Partial<AppSettings>
-        const hasLegacyOverrides =
-          incoming.baseUrl !== undefined ||
-          incoming.apiKey !== undefined ||
-          incoming.model !== undefined ||
-          incoming.timeout !== undefined ||
-          incoming.apiMode !== undefined ||
-          incoming.codexCli !== undefined ||
-          incoming.apiProxy !== undefined ||
-          incoming.streamImages !== undefined ||
-          incoming.streamPartialImages !== undefined
+        const hasLegacyOverrides = LEGACY_ACTIVE_PROFILE_SETTING_KEYS.some((key) => incoming[key] !== undefined)
         const merged = normalizeSettings({ ...previous, ...incoming })
         if (hasLegacyOverrides && incoming.profiles === undefined) {
-          merged.profiles = merged.profiles.map((profile) =>
-            profile.id === merged.activeProfileId
-              ? {
-                  ...profile,
-                  baseUrl: incoming.baseUrl ?? profile.baseUrl,
-                  apiKey: incoming.apiKey ?? profile.apiKey,
-                  model: incoming.model ?? profile.model,
-                  timeout: incoming.timeout ?? profile.timeout,
-                  apiMode: incoming.apiMode === 'images' || incoming.apiMode === 'responses' ? incoming.apiMode : profile.apiMode,
-                  codexCli: incoming.codexCli ?? profile.codexCli,
-                  apiProxy: incoming.apiProxy ?? profile.apiProxy,
-                  streamImages: incoming.streamImages ?? profile.streamImages,
-                  streamPartialImages: incoming.streamPartialImages ?? profile.streamPartialImages,
-                }
-              : profile,
-          )
+          merged.profiles = merged.profiles.map((profile) => {
+            if (profile.id !== merged.activeProfileId) return profile
+            const next = { ...profile }
+            for (const key of LEGACY_ACTIVE_PROFILE_SETTING_KEYS) {
+              const value = incoming[key]
+              if (value === undefined) continue
+              if (key === 'apiMode') {
+                if (value === 'images' || value === 'responses') next.apiMode = value
+              } else {
+                Object.assign(next, { [key]: value })
+              }
+            }
+            return next
+          })
         }
         const effectiveDismissedPresetProviderIds = st.dismissedPresetProviderIds.filter((id) =>
           !isPresetProviderDeletionPrevented(id, previous.profiles),

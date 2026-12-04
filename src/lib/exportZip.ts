@@ -3,6 +3,7 @@ import { strFromU8, strToU8, type AsyncUnzipOptions, unzip, zip } from 'fflate'
 import type { AgentConversation, AppSettings, ExportData, FavoriteCollection, StoredImage, StoredImageThumbnail, TaskRecord } from '../types'
 import { bytesToDataUrl, dataUrlToBytes } from './dataUrl'
 import { getNumberedFileNameBase, sanitizeFileNamePart } from './exportFileName'
+import { addTaskReferencedImageIds, getTaskImageIdsByRole, TASK_IMAGE_ROLES, type TaskImageRole } from './imageReferences'
 
 type ZipFiles = Record<string, Uint8Array | [Uint8Array, { mtime: Date; level?: 0 }]>
 
@@ -294,18 +295,23 @@ export function readExportZipFileAsDataUrl(files: Record<string, Uint8Array>, pa
   return bytesToDataUrl(bytes, path)
 }
 
+const TASK_IMAGE_ROLE_SUFFIX: Record<TaskImageRole, string> = {
+  output: '',
+  orig: '-orig',
+  partial: '-partial',
+  input: '-input',
+  maskTarget: '-mask-target',
+  mask: '-mask',
+  markup: '-markup',
+}
+
 function getImageCreatedAtFallback(tasks: TaskRecord[]) {
   const imageCreatedAtFallback = new Map<string, number>()
 
   for (const task of tasks) {
-    for (const id of [
-      ...(task.inputImageIds || []),
-      ...(task.maskImageId ? [task.maskImageId] : []),
-      ...(task.outputImages || []),
-      ...(task.transparentOriginalImages || []),
-      ...(task.streamPartialImageIds || []),
-    ]) {
-      if (!id) continue
+    const taskImageIds = new Set<string>()
+    addTaskReferencedImageIds(taskImageIds, task)
+    for (const id of taskImageIds) {
       const prev = imageCreatedAtFallback.get(id)
       if (prev == null || task.createdAt < prev) imageCreatedAtFallback.set(id, task.createdAt)
     }
@@ -317,12 +323,11 @@ function getImageCreatedAtFallback(tasks: TaskRecord[]) {
 function getImageFileNameBases(tasks: TaskRecord[]) {
   const bases = new Map<string, string>()
 
-  for (const task of tasks) addImageFileNameBases(bases, task.outputImages || [], `task-${task.id}`)
-  for (const task of tasks) addImageFileNameBases(bases, task.transparentOriginalImages || [], `task-${task.id}-orig`)
-  for (const task of tasks) addImageFileNameBases(bases, task.streamPartialImageIds || [], `task-${task.id}-partial`)
-  for (const task of tasks) addImageFileNameBases(bases, task.inputImageIds || [], `task-${task.id}-input`)
-  for (const task of tasks) {
-    if (task.maskImageId && !bases.has(task.maskImageId)) bases.set(task.maskImageId, `task-${task.id}-mask`)
+  for (const role of TASK_IMAGE_ROLES) {
+    const suffix = TASK_IMAGE_ROLE_SUFFIX[role]
+    for (const task of tasks) {
+      addImageFileNameBases(bases, getTaskImageIdsByRole(task, role), `task-${task.id}${suffix}`)
+    }
   }
 
   return bases

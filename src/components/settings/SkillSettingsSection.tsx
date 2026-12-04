@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { invoke } from '@tauri-apps/api/core'
 import { useTooltip } from '../../hooks/useTooltip'
 import type { SkillInfo, SkillTarget } from '../../types'
+import { getSkillInfo, installSkill, openSkillDir, removeSkill } from '../../lib/tauriSkill'
 import { useStore } from '../../store'
 import { CheckIcon, ClaudeCodeIcon, CodexIcon, FolderIcon } from '../icons'
 import ViewportTooltip from '../ViewportTooltip'
@@ -51,7 +51,7 @@ export default function SkillSettingsSection() {
   const [busy, setBusy] = useState('')
 
   const load = useCallback(() => {
-    invoke<SkillInfo>('skill_info').then(
+    getSkillInfo().then(
       (i) => {
         setInfo(i)
         setError('')
@@ -65,22 +65,22 @@ export default function SkillSettingsSection() {
 
   useEffect(load, [load])
 
-  const act = (key: string, cmd: string, args: Record<string, string>, done: string) => {
+  const act = (key: string, action: () => Promise<SkillInfo>, label: string, done: string) => {
     setBusy(key)
-    invoke<SkillInfo>(cmd, args)
+    action()
       .then((i) => {
         setInfo(i)
         showToast(done, 'success')
       })
       .catch((err) => {
-        console.warn(`${cmd} 失败：`, err)
+        console.warn(`${label} 失败：`, err)
         showToast(typeof err === 'string' ? err : '操作失败，请重试', 'error')
       })
       .finally(() => setBusy(''))
   }
 
   const openDir = () => {
-    invoke('skill_open_dir').catch((err) => {
+    openSkillDir().catch((err) => {
       console.warn('打开 Skill 文件夹失败：', err)
       showToast(typeof err === 'string' ? err : '无法打开 Skill 所在的文件夹', 'error')
     })
@@ -109,12 +109,12 @@ export default function SkillSettingsSection() {
                   </span>
                 )}
                 {(s.state === 'absent' || s.state === 'outdated') && (
-                  <button type="button" className={SMALL_BUTTON} disabled={busy === key} onClick={() => act(key, 'skill_install', { target: s.id }, s.state === 'absent' ? '已安装' : '已更新')}>
+                  <button type="button" className={SMALL_BUTTON} disabled={busy === key} onClick={() => act(key, () => installSkill(s.id), 'skill_install', s.state === 'absent' ? '已安装' : '已更新')}>
                     {s.state === 'absent' ? '安装' : '更新'}
                   </button>
                 )}
                 {(s.state === 'added' || s.state === 'outdated') && (
-                  <button type="button" className={SMALL_BUTTON} disabled={busy === key} onClick={() => act(key, 'skill_remove', { target: s.id }, '已移除')}>
+                  <button type="button" className={SMALL_BUTTON} disabled={busy === key} onClick={() => act(key, () => removeSkill(s.id), 'skill_remove', '已移除')}>
                     移除
                   </button>
                 )}

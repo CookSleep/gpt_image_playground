@@ -245,4 +245,55 @@ describe('exportZip', () => {
     expect(plan).toEqual([{ imageIds: [], tasks: [], agentConversations: [], includeBaseData: true }])
   })
 
+  it('names and timestamps maskTargetImageId and markupImageId from task metadata', async () => {
+    const task: TaskRecord = {
+      id: 'task-mask',
+      prompt: '提示词',
+      params: {} as TaskParams,
+      inputImageIds: ['img-input'],
+      maskTargetImageId: 'img-mask-target-only',
+      maskImageId: 'img-mask',
+      markupImageId: 'img-markup',
+      outputImages: ['img-output'],
+      status: 'done',
+      error: null,
+      createdAt: 1700000000500,
+      finishedAt: 1700000000800,
+      elapsed: 300,
+    }
+    const images: StoredImage[] = [
+      { id: 'img-input', dataUrl: 'data:image/png;base64,AAECAw==' },
+      { id: 'img-mask-target-only', dataUrl: 'data:image/png;base64,BAUGBw==' },
+      { id: 'img-mask', dataUrl: 'data:image/png;base64,CAkKCw==' },
+      { id: 'img-markup', dataUrl: 'data:image/png;base64,DA0ODw==' },
+      { id: 'img-output', dataUrl: 'data:image/png;base64,EBESEx==' },
+    ]
+    const { manifest } = await buildExportZip({
+      options: { exportConfig: false, exportTasks: true },
+      exportedAt: 1700000099999,
+      settings: DEFAULT_SETTINGS,
+      tasks: [task],
+      images,
+      thumbnailsByImageId: new Map(),
+      favoriteCollections: [],
+      defaultFavoriteCollectionId: null,
+      agentConversations: [],
+    })
+
+    expect(manifest.imageFiles?.['img-mask-target-only']).toMatchObject({
+      path: 'images/task-task-mask-mask-target.png',
+      createdAt: 1700000000500,
+    })
+    expect(manifest.imageFiles?.['img-markup']).toMatchObject({
+      path: 'images/task-task-mask-markup.png',
+      createdAt: 1700000000500,
+    })
+    expect(manifest.imageFiles?.['img-mask']).toMatchObject({
+      path: 'images/task-task-mask-mask.png',
+      createdAt: 1700000000500,
+    })
+    expect(manifest.imageFiles?.['img-input']?.path).toBe('images/task-task-mask-input.png')
+    expect(manifest.imageFiles?.['img-output']?.path).toBe('images/task-task-mask.png')
+  })
+
 })

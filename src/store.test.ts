@@ -6,8 +6,8 @@ import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './stor
 import type { AgentConversation, ExportData, StoredImage, StoredImageThumbnail, TaskRecord } from './types'
 import { prepareImageRequest } from './domain/image'
 import { getSelectedImageMentionLabel } from './lib/promptImageMentions'
-import { hasActiveDataOperations, hasInterruptibleOperations, trackDataTransfer } from './lib/dataOperations'
-import { cancelDataProgress, useDataProgress } from './lib/dataProgress'
+import { hasActiveDataOperations, hasInterruptibleOperations, runExclusiveDataOperation, trackDataTransfer } from './lib/dataOperations'
+import { cancelDataProgress, useDataProgress, useSettingsDataTransfer } from './lib/dataProgress'
 import { deleteAgentRoundFromConversation, getActiveAgentRounds, getAgentConversationTaskIds, getAgentRoundTaskIds, normalizeAgentConversations, remapAgentRoundMentionsForPathChange } from './lib/agentConversationState'
 import { buildAgentApiInput } from './lib/agentInputBuilder'
 import { collectAgentRoundOutputImageSlots } from './lib/agentImageReferences'
@@ -240,6 +240,30 @@ describe('data operation locking', () => {
       }],
     })])).toBe(true)
     expect(hasActiveDataOperations([task()], [])).toBe(false)
+    expect(hasActiveDataOperations([task()], [], { total: 2, started: 1, finished: 0 })).toBe(true)
+  })
+
+  it('guards exclusive data operations and always resets transfer mode', async () => {
+    const gate = deferred<void>()
+    let busyCount = 0
+    const first = runExclusiveDataOperation('export', async () => {
+      expect(useSettingsDataTransfer.getState().mode).toBe('export')
+      expect(hasInterruptibleOperations([], [], null)).toBe(true)
+      await gate.promise
+      return 'done'
+    }, () => 'busy')
+
+    const second = await runExclusiveDataOperation('import', async () => 'unexpected', () => {
+      busyCount++
+      return 'busy'
+    })
+    expect(second).toBe('busy')
+    expect(busyCount).toBe(1)
+
+    gate.resolve()
+    expect(await first).toBe('done')
+    expect(useSettingsDataTransfer.getState().mode).toBeNull()
+    expect(hasInterruptibleOperations([], [], null)).toBe(false)
   })
 
   it('closing the client only warns about work that cannot resume after restart', async () => {
@@ -7629,6 +7653,7 @@ describe('task failure notification', () => {
       await vi.waitFor(() => expect(callImageApi).toHaveBeenCalledOnce())
       await vi.advanceTimersByTimeAsync(1000)
       expect(useStore.getState().tasks[0]).toMatchObject({ status: 'error' })
+      expect(useStore.getState().showToast).toHaveBeenCalledWith('任务请求超时', 'error')
       request.reject(new Error('late failure'))
       await vi.advanceTimersByTimeAsync(0)
 

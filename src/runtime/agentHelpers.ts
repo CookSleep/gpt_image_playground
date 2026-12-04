@@ -285,18 +285,6 @@ export async function resolveAgentReferenceImages(
   return { imageIds, dataUrls, sourceUrls, referenceIds }
 }
 
-export function parseSingleImageCallArguments(args: string) {
-  try {
-    const parsed = JSON.parse(args) as Record<string, unknown>
-    const prompt = typeof parsed.prompt === 'string' ? parsed.prompt.trim() : ''
-    if (!prompt) return null
-    const id = typeof parsed.id === 'string' && parsed.id.trim() ? parsed.id.trim() : 'image'
-    return { id, prompt }
-  } catch {
-    return null
-  }
-}
-
 export function scrubAgentOutputPayloadsForDeletedTasks(deletedTasks: TaskRecord[]) {
   const deletedByRound = new Map<string, TaskRecord[]>()
   const deletedWidths = new Map(deletedTasks.map((task) => [task.id, getAgentTaskImageSlots(task).length]))

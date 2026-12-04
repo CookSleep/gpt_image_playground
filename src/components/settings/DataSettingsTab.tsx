@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import type { AppSettings } from '../../types'
-import { hasActiveDataOperations, trackDataTransfer } from '../../lib/dataOperations'
+import { hasActiveDataOperations } from '../../lib/dataOperations'
 import { useSettingsDataTransfer } from '../../lib/dataProgress'
 import { isTauri } from '../../lib/platform'
 import { isPresetConfigOnlyEnabled } from '../../lib/presetConfig'
@@ -30,7 +30,7 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
   const syncEnabled = useStore((s) => s.syncConfig.enabled)
-  const hasRunningOperations = useStore((s) => hasActiveDataOperations(s.tasks, s.agentConversations))
+  const hasRunningOperations = useStore((s) => hasActiveDataOperations(s.tasks, s.agentConversations, s.batchProgress))
   const importInputRef = useRef<HTMLInputElement>(null)
   const dataTransferMode = useSettingsDataTransfer((s) => s.mode)
   const isExportingData = dataTransferMode === 'export'
@@ -45,12 +45,7 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
       showToast('有任务正在进行，完成或停止后再导出', 'error')
       return
     }
-    useSettingsDataTransfer.setState({ mode: 'export' })
-    try {
-      await trackDataTransfer(() => exportData({ exportConfig: options.exportConfig, exportTasks: options.exportTasks }))
-    } finally {
-      useSettingsDataTransfer.setState({ mode: null })
-    }
+    await exportData({ exportConfig: options.exportConfig, exportTasks: options.exportTasks })
   }
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -61,29 +56,15 @@ export default function DataSettingsTab({ draft, options, onOptionsChange, onRel
         e.target.value = ''
         return
       }
-      useSettingsDataTransfer.setState({ mode: 'import' })
-      try {
-        const imported = await trackDataTransfer(() => importData(files, { importConfig, importTasks: options.importTasks }))
-        if (imported) onReloadSettings()
-      } finally {
-        useSettingsDataTransfer.setState({ mode: null })
-      }
+      const imported = await importData(files, { importConfig, importTasks: options.importTasks })
+      if (imported) onReloadSettings()
     }
     e.target.value = ''
   }
 
   const handleClearAllData = async () => {
-    if (useSettingsDataTransfer.getState().mode) {
-      showToast('正在进行数据操作，请稍后再试', 'error')
-      return
-    }
-    useSettingsDataTransfer.setState({ mode: 'clear' })
-    try {
-      await trackDataTransfer(() => clearData({ clearConfig: options.clearConfig, clearTasks: options.clearTasks }))
-      onReloadSettings()
-    } finally {
-      useSettingsDataTransfer.setState({ mode: null })
-    }
+    const cleared = await clearData({ clearConfig: options.clearConfig, clearTasks: options.clearTasks })
+    if (cleared) onReloadSettings()
   }
 
   return (

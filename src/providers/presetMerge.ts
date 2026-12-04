@@ -1,7 +1,13 @@
 import type { ApiProfile, AppSettings, CustomProviderDefinition, PresetAgentConfig, PresetConfig } from '../types'
 import { hasSameProfileTarget } from '../lib/defaultApiUrl'
 import { isRecord } from '../lib/isRecord'
-import { normalizeSettings } from '../store/settingsSchema'
+import {
+  LOCAL_ONLY_SETTING_KEYS,
+  normalizeSettings,
+  pickSettingFields,
+  stripProfileDefaultFlag,
+  SYNC_PREFERENCE_SETTING_KEYS,
+} from '../store/settingsSchema'
 import { getCustomProviderDedupKey, getCustomProviderIds, mergeImportedCustomProviders, validateCustomProviderIds } from './customProviderSchema'
 import { normalizeDeploymentProfileEntries, normalizePresetAgent, validateDeploymentProviderIds } from './providerImport'
 import { createImportedProfileId, getApiProfileConnectionKey, getApiProfileContentKey, getApiProfileDedupKey, hasOnlyDefaultProfiles } from './profileConfig'
@@ -48,23 +54,15 @@ export function mergeImportedSettings(
   const normalizedImported = normalizeSettings(importedSettings)
   const imported = normalizeSettings({
     ...normalizedImported,
-    profiles: normalizedImported.profiles.map((profile) => ({
-      ...profile,
-      isDefault: undefined,
-    })),
+    profiles: normalizedImported.profiles.map(stripProfileDefaultFlag),
   })
 
   const rawImported = isRecord(importedSettings) ? importedSettings : {}
   const pickPresentPreferences = (source: Record<string, unknown>, normalized: AppSettings): Partial<AppSettings> => {
-    const excluded = new Set([
-      'baseUrl', 'apiKey', 'model', 'timeout', 'apiMode', 'codexCli', 'apiProxy',
-      'streamImages', 'streamPartialImages', 'profiles', 'customProviders',
-      'activeProfileId', 'saveLocationMode', 'writeLogFile',
-    ])
     const patch: Record<string, unknown> = {}
-    for (const key of Object.keys(source)) {
-      if (excluded.has(key) || source[key] === undefined) continue
-      if (key in normalized) patch[key] = normalized[key as keyof AppSettings]
+    for (const key of SYNC_PREFERENCE_SETTING_KEYS) {
+      if (key === 'activeProfileId' || source[key] === undefined) continue
+      patch[key] = normalized[key]
     }
     return patch as Partial<AppSettings>
   }
@@ -77,8 +75,7 @@ export function mergeImportedSettings(
           customProviders: imported.customProviders,
           profiles: imported.profiles,
           activeProfileId: imported.activeProfileId,
-          saveLocationMode: current.saveLocationMode,
-          writeLogFile: current.writeLogFile,
+          ...pickSettingFields(current, LOCAL_ONLY_SETTING_KEYS),
         })
       : imported
   }
@@ -105,8 +102,7 @@ export function mergeImportedSettings(
     ? {
         ...current,
         ...pickPresentPreferences(rawImported, imported),
-        saveLocationMode: current.saveLocationMode,
-        writeLogFile: current.writeLogFile,
+        ...pickSettingFields(current, LOCAL_ONLY_SETTING_KEYS),
       }
     : current
 
@@ -244,7 +240,7 @@ export function mergePresetImportedSettings(
         let id = base
         for (let suffix = 2; usedIds.has(id); suffix++) id = `${base}-${suffix}`
         usedIds.add(id)
-        movedProfiles.set(matched.id, { ...matched, id, isDefault: undefined })
+        movedProfiles.set(matched.id, stripProfileDefaultFlag({ ...matched, id }))
         return importedProfile
       }
     }
@@ -276,7 +272,7 @@ export function mergePresetImportedSettings(
     : [
         ...current.profiles
           .filter((profile) => !removableProfileIds.has(profile.id))
-          .map((profile) => movedProfiles.get(profile.id) ?? nextProfilesById.get(profile.id) ?? (profile.isDefault ? { ...profile, isDefault: undefined } : profile)),
+          .map((profile) => movedProfiles.get(profile.id) ?? nextProfilesById.get(profile.id) ?? stripProfileDefaultFlag(profile)),
         ...nextProfiles.filter((profile) => movedProfiles.has(profile.id) || !currentProfilesById.has(profile.id)),
       ]
   const retainedProviders = current.customProviders

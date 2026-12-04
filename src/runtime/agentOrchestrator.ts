@@ -1,5 +1,4 @@
 import type { AgentMessage, AgentRound, ApiProfile, AppSettings, ResponsesOutputItem, TaskParams, TaskRecord } from '../types'
-import { DEFAULT_AGENT_MAX_TOOL_ROUNDS } from '../types'
 import { useStore, genId, getAgentProfileValidationError, createAgentConversationTitle } from '../store/state'
 import { putTask } from '../store/persistence'
 import {
@@ -7,12 +6,12 @@ import {
   getRawErrorPayload, getApiRequestNetworkErrorHint, isConversationHiddenByPrivacyMode, showTaskCompletionNotification,
 } from '../store/helpers'
 import { getTaskQueueCallbacks, pauseTaskForRecovery, taskRequestControllers } from './asyncRecovery'
-import { createSettingsForApiProfile, getAgentImageApiProfile, getAgentTextApiProfile, normalizeSettings } from '../store/settingsSchema'
+import { createSettingsForApiProfile, getAgentImageApiProfile, getAgentTextApiProfile, normalizeAgentMaxToolRounds, normalizeSettings } from '../store/settingsSchema'
 import { getImageSearchPreferences, prepareAgentImageRequest, type prepareImageRequest } from '../domain/image'
 import { getProfileById, splitModelList } from '../providers/profileConfig'
 import { callImageApi } from '../providers/registry'
 import { IMAGE_FETCH_CORS_HINT } from '../providers/imagePipeline'
-import { callAgentResponsesApi, callBatchImageSingle, getHybridAgentImage, parseBatchImageCallArguments, type AgentApiResult, type AgentApiResultImage } from '../lib/agentApi'
+import { callAgentResponsesApi, callBatchImageSingle, getHybridAgentImage, parseBatchImageCallArguments, parseSingleImageCallArguments, type AgentApiResult, type AgentApiResultImage } from '../lib/agentApi'
 import { createAgentRound, getActiveAgentRounds, getAgentAssistantMessage, getAgentInputHistory, selectAgentBranch, uniqueIds } from '../lib/agentConversationState'
 import { extractAgentReferenceIds, setAgentRoundOutputTaskIds } from '../lib/agentImageReferences'
 import { buildAgentApiInput, buildAgentContinuationInput } from '../lib/agentInputBuilder'
@@ -29,7 +28,7 @@ import {
   agentRuntime, persistTaskDeletionCleanup, scrubAgentOutputPayloadsForDeletedTasks, appendAgentAssistantMessageContent, appendAgentRecoveredToolOutputs,
   createAgentAbortError, createAgentRecoveryPauseError, generateAgentConversationTitle, getActiveAgentConversation,
   getAgentRoundControllerKey, getDeletedActiveAgentTasks, hasActiveAgentRoundController, isAgentRecoveryPauseError,
-  isConversationPreparing, markAgentRoundStopped, markAgentRoundTasksFailed, parseSingleImageCallArguments,
+  isConversationPreparing, markAgentRoundStopped, markAgentRoundTasksFailed,
   resolveAgentReferenceImages, updateAgentConversation,
 } from './agentHelpers'
 
@@ -476,9 +475,7 @@ async function prepareAgentRound(req: RoundRequest, resume?: ResumeState) {
           ],
     }))
   }
-  const maxToolCalls = Number.isFinite(requestSettings.agentMaxToolRounds)
-    ? Math.max(1, Math.trunc(requestSettings.agentMaxToolRounds))
-    : DEFAULT_AGENT_MAX_TOOL_ROUNDS
+  const maxToolCalls = normalizeAgentMaxToolRounds(requestSettings.agentMaxToolRounds)
   const accumulatedOutputItems: ResponsesOutputItem[] = resume?.responseOutput ?? []
   const textSegments: string[] = resumedAssistantContent ? [resumedAssistantContent] : []
   const toolCallsUsed = resume?.toolCallsUsed ?? 0

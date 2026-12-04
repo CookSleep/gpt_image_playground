@@ -33,6 +33,13 @@ import {
 import { isRecord } from '../lib/isRecord'
 import { apiFetch } from '../lib/platform'
 import { isEventStreamResponse, readJsonServerSentEvents } from '../lib/serverSentEvents'
+import {
+  createResponsesInput,
+  getNumberValue,
+  getResponsesStreamPayload,
+  getStreamEventErrorMessage,
+  getStringValue,
+} from './responsesShared'
 
 export type ImageOutputOptions = ReturnType<typeof resolveImageSpec>['output']
 
@@ -44,49 +51,6 @@ function normalizeImageApiPayload(value: unknown): ImageApiResponse {
   if (Array.isArray(value)) return { data: value as ImageApiResponse['data'] }
   if (value && typeof value === 'object') return value as ImageApiResponse
   return { data: [] }
-}
-
-function getStringValue(source: Record<string, unknown>, key: string): string | undefined {
-  const value = source[key]
-  return typeof value === 'string' && value.trim() ? value : undefined
-}
-
-function getNumberValue(source: Record<string, unknown>, key: string): number | undefined {
-  const value = source[key]
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
-}
-
-function getStreamEventErrorMessage(event: Record<string, unknown>): string | null {
-  const error = event.error
-  if (isRecord(error)) {
-    const message = getStringValue(error, 'message')
-    if (message) return message
-  }
-  if (typeof error === 'string' && error.trim()) return error
-
-  const type = getStringValue(event, 'type')
-  if (type?.endsWith('.failed')) {
-    return getStringValue(event, 'message') ?? '流式请求失败'
-  }
-  return null
-}
-
-function createResponsesInput(prompt: string, inputImageDataUrls: string[], allowPromptRewrite: boolean): unknown {
-  const text = allowPromptRewrite ? prompt : `${PROMPT_REWRITE_GUARD_PREFIX}\n${prompt}`
-  if (!inputImageDataUrls.length) return text
-
-  return [
-    {
-      role: 'user',
-      content: [
-        { type: 'input_text', text },
-        ...inputImageDataUrls.map((dataUrl) => ({
-          type: 'input_image',
-          image_url: dataUrl,
-        })),
-      ],
-    },
-  ]
 }
 
 async function parseResponsesImageResults(payload: ResponsesApiResponse, mime: string, signal: AbortSignal | undefined, timeout: number): Promise<CallApiResult> {
@@ -164,13 +128,18 @@ function eventToImageResponseItem(event: Record<string, unknown>): ImageResponse
 
 type ImageStreamOptions = Pick<CallApiOptions, 'signal' | 'onPartialImage' | 'onResultReceived'>
 
-async function readImageResultStream(response: Response, opts: ImageStreamOptions, signal: AbortSignal, onEvent: (event: Record<string, unknown>) => boolean | 'complete' | void) {
+async function readImageResultStream(
+  response: Response,
+  opts: ImageStreamOptions,
+  signal: AbortSignal,
+  onEvent: (event: Record<string, unknown>) => boolean | 'complete' | void | Promise<boolean | 'complete' | void>,
+) {
   let received = false
   let complete = false
   let failure: string | null = null
   try {
-    await readJsonServerSentEvents(response, (event) => {
-      const result = onEvent(event)
+    await readJsonServerSentEvents(response, async (event) => {
+      const result = await onEvent(event)
       complete = result === 'complete'
       if (result && !received) {
         received = true
@@ -256,32 +225,21 @@ async function parseImagesApiStreamResponse(
   }
 }
 
-function getResponsesStreamPayload(event: Record<string, unknown>): ResponsesApiResponse | null {
-  const response = event.response
-  if (isRecord(response)) return response as ResponsesApiResponse
-
-  const item = event.item
-  if (isRecord(item) && item.type === 'image_generation_call') {
-    return { output: [item as ResponsesOutputItem] }
-  }
-
-  return null
-}
-
 async function parseResponsesApiStreamResponse(
   response: Response,
   mime: string,
   opts: ImageStreamOptions, signal: AbortSignal, timeout: number,
-): Promise<CallApiResult> {
+  onStreamEnd?: () => void,
+): Promise<{ result: CallApiResult; payload: ResponsesApiResponse }> {
   let completedPayload: ResponsesApiResponse | null = null
   const outputItems: ResponsesOutputItem[] = []
 
-  const failure = await readImageResultStream(response, opts, signal, (event) => {
+  const failure = await readImageResultStream(response, opts, signal, async (event) => {
     const type = getStringValue(event, 'type')
     if (type === 'response.image_generation_call.partial_image') {
       const b64 = getStringValue(event, 'partial_image_b64')
       if (b64) {
-        opts.onPartialImage?.({
+        await opts.onPartialImage?.({
           image: normalizeBase64Image(b64, mime),
           partialImageIndex: getNumberValue(event, 'partial_image_index'),
         })
@@ -297,12 +255,15 @@ async function parseResponsesApiStreamResponse(
       return payload.output.some((item) => item.type === 'image_generation_call' && getResponsesImageResult(item.result))
     }
 
-    completedPayload = payload
     const hasImages = payload.output?.some((item) => item.type === 'image_generation_call' && getResponsesImageResult(item.result))
+    if (!isRecord(event.response) && type !== 'response.completed' && !hasImages) return
+
+    completedPayload = payload
     if (type === 'response.completed' && (hasImages || outputItems.some((item) => getResponsesImageResult(item.result)))) return 'complete'
     return hasImages
   })
 
+  onStreamEnd?.()
   const payload = completedPayload as ResponsesApiResponse | null
   if (!payload && !outputItems.length) throw new Error('流式接口未返回最终图片数据')
   const pending = outputItems.filter((item) => item.type === 'image_generation_call' && getResponsesImageResult(item.result))
@@ -314,17 +275,16 @@ async function parseResponsesApiStreamResponse(
     const [done] = pending.splice(idx, 1)
     return { ...done, ...item, result: value ? item.result : done.result }
   })
-  const result = await parseResponsesImageResults({ ...payload, output: [...output, ...pending] }, mime, opts.signal, timeout)
+  const finalPayload: ResponsesApiResponse = { ...payload, output: [...output, ...pending] }
+  const result = await parseResponsesImageResults(finalPayload, mime, opts.signal, timeout)
   if (failure) result.failedRequests = [{ requestIndex: result.images.length + (result.remoteOutputs?.length ?? 0), error: failure }]
-  return result
+  return { result, payload: finalPayload }
 }
 
 export async function callOpenAIImageApi(opts: CallApiOptions, profile: ApiProfile, output: ImageOutputOptions): Promise<CallApiResult> {
   let callSingle: (options: CallApiOptions) => Promise<CallApiResult>
   if (profile.apiMode === 'responses') {
-    // Responses 的 GIF 可流式返回生命周期事件，但不请求中间图。
-    const requestProfile = opts.params.output_format === 'svg' ? { ...profile, streamImages: false } : profile
-    callSingle = (options) => callResponsesImageApiSingle(options, requestProfile, output)
+    callSingle = async (options) => (await executeResponsesImageSingle(options, profile, output)).result
   } else {
     const requestProfile = isVectorOrAnimatedFormat(opts.params.output_format) ? { ...profile, streamImages: false } : profile
     callSingle = (options) => callImagesApiSingle(options, requestProfile, output)
@@ -463,13 +423,24 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, ou
   }
 }
 
-async function callResponsesImageApiSingle(opts: CallApiOptions, profile: ApiProfile, output: ImageOutputOptions): Promise<CallApiResult> {
+export async function executeResponsesImageSingle(
+  opts: CallApiOptions,
+  profile: ApiProfile,
+  output: ImageOutputOptions,
+  extras?: {
+    input?: unknown
+    action?: 'auto' | 'generate' | 'edit'
+    onStreamStarted?: () => void | Promise<void>
+  },
+): Promise<{ result: CallApiResult; payload: ResponsesApiResponse }> {
   const { prompt, params, inputImageDataUrls } = opts
+  // Responses 的 GIF 可流式返回生命周期事件，但不请求中间图；SVG 关闭流式。
+  const requestProfile = params.output_format === 'svg' ? { ...profile, streamImages: false } : profile
   const mime = MIME_MAP[params.output_format] || 'image/png'
   const proxyConfig = readClientDevProxyConfig()
-  const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
-  const requestHeaders = { Authorization: `Bearer ${profile.apiKey}` }
-  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
+  const useApiProxy = shouldUseApiProxy(requestProfile.apiProxy, proxyConfig)
+  const requestHeaders = { Authorization: `Bearer ${requestProfile.apiKey}` }
+  const { controller, timer: timeoutId, dispose } = createTimedImageRequest(requestProfile.timeout, opts.signal)
 
   try {
     if (opts.maskDataUrl) {
@@ -481,18 +452,19 @@ async function callResponsesImageApiSingle(opts: CallApiOptions, profile: ApiPro
         (opts.maskDataUrl ? getDataUrlEncodedByteSize(opts.maskDataUrl) : 0),
     )
 
+    const action = extras?.action ?? (inputImageDataUrls.length ? 'edit' : 'generate')
     const body: Record<string, unknown> = {
-      model: profile.model,
-      input: createResponsesInput(prompt, inputImageDataUrls, opts.settings.allowPromptRewrite),
-      tools: [createResponsesImageTool(params, profile, output, inputImageDataUrls.length ? 'edit' : 'generate', opts.maskDataUrl)],
-      tool_choice: profile.codexCli ? 'auto' : 'required',
+      model: requestProfile.model,
+      input: extras?.input ?? createResponsesInput(prompt, inputImageDataUrls, opts.settings.allowPromptRewrite),
+      tools: [createResponsesImageTool(params, requestProfile, output, action, opts.maskDataUrl)],
+      tool_choice: requestProfile.codexCli ? 'auto' : 'required',
     }
-    if (profile.reasoningEffort) body.reasoning = { effort: profile.reasoningEffort }
-    if (profile.streamImages) {
+    if (requestProfile.reasoningEffort) body.reasoning = { effort: requestProfile.reasoningEffort }
+    if (requestProfile.streamImages) {
       body.stream = true
     }
 
-    const response = await apiFetch(buildProfileApiUrl(profile, 'responses', proxyConfig, useApiProxy), {
+    const response = await apiFetch(buildProfileApiUrl(requestProfile, 'responses', proxyConfig, useApiProxy), {
       method: 'POST',
       headers: {
         ...requestHeaders,
@@ -505,17 +477,27 @@ async function callResponsesImageApiSingle(opts: CallApiOptions, profile: ApiPro
 
     if (!response.ok) {
       const errorMessage = await getApiErrorMessage(response)
-      throw new Error(maybeAppendStreamingHint(maybeAppendImageToolDroppedHint(errorMessage), response.status, profile.streamImages))
+      throw new Error(maybeAppendStreamingHint(maybeAppendImageToolDroppedHint(errorMessage), response.status, requestProfile.streamImages))
     }
 
-    if (profile.streamImages && isEventStreamResponse(response)) {
-      return await parseResponsesApiStreamResponse(response, mime, opts, controller.signal, profile.timeout)
+    if (requestProfile.streamImages && isEventStreamResponse(response)) {
+      await extras?.onStreamStarted?.()
+      return await parseResponsesApiStreamResponse(response, mime, opts, controller.signal, requestProfile.timeout, () => clearTimeout(timeoutId))
     }
 
-    const payload = await response.json() as ResponsesApiResponse
+    const rawPayload = await response.json() as unknown
     clearTimeout(timeoutId)
+    if (!isRecord(rawPayload)) throw new Error('图像接口返回格式无效')
+    const payload = rawPayload as ResponsesApiResponse
     opts.onResultReceived?.()
-    return await parseResponsesImageResults(payload, mime, opts.signal, profile.timeout)
+    const result = await parseResponsesImageResults(payload, mime, opts.signal, requestProfile.timeout)
+    return { result, payload }
+  } catch (err) {
+    if (opts.signal?.aborted) throw opts.signal.reason
+    if (err instanceof Error && err.name === 'AbortError' && controller.signal.aborted && controller.signal.reason instanceof Error) {
+      throw controller.signal.reason
+    }
+    throw err
   } finally {
     dispose()
   }

@@ -16,8 +16,10 @@ import {
   getPresetProfileIds,
   isPresetConfigDeletionPrevented,
   isPresetConfigOnlyEnabled,
+  isPresetProvider,
   isPresetProviderDeletionPrevented,
 } from './presetConfig'
+import { recordSyncDeletion } from './syncStateStorage'
 
 // 设置页与命令行共用的设置修改，结果都交给 store 的 setSettings 保存
 
@@ -81,6 +83,21 @@ export function getApiProfileDeleteBlock(settings: AppSettings, id: string) {
   return null
 }
 
+export type ModelListConnection = Pick<ApiProfile, 'id' | 'provider' | 'apiMode' | 'baseUrl' | 'apiKey' | 'apiProxy'> & {
+  modelList?: CustomProviderDefinition['modelList']
+}
+
+/** 拉取模型列表期间判断配置连接信息是否未变；单独修改模型列表仍允许追加 */
+export function isSameModelListConnection(a: ModelListConnection, b: ModelListConnection) {
+  return a.id === b.id
+    && a.provider === b.provider
+    && a.apiMode === b.apiMode
+    && a.baseUrl === b.baseUrl
+    && a.apiKey === b.apiKey
+    && a.apiProxy === b.apiProxy
+    && JSON.stringify(a.modelList) === JSON.stringify(b.modelList)
+}
+
 /** 删除 API 配置；删除的是启用中的配置时改为启用第一个。调用方先用 getApiProfileDeleteBlock 检查 */
 export function removeApiProfile(settings: AppSettings, id: string) {
   const profiles = settings.profiles.filter((item) => item.id !== id)
@@ -89,6 +106,26 @@ export function removeApiProfile(settings: AppSettings, id: string) {
     profiles,
     activeProfileId: settings.activeProfileId === id ? profiles[0].id : settings.activeProfileId,
   })
+}
+
+/** 执行删除 API 配置的全部副作用；不可删除时返回阻断原因，成功时返回 null */
+export function applyApiProfileDeletion(
+  settings: AppSettings,
+  id: string,
+  actions: {
+    reusedTaskApiProfileId: string | null
+    clearReusedTaskApiProfile: () => void
+    dismissPresetProfile: (id: string) => void
+    commit: (next: AppSettings) => void
+  },
+) {
+  const block = getApiProfileDeleteBlock(settings, id)
+  if (block) return block
+  if (id === actions.reusedTaskApiProfileId) actions.clearReusedTaskApiProfile()
+  if (getPresetProfileIds().has(id)) actions.dismissPresetProfile(id)
+  actions.commit(removeApiProfile(settings, id))
+  void recordSyncDeletion('profiles', [id])
+  return null
 }
 
 /** 不能删除这个自定义服务商的原因；可以删除时为 null */
@@ -107,6 +144,23 @@ export function removeCustomProvider(settings: AppSettings, id: string) {
       profile.provider === id ? switchApiProfileProvider(profile, 'openai') : profile,
     ),
   })
+}
+
+/** 执行删除自定义服务商的全部副作用；不可删除时返回阻断原因，成功时返回 null */
+export function applyCustomProviderDeletion(
+  settings: AppSettings,
+  id: string,
+  actions: {
+    dismissPresetProvider: (id: string) => void
+    commit: (next: AppSettings) => void
+  },
+) {
+  const block = getCustomProviderDeleteBlock(settings, id)
+  if (block) return block
+  if (isPresetProvider(id)) actions.dismissPresetProvider(id)
+  actions.commit(removeCustomProvider(settings, id))
+  void recordSyncDeletion('customProviders', [id])
+  return null
 }
 
 /** 由服务商 JSON 生成自定义服务商；editingId 为要替换的服务商，新建时 id 不与已有的重复。无效时抛出错误 */

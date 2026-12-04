@@ -4,8 +4,8 @@ import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile, normalizeSettings, DEFAULT_SETTINGS } from '../store/settingsSchema'
 import { callImageApi } from '../providers/registry'
 import { PROMPT_REWRITE_GUARD_PREFIX } from '../providers/imagePipeline'
-import { prepareAgentImageRequest } from '../domain/image'
-import { callAgentConversationTitleApi, callAgentResponsesApi, callBatchImageSingle, parseBatchImageCallArguments } from './agentApi'
+import { prepareAgentImageRequest, prepareImageRequest } from '../domain/image'
+import { callAgentConversationTitleApi, callAgentResponsesApi, callBatchImageSingle, parseBatchImageCallArguments, parseSingleImageCallArguments } from './agentApi'
 
 describe('parseBatchImageCallArguments', () => {
   it('trims ids and prompts, fills missing ids, and skips empty prompts', () => {
@@ -39,8 +39,28 @@ describe('parseBatchImageCallArguments', () => {
   })
 })
 
+describe('parseSingleImageCallArguments', () => {
+  it('trims id and prompt, defaults blank id, and allows optional prompt when requested', () => {
+    expect(parseSingleImageCallArguments(JSON.stringify({ id: ' cover ', prompt: ' hero shot ' }))).toEqual({
+      id: 'cover',
+      prompt: 'hero shot',
+    })
+    expect(parseSingleImageCallArguments(JSON.stringify({ id: '   ', prompt: 'hero shot' }))).toEqual({
+      id: 'image',
+      prompt: 'hero shot',
+    })
+    expect(parseSingleImageCallArguments(JSON.stringify({ id: ' only-id ' }))).toBeNull()
+    expect(parseSingleImageCallArguments(JSON.stringify({ id: ' only-id ' }), { requirePrompt: false })).toEqual({
+      id: 'only-id',
+      prompt: '',
+    })
+    expect(parseSingleImageCallArguments('{bad json')).toBeNull()
+  })
+})
+
 describe('callBatchImageSingle', () => {
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -111,10 +131,150 @@ describe('callBatchImageSingle', () => {
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it('disables streaming when output_format is svg', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      output: [{ type: 'image_generation_call', id: 'ig_svg', result: 'PHN2Zz48L3N2Zz4=' }],
+    }))
+    const profile = createDefaultOpenAIProfile({
+      apiKey: 'test-key',
+      apiMode: 'responses',
+      imageGenerationModel: 'gpt-image-2.6-sunburst',
+      streamImages: true,
+      streamPartialImages: 2,
+    })
+    const params = { ...DEFAULT_PARAMS, output_format: 'svg' as const }
+    const prepared = prepareImageRequest(DEFAULT_SETTINGS, profile, params, 0)
+
+    const result = await callBatchImageSingle({
+      settings: DEFAULT_SETTINGS,
+      profile,
+      params,
+      prepared,
+      batchItemId: 'svg_item',
+      prompt: 'vector icon',
+      referenceImageDataUrls: [],
+    })
+
+    const body = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))
+    expect(body.stream).toBeUndefined()
+    expect(body.tools[0].partial_images).toBeUndefined()
+    expect(result).toMatchObject({
+      batchItemId: 'svg_item',
+      error: null,
+      image: { toolCallId: 'ig_svg', dataUrl: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' },
+    })
+  })
+
+  it('rejects oversized mask and total input payload before sending fetch', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+    const profile = createDefaultOpenAIProfile({ apiKey: 'test-key', apiMode: 'responses' })
+    const oversizedMask = `data:image/png;base64,${'A'.repeat(68 * 1024 * 1024)}`
+
+    const maskResult = await callBatchImageSingle({
+      profile,
+      params: DEFAULT_PARAMS,
+      batchItemId: 'oversized_mask',
+      prompt: 'edit',
+      referenceImageDataUrls: ['data:image/png;base64,YQ=='],
+      maskDataUrl: oversizedMask,
+    })
+
+    expect(maskResult).toMatchObject({
+      batchItemId: 'oversized_mask',
+      image: null,
+      error: expect.stringContaining('遮罩文件过大'),
+    })
+
+    const largeRef = `data:image/png;base64,${'A'.repeat(50 * 1024 * 1024)}`
+    const payloadResult = await callBatchImageSingle({
+      profile,
+      params: DEFAULT_PARAMS,
+      batchItemId: 'oversized_payload',
+      prompt: 'edit',
+      referenceImageDataUrls: Array.from({ length: 11 }, () => largeRef),
+    })
+
+    expect(payloadResult).toMatchObject({
+      batchItemId: 'oversized_payload',
+      image: null,
+      error: expect.stringContaining('图像输入有效负载总大小过大'),
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('clears the outer request timeout after non-streaming JSON before downloading image URLs', async () => {
+    vi.useFakeTimers()
+    const url = 'https://images.example.com/slow.png'
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 600))
+        return Response.json({ output: [{ type: 'image_generation_call', id: 'ig_slow', result: url }] })
+      })
+      .mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        return new Response(new Blob(['image'], { type: 'image/png' }))
+      })
+
+    const pending = callBatchImageSingle({
+      profile: createDefaultOpenAIProfile({ apiKey: 'test-key', apiMode: 'responses', streamImages: false, timeout: 1 }),
+      params: DEFAULT_PARAMS,
+      batchItemId: 'slow_download',
+      prompt: 'prompt',
+      referenceImageDataUrls: [],
+    })
+
+    await vi.advanceTimersByTimeAsync(1400)
+    const result = await pending
+    expect(result).toMatchObject({
+      batchItemId: 'slow_download',
+      error: null,
+      image: { toolCallId: 'ig_slow', sourceUrl: url, dataUrl: 'data:image/png;base64,aW1hZ2U=' },
+    })
+  })
+
+  it('reports timeout message on request timeout and cancelled message on caller abort', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+      const signal = (init as RequestInit).signal!
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+
+    const timedOut = callBatchImageSingle({
+      profile: createDefaultOpenAIProfile({ apiKey: 'test-key', apiMode: 'responses', streamImages: false, timeout: 1 }),
+      params: DEFAULT_PARAMS,
+      batchItemId: 'timeout_item',
+      prompt: 'prompt',
+      referenceImageDataUrls: [],
+    })
+    await vi.advanceTimersByTimeAsync(1100)
+    await expect(timedOut).resolves.toMatchObject({
+      batchItemId: 'timeout_item',
+      image: null,
+      error: '请求超时：超过 1 秒仍未完成，请稍后重试或提高超时时间。',
+    })
+
+    const caller = new AbortController()
+    const cancelled = callBatchImageSingle({
+      profile: createDefaultOpenAIProfile({ apiKey: 'test-key', apiMode: 'responses', streamImages: false, timeout: 10 }),
+      params: DEFAULT_PARAMS,
+      batchItemId: 'cancelled_item',
+      prompt: 'prompt',
+      referenceImageDataUrls: [],
+      signal: caller.signal,
+    })
+    caller.abort()
+    await expect(cancelled).resolves.toMatchObject({
+      batchItemId: 'cancelled_item',
+      image: null,
+      error: '请求已取消',
+    })
+  })
 })
 
 describe('callAgentResponsesApi', () => {
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -663,5 +823,51 @@ describe('callAgentResponsesApi', () => {
     expect(messageItems).toHaveLength(1)
     expect(result.text).toBe("hi!")
     expect(outputItemSnapshots[outputItemSnapshots.length - 1]).toBe(1)
+  })
+
+  it('clears the outer request timeout after non-streaming JSON before downloading images', async () => {
+    vi.useFakeTimers()
+    const url = 'https://images.example.com/agent-slow.png'
+    vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 600))
+        return Response.json({
+          id: 'resp_slow',
+          output: [{ type: 'image_generation_call', id: 'ig_slow', result: url }],
+        })
+      })
+      .mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 700))
+        return new Response(new Blob(['image'], { type: 'image/png' }))
+      })
+
+    const pending = callAgentResponsesApi({
+      settings: DEFAULT_SETTINGS,
+      profile: createDefaultOpenAIProfile({ apiKey: 'test-key', apiMode: 'responses', streamImages: false, timeout: 1 }),
+      params: DEFAULT_PARAMS,
+      input: 'prompt',
+    })
+
+    await vi.advanceTimersByTimeAsync(1400)
+    const result = await pending
+    expect(result.images).toMatchObject([
+      { toolCallId: 'ig_slow', sourceUrl: url, dataUrl: 'data:image/png;base64,aW1hZ2U=' },
+    ])
+  })
+
+  it('clamps agentMaxToolRounds in Agent instructions to the shared upper bound', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      output: [{ type: 'message', content: [{ type: 'output_text', text: 'OK' }] }],
+    }))
+
+    await callAgentResponsesApi({
+      settings: { ...DEFAULT_SETTINGS, agentMaxToolRounds: 999 },
+      profile: createDefaultOpenAIProfile({ apiKey: 'test-key', apiMode: 'responses' }),
+      params: DEFAULT_PARAMS,
+      input: 'prompt',
+    })
+
+    const body = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))
+    expect(body.instructions).toContain('Current maximum tool-use rounds for this Agent turn: 50.')
   })
 })

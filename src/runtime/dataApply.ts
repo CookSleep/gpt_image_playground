@@ -5,11 +5,11 @@ import { hasSameProfileEndpoint, hasSameProfileTarget } from '../lib/defaultApiU
 import { ALL_FAVORITES_COLLECTION_ID, normalizeLoadedFavoriteState } from '../lib/favoriteState'
 import { scheduleMissingThumbnailBackfill } from '../lib/imageCache'
 import { cleanStaleAgentInputDrafts, normalizeAgentInputDrafts, restoreAgentDraftsAfterImport } from '../lib/inputDraftState'
-import { getPresetProfile, getPresetProfileIds, getPresetProviderIds, isPresetConfigParamsLocked } from '../lib/presetConfig'
+import { getPresetProfile, getPresetProfileIds, getPresetProviderIds, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked } from '../lib/presetConfig'
 import { isPrivacyHiddenConversation, isPrivacyHiddenTask } from '../lib/privacyMode'
 import { validateCustomProviderIds } from '../providers/customProviderSchema'
 import { skipSupportPromptForImportedData } from '../store/helpers'
-import { flushAgentConversations } from '../store/persistence'
+import { flushAgentConversations, getPersistableTask } from '../store/persistence'
 import { useStore } from '../store/state'
 
 export interface ApplyTaskDomainOptions {
@@ -153,20 +153,53 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
   }
 }
 
+export class SettingsConflictError extends Error {}
+
+export interface ValidateIncomingSettingsSafetyOptions {
+  sourceLabel?: string
+  checkPresetOnly?: boolean
+}
+
+/** 清洗外部导入或云端同步的任务，避免非法的 startedAt 影响计时与重试展示 */
+export function sanitizeIncomingTask(task: TaskRecord): TaskRecord {
+  const normalized = getPersistableTask(task)
+  return Number.isFinite(normalized.startedAt) || normalized.startedAt === undefined
+    ? normalized
+    : { ...normalized, startedAt: undefined }
+}
+
 export function isSamePresetTarget(preset: ApiProfile, incoming: ApiProfile): boolean {
   return hasSameProfileTarget(preset, incoming, 'link')
     || (incoming.provider === preset.provider && incoming.apiProxy === preset.apiProxy && hasSameProfileEndpoint(preset.provider, preset.baseUrl, incoming.baseUrl))
 }
 
 /** 校验导入或云端配置是否存在与内置服务商冲突或违反预置锁定策略的问题 */
-export function validateIncomingSettingsSafety(profiles: ApiProfile[], customProviders: CustomProviderDefinition[]) {
-  validateCustomProviderIds(customProviders)
-  if (!isPresetConfigParamsLocked()) return
-  for (const incoming of profiles) {
+export function validateIncomingSettingsSafety(
+  profiles: ApiProfile[] | (() => ApiProfile[]),
+  customProviders: CustomProviderDefinition[] | unknown,
+  options: ValidateIncomingSettingsSafetyOptions = {},
+) {
+  try {
+    validateCustomProviderIds(customProviders)
+  } catch (err) {
+    throw new SettingsConflictError(err instanceof Error ? err.message : String(err))
+  }
+  const paramsLocked = isPresetConfigParamsLocked()
+  const presetConfigOnly = Boolean(options.checkPresetOnly && isPresetConfigOnlyEnabled())
+  if (!paramsLocked && !presetConfigOnly) return
+  const sourceLabel = options.sourceLabel ?? '云端配置'
+  const resolvedProfiles = typeof profiles === 'function' ? profiles() : profiles
+  for (const incoming of resolvedProfiles) {
     const preset = getPresetProfile(incoming.id)
     if (!preset) continue
-    if (!isSamePresetTarget(preset, incoming)) {
-      throw new Error(`云端配置「${incoming.name || preset.name}」的服务商或接口地址与当前部署锁定的预置配置不一致，无法覆盖`)
+    const sameTarget = paramsLocked
+      ? isSamePresetTarget(preset, incoming)
+      : preset.provider === incoming.provider
+    if (!sameTarget) {
+      const message = options.sourceLabel
+        ? `${sourceLabel}「${incoming.name || preset.name}」与当前预置配置目标不一致`
+        : `${sourceLabel}「${incoming.name || preset.name}」的服务商或接口地址与当前部署锁定的预置配置不一致，无法覆盖`
+      throw new SettingsConflictError(message)
     }
   }
 }

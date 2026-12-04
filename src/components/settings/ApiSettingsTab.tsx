@@ -3,9 +3,8 @@ import { REASONING_EFFORT_VALUES } from '../../types'
 import { DEFAULT_SVG_MODEL, getImageModelFamily, isGptImage26PlusModel } from '../../domain/image'
 import { normalizeStreamPartialImages } from '../../lib/defaultApiUrl'
 import { isTauri } from '../../lib/platform'
-import { getPresetProfileDescription, isPresetConfigOnlyEnabled, isPresetProvider, isPresetProviderDeletionPrevented, isPresetProviderLocked } from '../../lib/presetConfig'
-import { getCustomProviderDeleteBlock, removeCustomProvider } from '../../lib/settingsActions'
-import { recordSyncDeletion } from '../../lib/syncStateStorage'
+import { getPresetProfileDescription, isPresetConfigOnlyEnabled, isPresetProviderDeletionPrevented, isPresetProviderLocked } from '../../lib/presetConfig'
+import { applyCustomProviderDeletion } from '../../lib/settingsActions'
 import { DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL, getCustomProviderDefinition, resolveApiProfileModel, shouldReturnBase64, splitModelList, switchApiProfileProvider } from '../../providers/profileConfig'
 import { builtinAdapters } from '../../providers/registry'
 import type { ProviderAdapter } from '../../providers/types'
@@ -132,10 +131,7 @@ export default function ApiSettingsTab({
   }
 
   function deleteCustomProvider(provider: CustomProviderDefinition) {
-    if (getCustomProviderDeleteBlock(draft, provider.id)) return
-    if (isPresetProvider(provider.id)) dismissPresetProvider(provider.id)
-    commitSettings(removeCustomProvider(draft, provider.id))
-    void recordSyncDeletion('customProviders', [provider.id])
+    if (applyCustomProviderDeletion(draft, provider.id, { dismissPresetProvider, commit: commitSettings })) return
     showToast('服务商已删除', 'success')
   }
 

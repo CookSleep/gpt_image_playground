@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  APP_SETTINGS_SCOPE,
+  DEFAULT_SETTINGS,
+  LEGACY_ACTIVE_PROFILE_SETTING_KEYS,
+  LOCAL_ONLY_SETTING_KEYS,
+  SYNC_PREFERENCE_SETTING_KEYS,
+} from '../store/settingsSchema'
+import {
   compareHlc,
   createEmptyBaseline,
   diffEntityMap,
+  extractSyncSettingsPreferences,
   gunzipJson,
   gzipJson,
   nextHlc,
@@ -124,5 +132,29 @@ describe('syncModel', () => {
     expect(pruned.tasks['live-old']).toBeDefined()
     expect(pruned.tasks['deleted-fresh']).toBeDefined()
     expect(pruned.tasks['deleted-old']).toBeUndefined()
+  })
+
+  it('classifies every AppSettings key exhaustively and extracts only syncable preferences', () => {
+    const schemaKeys = Object.keys(APP_SETTINGS_SCOPE).sort()
+    const defaultKeys = Object.keys(DEFAULT_SETTINGS).sort()
+    expect(schemaKeys).toEqual(defaultKeys)
+
+    const entityKeys = schemaKeys.filter((key) => APP_SETTINGS_SCOPE[key as keyof typeof APP_SETTINGS_SCOPE] === 'entity')
+    const combined = [
+      ...SYNC_PREFERENCE_SETTING_KEYS,
+      ...LOCAL_ONLY_SETTING_KEYS,
+      ...LEGACY_ACTIVE_PROFILE_SETTING_KEYS,
+      ...entityKeys,
+    ].sort()
+    expect(combined).toEqual(schemaKeys)
+
+    const prefs = extractSyncSettingsPreferences(DEFAULT_SETTINGS)
+    for (const key of SYNC_PREFERENCE_SETTING_KEYS) {
+      expect(prefs).toHaveProperty(key)
+    }
+    expect(prefs.profileOrder).toEqual(DEFAULT_SETTINGS.profiles.map((p) => p.id))
+    for (const key of [...LOCAL_ONLY_SETTING_KEYS, ...LEGACY_ACTIVE_PROFILE_SETTING_KEYS, ...entityKeys]) {
+      expect(prefs).not.toHaveProperty(key)
+    }
   })
 })

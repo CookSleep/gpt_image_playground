@@ -1,6 +1,6 @@
 import type { AgentConversation, AgentRound, ResponsesApiResponse, ResponsesOutputItem, TaskRecord } from '../types'
 import { isRecord } from './isRecord'
-import { parseBatchImageCallArguments } from './agentApi'
+import { parseBatchImageCallArguments, parseSingleImageCallArguments } from './agentApi'
 import { normalizeResponsesOutputItems } from './responsesOutputState'
 import { getGeneratedImageCount, getTaskLifecycle, isTaskActive } from './taskState'
 
@@ -292,7 +292,8 @@ export function countResponseToolCalls(output: ResponsesOutputItem[]) {
   return output.filter((item) => item.type === 'image_generation_call').length
 }
 
-export function getAgentRoundResponseOutput(round: AgentRound, tasks: TaskRecord[]): ResponsesOutputItem[] | null {
+export function getAgentRoundResponseOutput(round: AgentRound | null, tasks: TaskRecord[]): ResponsesOutputItem[] | null {
+  if (!round) return null
   if (round.responseOutput?.length) return round.responseOutput
 
   for (const taskId of round.outputTaskIds) {
@@ -324,14 +325,7 @@ function createAgentRecoveredToolOutputs(round: AgentRound, tasks: TaskRecord[])
     if (item.type !== 'function_call' || !item.call_id || existingOutputCallIds.has(item.call_id)) continue
 
     if (item.name === 'generate_image') {
-      const imageId = (() => {
-        try {
-          const value = JSON.parse(item.arguments ?? '{}') as Record<string, unknown>
-          return typeof value.id === 'string' && value.id.trim() ? value.id.trim() : 'image'
-        } catch {
-          return 'image'
-        }
-      })()
+      const imageId = parseSingleImageCallArguments(item.arguments ?? '', { requirePrompt: false })?.id ?? 'image'
       const task = tasks.find((task) => task.agentRoundId === round.id && task.agentToolCallId === item.call_id)
       if (!task || isTaskActive(task)) {
         hasPendingRecoverableCall = true

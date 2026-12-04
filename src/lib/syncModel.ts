@@ -1,5 +1,10 @@
 import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate'
 import type { AgentConversation, ApiProfile, AppSettings, CustomProviderDefinition, FavoriteCollection, TaskRecord } from '../types'
+import {
+  pickSettingFields,
+  SYNC_PREFERENCE_SETTING_KEYS,
+  type SyncPreferenceSettingKey,
+} from '../store/settingsSchema'
 import { isRecord } from './isRecord'
 import { sha256Hex } from './syncCrypto'
 
@@ -45,22 +50,7 @@ export interface SyncFavoriteMeta {
 }
 
 /** 参与同步的全局偏好设置，不含仅本机有效字段与同步凭据 */
-export type SyncSettingsPreferences = Omit<
-  AppSettings,
-  | 'baseUrl'
-  | 'apiKey'
-  | 'model'
-  | 'timeout'
-  | 'apiMode'
-  | 'codexCli'
-  | 'apiProxy'
-  | 'streamImages'
-  | 'streamPartialImages'
-  | 'profiles'
-  | 'customProviders'
-  | 'saveLocationMode'
-  | 'writeLogFile'
-> & {
+export type SyncSettingsPreferences = Pick<AppSettings, SyncPreferenceSettingKey> & {
   profileOrder?: string[]
 }
 
@@ -499,25 +489,9 @@ export function resolveSingleton<T>(
 // ===== 设置偏好字段抽取 =====
 
 export function extractSyncSettingsPreferences(settings: AppSettings): SyncSettingsPreferences {
-  const {
-    baseUrl: _baseUrl,
-    apiKey: _apiKey,
-    model: _model,
-    timeout: _timeout,
-    apiMode: _apiMode,
-    codexCli: _codexCli,
-    apiProxy: _apiProxy,
-    streamImages: _streamImages,
-    streamPartialImages: _streamPartialImages,
-    profiles,
-    customProviders: _customProviders,
-    saveLocationMode: _saveLocationMode,
-    writeLogFile: _writeLogFile,
-    ...prefs
-  } = settings
   return {
-    ...prefs,
-    profileOrder: profiles.map((p) => p.id),
+    ...pickSettingFields(settings, SYNC_PREFERENCE_SETTING_KEYS),
+    profileOrder: settings.profiles.map((p) => p.id),
   }
 }
 
