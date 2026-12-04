@@ -145,7 +145,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
               label="启用云同步"
             />
           )}
-          description="开启后会在顶栏显示同步入口，通过 S3 兼容存储或 WebDAV 在多台设备间增量同步数据。同步、清理或清空期间，请勿在其他设备同时操作。"
+          description="开启后会在顶栏显示同步入口，通过 S3 兼容存储或 WebDAV 在多台设备间增量同步数据。"
         />
 
         <SettingRow
@@ -435,7 +435,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
                 if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
                 setConfirmDialog({
                   title: '清理云端未引用图片',
-                  message: '将扫描云端历史记录并清理不再被引用的孤立原图和临时文件。清理期间请勿在其他设备同时同步。',
+                  message: '将扫描云端历史记录并清理不再被引用的孤立原图和临时文件。',
                   confirmText: '开始清理',
                   action: () => void cleanupUnusedCloudImages({ configOverride: useStore.getState().syncConfig }),
                 })

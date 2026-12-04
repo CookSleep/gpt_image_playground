@@ -1118,9 +1118,9 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
             setDataProgressCancelable(true)
           }
 
-          // 自动清理本次删除记录释放的云端无引用原图，并在解锁写回 meta.json 时顺带更新 blobsGcAt
+          // 自动清理本次删除记录释放的云端未引用原图，并在解锁写回 meta.json 时顺带更新 blobsGcAt
           if (cloudBlobsToDelete.length && !signal.aborted) {
-            updateDataProgress('清理云端无引用图片', 0, cloudBlobsToDelete.length, 'image')
+            updateDataProgress('清理云端未引用图片', 0, cloudBlobsToDelete.length, 'image')
             let cleanedDone = 0
             let attemptedAnyCloudBlob = false
             try {
@@ -1128,10 +1128,10 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
                 knownRemoteBlobs.delete(hash)
                 attemptedAnyCloudBlob = true
                 await storage.delete(blobHashToRemoteKey(hash), workerSignal)
-                updateDataProgress('清理云端无引用图片', ++cleanedDone, cloudBlobsToDelete.length, 'image')
+                updateDataProgress('清理云端未引用图片', ++cleanedDone, cloudBlobsToDelete.length, 'image')
               })
             } catch (cleanErr) {
-              if (!signal.aborted) console.warn('同步后清理云端无引用图片失败', cleanErr)
+              if (!signal.aborted) console.warn('同步后清理云端未引用图片失败', cleanErr)
             }
             if (attemptedAnyCloudBlob) {
               const prevGcAt = metaBlobsGcAtForUnlock ?? 0

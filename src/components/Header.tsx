@@ -293,8 +293,8 @@ export default function Header() {
             </button>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {/* 客户端本身就是安装版，不显示 PWA 安装入口 */}
-            {!isTauri && !isPwaInstalled && (
+            {/* 有对应平台客户端下载入口时优先展示客户端，其余网页环境再显示 PWA 安装入口 */}
+            {!isTauri && !isPwaInstalled && !SHOW_CLIENT_DOWNLOAD && (
               <TooltipButton
                 tooltip="安装为应用"
                 onClick={() => {
