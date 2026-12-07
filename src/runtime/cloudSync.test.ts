@@ -5,7 +5,7 @@ import { DEFAULT_PARAMS } from '../types'
 import { cancelDataProgress, useDataProgress } from '../lib/dataProgress'
 import { setPresetConfig } from '../lib/presetConfig'
 import { ALL_FAVORITES_COLLECTION_ID } from '../lib/favoriteState'
-import { DEFAULT_SYNC_CONFIG } from '../lib/syncConfig'
+import { DEFAULT_SYNC_CONFIG, getSyncScopeKey } from '../lib/syncConfig'
 import { recordSyncDeletion, resetLocalSyncBaseline } from '../lib/syncStateStorage'
 import type { SyncStorage } from '../lib/syncStorage'
 import { DEFAULT_SETTINGS } from '../store/settingsSchema'
@@ -1108,5 +1108,155 @@ describe('cloudSync end-to-end incremental sync', () => {
     expect(setItemSpy).not.toHaveBeenCalled()
     expect(useStore.getState().settings.profiles[0]?.apiKey).toBe('sk-from-other-tab')
     setItemSpy.mockRestore()
+  })
+
+  it('isolates WebDAV accounts on the same URL, migrates legacy scopeKey via vaultId, and checks vaultId on image GC', async () => {
+    const webdavAlice: SyncConfig = {
+      ...DEFAULT_SYNC_CONFIG,
+      enabled: true,
+      protocol: 'webdav',
+      syncTasks: true,
+      syncSettings: false,
+      webdav: { url: 'https://dav.example.com/dav', username: 'alice', password: 'secret' },
+    }
+    const webdavBob: SyncConfig = {
+      ...webdavAlice,
+      webdav: { ...webdavAlice.webdav, username: 'bob' },
+    }
+
+    // 1. 同一 WebDAV 地址切换账号时，即使远端 vaultId 相同，也按新 scopeKey 重置游标
+    const storageAlice = createMemoryStorage()
+    const taskA = makeTask('task-a', 'alice task', [])
+    mockDb.tasks.set(taskA.id, taskA)
+    useStore.setState({ tasks: [taskA], syncConfig: webdavAlice })
+
+    const resA = await syncCloudData({ reason: 'manual', configOverride: webdavAlice, storageOverride: storageAlice })
+    expect(resA.synced).toBe(true)
+    const stateAfterAlice = JSON.parse(mockDb.syncState!)
+    expect(stateAfterAlice.scopeKey).toBe(getSyncScopeKey(webdavAlice))
+
+    // 模拟账号 B 是从账号 A 复制的目录（相同 vaultId），并在切换前记录一条针对 A 的本地删除
+    const storageBob = createMemoryStorage()
+    for (const [k, v] of storageAlice.files.entries()) storageBob.files.set(k, new Uint8Array(v))
+    mockDb.tasks.delete(taskA.id)
+    useStore.setState({ tasks: [] })
+    await recordSyncDeletion('tasks', [taskA.id])
+
+    const resB = await syncCloudData({ reason: 'manual', configOverride: webdavBob, storageOverride: storageBob })
+    expect(resB.synced).toBe(true)
+    // 因为 scopeKey 已切换为 bob，针对 alice 记录的删除不会误删 bob 云端数据，而是拉回 bob 的 task-a
+    expect(mockDb.tasks.has(taskA.id)).toBe(true)
+    expect(JSON.parse(mockDb.syncState!).scopeKey).toBe(getSyncScopeKey(webdavBob))
+
+    // 2. 旧格式 scopeKey（不含用户名）在 vaultId 一致时原地升级，保留待同步删除
+    const stateBeforeUpgrade = JSON.parse(mockDb.syncState!)
+    mockDb.syncState = JSON.stringify({
+      ...stateBeforeUpgrade,
+      scopeKey: 'webdav:https://DAV.Example.com:443/dav',
+    })
+    mockDb.tasks.delete(taskA.id)
+    useStore.setState({ tasks: [] })
+    await recordSyncDeletion('tasks', [taskA.id])
+
+    const migratedRes = await syncCloudData({ reason: 'manual', configOverride: webdavBob, storageOverride: storageBob })
+    expect(migratedRes.synced).toBe(true)
+    expect(mockDb.tasks.has(taskA.id)).toBe(false)
+    expect(JSON.parse(mockDb.syncState!).scopeKey).toBe(getSyncScopeKey(webdavBob))
+
+    // 3. 旧格式 scopeKey 遇到不同 vaultId（升级同时换了账号）时正常重置，不携带旧删除标记
+    const storageOther = createMemoryStorage()
+    const taskOther = makeTask('task-other', 'other account', [])
+    mockDb.syncState = null
+    mockDb.tasks.clear()
+    mockDb.tasks.set(taskOther.id, taskOther)
+    useStore.setState({ tasks: [taskOther] })
+    await syncCloudData({ reason: 'manual', configOverride: webdavAlice, storageOverride: storageOther })
+
+    // 恢复成指向 storageBob 旧格式的本地状态，再对 storageOther 执行同步
+    const staleLegacyState = JSON.parse(JSON.stringify(stateBeforeUpgrade))
+    staleLegacyState.scopeKey = 'webdav:https://dav.example.com/dav'
+    staleLegacyState.pendingDeletes.tasks[taskOther.id] = '9999999999999-0001-other'
+    mockDb.syncState = JSON.stringify(staleLegacyState)
+    mockDb.tasks.clear()
+    useStore.setState({ tasks: [] })
+
+    const resetRes = await syncCloudData({ reason: 'manual', configOverride: webdavAlice, storageOverride: storageOther })
+    expect(resetRes.synced).toBe(true)
+    expect(mockDb.tasks.has(taskOther.id)).toBe(true)
+
+    // 4. cleanupUnusedCloudImages 检测到同 scopeKey 下远端 vaultId 已变化时，不复用旧 remoteImages 也不改写旧 knownRemoteBlobs
+    const orphanHash = 'a'.repeat(64)
+    const gcStorage = createMemoryStorage()
+    gcStorage.files.set('meta.json', new TextEncoder().encode(JSON.stringify({
+      formatVersion: 1,
+      createdAt: Date.now(),
+      vaultId: 'remote-new-vault',
+    })))
+    gcStorage.files.set(`blobs/${orphanHash.slice(0, 2)}/${orphanHash}`, new Uint8Array([1, 2, 3]))
+    const localTaskUsingStaleImg = makeTask('t-local', 'local only', ['img-stale'])
+    mockDb.tasks.clear()
+    mockDb.tasks.set(localTaskUsingStaleImg.id, localTaskUsingStaleImg)
+    useStore.setState({ tasks: [localTaskUsingStaleImg] })
+    mockDb.syncState = JSON.stringify({
+      ...JSON.parse(mockDb.syncState!),
+      scopeKey: getSyncScopeKey(webdavAlice),
+      remoteVaultId: 'local-old-vault',
+      knownRemoteBlobs: [orphanHash],
+      remoteImages: {
+        'img-stale': {
+          id: 'img-stale',
+          blobHash: orphanHash,
+          mime: 'image/png',
+          width: 1,
+          height: 1,
+          source: 'generated',
+          createdAt: 1,
+        },
+      },
+    })
+
+    const gcRes = await cleanupUnusedCloudImages({ configOverride: webdavAlice, storageOverride: gcStorage })
+    expect(gcRes.cleaned).toBe(true)
+    expect(gcRes.deletedCount).toBe(1)
+    expect(gcStorage.files.has(`blobs/${orphanHash.slice(0, 2)}/${orphanHash}`)).toBe(false)
+    // 本地记录仍属于旧 vault，清理新 vault 不应误改旧 vault 的 knownRemoteBlobs
+    expect(JSON.parse(mockDb.syncState!).knownRemoteBlobs).toEqual([orphanHash])
+
+    // 5. 旧格式 scopeKey 且 vaultId 匹配时直接清理云端图片，保留旧 remoteImages 引用并原地升级 scopeKey
+    const keptHash = 'b'.repeat(64)
+    const gcLegacyStorage = createMemoryStorage()
+    gcLegacyStorage.files.set('meta.json', new TextEncoder().encode(JSON.stringify({
+      formatVersion: 1,
+      createdAt: Date.now(),
+      vaultId: 'same-legacy-vault',
+    })))
+    gcLegacyStorage.files.set(`blobs/${keptHash.slice(0, 2)}/${keptHash}`, new Uint8Array([4, 5, 6]))
+    gcLegacyStorage.files.set(`blobs/${orphanHash.slice(0, 2)}/${orphanHash}`, new Uint8Array([1, 2, 3]))
+    mockDb.syncState = JSON.stringify({
+      ...JSON.parse(mockDb.syncState!),
+      scopeKey: 'webdav:https://DAV.Example.com/dav',
+      remoteVaultId: 'same-legacy-vault',
+      knownRemoteBlobs: [keptHash, orphanHash],
+      remoteImages: {
+        'img-stale': {
+          id: 'img-stale',
+          blobHash: keptHash,
+          mime: 'image/png',
+          width: 1,
+          height: 1,
+          source: 'generated',
+          createdAt: 1,
+        },
+      },
+    })
+
+    const gcLegacyRes = await cleanupUnusedCloudImages({ configOverride: webdavAlice, storageOverride: gcLegacyStorage })
+    expect(gcLegacyRes.cleaned).toBe(true)
+    expect(gcLegacyRes.deletedCount).toBe(1)
+    expect(gcLegacyStorage.files.has(`blobs/${keptHash.slice(0, 2)}/${keptHash}`)).toBe(true)
+    expect(gcLegacyStorage.files.has(`blobs/${orphanHash.slice(0, 2)}/${orphanHash}`)).toBe(false)
+    const afterLegacyGc = JSON.parse(mockDb.syncState!)
+    expect(afterLegacyGc.scopeKey).toBe(getSyncScopeKey(webdavAlice))
+    expect(afterLegacyGc.knownRemoteBlobs).toEqual([keptHash])
   })
 })

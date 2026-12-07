@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { normalizeSyncConfig, validateSyncConnectionConfig } from './syncConfig'
+import { getSyncScopeKey, isLegacySyncScopeKey, normalizeSyncConfig, validateSyncConnectionConfig } from './syncConfig'
 import { createS3Storage, signS3Request } from './syncS3'
 import { isAbortError, normalizeRemoteKey, parseXmlDocument, SyncStorageError } from './syncStorage'
 import { createWebDavStorage } from './syncWebDav'
@@ -194,5 +194,83 @@ describe('syncStorage & transports', () => {
     expect(normalizeSyncConfig({ concurrency: 99 }).concurrency).toBe(16)
     expect(normalizeSyncConfig({ concurrency: 6.8 }).concurrency).toBe(6)
     expect(normalizeSyncConfig({ concurrency: 'bad' }).concurrency).toBe(4)
+  })
+
+  it('normalizes URLs and scopes WebDAV by username without breaking S3 or invalid input', () => {
+    const webdavA = normalizeSyncConfig({
+      protocol: 'webdav',
+      webdav: { url: 'HTTPS://DAV.Example.com:443/dav/App/', username: ' alice@example.com ', password: 'p1' },
+    })
+    const webdavASame = normalizeSyncConfig({
+      protocol: 'webdav',
+      webdav: { url: 'https://dav.example.com/dav/tmp/../App', username: 'alice@example.com', password: 'p2' },
+    })
+    const webdavHttpDefaultPort = normalizeSyncConfig({
+      protocol: 'webdav',
+      webdav: { url: 'HTTP://DAV.Example.com:80/dav/', username: 'alice@example.com', password: 'p1' },
+    })
+    const webdavHttpPlain = normalizeSyncConfig({
+      protocol: 'webdav',
+      webdav: { url: 'http://dav.example.com/dav', username: 'alice@example.com', password: 'p1' },
+    })
+    const webdavB = normalizeSyncConfig({
+      protocol: 'webdav',
+      webdav: { url: 'https://dav.example.com/dav/App', username: 'bob@example.com', password: 'p1' },
+    })
+    const webdavUpperUser = normalizeSyncConfig({
+      protocol: 'webdav',
+      webdav: { url: 'https://dav.example.com/dav/App', username: 'Alice@example.com', password: 'p1' },
+    })
+    const webdavLowerPath = normalizeSyncConfig({
+      protocol: 'webdav',
+      webdav: { url: 'https://dav.example.com/dav/app', username: 'alice@example.com', password: 'p1' },
+    })
+
+    expect(getSyncScopeKey(webdavA)).toBe(getSyncScopeKey(webdavASame))
+    expect(getSyncScopeKey(webdavHttpDefaultPort)).toBe(getSyncScopeKey(webdavHttpPlain))
+    expect(getSyncScopeKey(webdavA)).not.toBe(getSyncScopeKey(webdavB))
+    expect(getSyncScopeKey(webdavA)).not.toBe(getSyncScopeKey(webdavUpperUser))
+    expect(getSyncScopeKey(webdavA)).not.toBe(getSyncScopeKey(webdavLowerPath))
+
+    // 用户名或路径含分隔符时互不碰撞
+    const pipePath = normalizeSyncConfig({
+      protocol: 'webdav',
+      webdav: { url: 'https://dav.example.com/a|b', username: 'c', password: '' },
+    })
+    const pipeUser = normalizeSyncConfig({
+      protocol: 'webdav',
+      webdav: { url: 'https://dav.example.com/a', username: 'b|c', password: '' },
+    })
+    expect(getSyncScopeKey(pipePath)).not.toBe(getSyncScopeKey(pipeUser))
+
+    // S3 规范化协议、主机名与默认端口，忽略密钥变化
+    const s3A = normalizeSyncConfig({
+      protocol: 's3',
+      s3: { endpoint: 'HTTPS://S3.Example.com:443/', bucket: 'my-bucket', accessKeyId: 'AK1', prefix: 'app' },
+    })
+    const s3B = normalizeSyncConfig({
+      protocol: 's3',
+      s3: { endpoint: 'https://s3.example.com', bucket: 'my-bucket', accessKeyId: 'AK2', prefix: '/app/' },
+    })
+    expect(getSyncScopeKey(s3A)).toBe(getSyncScopeKey(s3B))
+
+    // 输入未完成或非 http(s) 协议时回退原始文本而不抛错
+    const typingUrl = normalizeSyncConfig({
+      protocol: 'webdav',
+      webdav: { url: 'not-a-url/', username: 'alice', password: '' },
+    })
+    const nonHttpUrl = normalizeSyncConfig({
+      protocol: 'webdav',
+      webdav: { url: 'foo:bar', username: 'alice', password: '' },
+    })
+    expect(getSyncScopeKey(typingUrl)).toBe('webdav:not-a-url|alice')
+    expect(getSyncScopeKey(nonHttpUrl)).toBe('webdav:foo:bar|alice')
+
+    // 旧格式识别：仅匹配未含用户名的旧 WebDAV key 或未规范化的旧 S3 key
+    expect(isLegacySyncScopeKey('webdav:https://DAV.Example.com:443/dav/App', webdavA)).toBe(true)
+    expect(isLegacySyncScopeKey(getSyncScopeKey(webdavB), webdavA)).toBe(false)
+    expect(isLegacySyncScopeKey('webdav:https://dav.example.com/dav/App|', webdavA)).toBe(false)
+    expect(isLegacySyncScopeKey('s3:https://S3.Example.com:443|my-bucket|app', s3B)).toBe(true)
+    expect(isLegacySyncScopeKey('s3:https://S3.Example.com|other-bucket|app', s3B)).toBe(false)
   })
 })

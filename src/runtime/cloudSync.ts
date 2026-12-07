@@ -7,7 +7,7 @@ import { collectReferencedImageIds } from '../lib/imageReferences'
 import { isTauri } from '../lib/platform'
 import { isPresetConfigOnlyEnabled } from '../lib/presetConfig'
 import { throwIfAborted } from '../lib/serverSentEvents'
-import { getSyncScopeKey, hasSyncContentSelected, normalizeSyncConcurrency, validateSyncConnectionConfig } from '../lib/syncConfig'
+import { getSyncScopeKey, hasSyncContentSelected, isLegacySyncScopeKey, normalizeSyncConcurrency, validateSyncConnectionConfig } from '../lib/syncConfig'
 import {
   blobHashToRemoteKey,
   gzipJson,
@@ -57,6 +57,21 @@ import {
 import { SettingsConflictError } from './dataApply'
 
 const CROSS_TAB_SYNC_LOCK_NAME = 'gpt-image-playground-cloud-sync'
+
+function isLegacyScopeMigratable(state: LocalSyncState, config: SyncConfig, scopeKey: string): boolean {
+  return state.scopeKey !== scopeKey
+    && state.remoteVaultId !== null
+    && isLegacySyncScopeKey(state.scopeKey, config)
+}
+
+async function loadSyncStateForTarget(config: SyncConfig, scopeKey: string) {
+  const stored = await loadLocalSyncState({ strict: true })
+  const canMigrateLegacyScope = isLegacyScopeMigratable(stored, config, scopeKey)
+  return {
+    localSync: canMigrateLegacyScope ? stored : resetScopeIfChanged(stored, scopeKey),
+    canMigrateLegacyScope,
+  }
+}
 
 interface CloudSyncOperationContext {
   config: SyncConfig
@@ -189,7 +204,7 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
         void navigator.storage?.persist?.().catch(() => undefined)
       }
 
-      let localSync = resetScopeIfChanged(await loadLocalSyncState({ strict: true }), scopeKey)
+      let localSync = (await loadSyncStateForTarget(config, scopeKey)).localSync
       let currentHlc = localSync.lastHlc
       const bumpHlc = () => {
         currentHlc = nextHlc(currentHlc, localSync.deviceId)
@@ -222,10 +237,15 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
         if (vaultReset) {
           localSync = resetSyncStateForScope(localSync, scopeKey)
           needFullBlobVerify = true
-        } else if (syncTasks && remoteBlobsGcAt !== null && remoteBlobsGcAt !== localSync.remoteBlobsGcAt) {
-          // 其他设备清理过云端原图，清空本机已知图片缓存并对存活引用重新校验补传
-          localSync = { ...localSync, knownRemoteBlobs: [] }
-          needFullBlobVerify = true
+        } else {
+          if (localSync.scopeKey !== scopeKey) {
+            localSync = { ...localSync, scopeKey }
+          }
+          if (syncTasks && remoteBlobsGcAt !== null && remoteBlobsGcAt !== localSync.remoteBlobsGcAt) {
+            // 其他设备清理过云端原图，清空本机已知图片缓存并对存活引用重新校验补传
+            localSync = { ...localSync, knownRemoteBlobs: [] }
+            needFullBlobVerify = true
+          }
         }
         activeVaultId = remoteVaultId
         // 仅在本次包含任务域同步时更新本机记录的云端图片清理纪元，避免只同步配置时跳过图片复核
@@ -235,7 +255,7 @@ export async function syncCloudData(options: CloudSyncOptions = {}): Promise<Clo
           lock: { action: 'sync' as SyncLockAction, deviceId: localSync.deviceId, lockedAt: Date.now() },
         }
       } else {
-        if (hasLocalHistory) {
+        if (hasLocalHistory || localSync.scopeKey !== scopeKey) {
           localSync = resetSyncStateForScope(localSync, scopeKey)
         }
         needFullBlobVerify = true
@@ -518,12 +538,24 @@ export async function cleanupUnusedCloudImages(
     progressTitle: '正在清理云端图片',
     activeTaskMessage: '有任务正在进行，完成或停止后再清理云端图片',
     emptyResult: { cleaned: false, deletedCount: 0 },
-    run: async ({ storage, concurrency, scopeKey, signal }) => {
-      const localSync = resetScopeIfChanged(await loadLocalSyncState({ strict: true }), scopeKey)
+    run: async ({ config, storage, concurrency, scopeKey, signal }) => {
+      const loaded = await loadSyncStateForTarget(config, scopeKey)
+      let localSync = loaded.localSync
+      const canMigrateLegacyScope = loaded.canMigrateLegacyScope
 
       updateDataProgress('检查云端版本')
       const remoteMeta = await readRemoteMeta(storage, signal)
       assertNotLockedByOther(remoteMeta, localSync.deviceId)
+      const remoteVaultId = typeof remoteMeta?.vaultId === 'string' && remoteMeta.vaultId ? remoteMeta.vaultId : null
+      const isVaultMatched = remoteMeta !== null
+        && remoteMeta.lock?.action !== 'clear'
+        && (
+          (localSync.remoteVaultId !== null && localSync.remoteVaultId === remoteVaultId)
+          || (!canMigrateLegacyScope && localSync.remoteVaultId === null && remoteVaultId === null)
+        )
+      if (!isVaultMatched) {
+        localSync = resetSyncStateForScope(localSync, scopeKey)
+      }
 
       let lockedMeta: SyncMetaFile | null = null
       if (remoteMeta) {
@@ -537,7 +569,6 @@ export async function cleanupUnusedCloudImages(
       const attemptedHashes = new Set<string>()
       try {
         updateDataProgress('扫描云端记录')
-        const remoteVaultId = typeof remoteMeta?.vaultId === 'string' && remoteMeta.vaultId ? remoteMeta.vaultId : null
         const pull = await pullRemoteDomain(storage, 'tasks', new Set(), new Set(), signal, remoteVaultId)
         throwIfAborted(signal)
 
@@ -594,12 +625,18 @@ export async function cleanupUnusedCloudImages(
           await releaseRemoteMetaLock(storage, lockedMeta, nextBlobsGcAt, '释放清理锁失败')
         }
         // 仅移除本次删掉的图片哈希，不推进本机 remoteBlobsGcAt，避免落后于他端清理的设备跳过全量复核
-        if (attemptedHashes.size > 0) {
+        if (attemptedHashes.size > 0 && isVaultMatched) {
           try {
             const latestLocal = await loadLocalSyncState({ strict: true })
-            if (latestLocal.scopeKey === scopeKey) {
+            const latestMatchesScope = latestLocal.scopeKey === scopeKey
+              || isLegacyScopeMigratable(latestLocal, config, scopeKey)
+            const latestMatchesVault = remoteVaultId !== null
+              ? latestLocal.remoteVaultId === remoteVaultId
+              : latestLocal.remoteVaultId === null
+            if (latestMatchesScope && latestMatchesVault) {
               await saveLocalSyncState({
                 ...latestLocal,
+                scopeKey,
                 knownRemoteBlobs: latestLocal.knownRemoteBlobs.filter((hash) => !attemptedHashes.has(hash.toLowerCase())),
               })
             }

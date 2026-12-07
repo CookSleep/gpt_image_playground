@@ -132,13 +132,47 @@ export function hasSyncContentSelected(config: SyncConfig, presetConfigOnly = fa
   return config.syncTasks || syncSettings
 }
 
-/** 标识远端同步目标，切换地址、存储桶或前缀时据此重置本地远端游标 */
+function normalizeScopeUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '')
+  if (!trimmed) return ''
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return trimmed
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`
+  } catch {
+    return trimmed
+  }
+}
+
+/** 标识远端同步目标，切换地址、账号、存储桶或前缀时据此重置本地远端游标 */
 export function getSyncScopeKey(config: SyncConfig): string {
   if (config.protocol === 'webdav') {
-    return `webdav:${config.webdav.url.trim().replace(/\/+$/, '')}`
+    const url = normalizeScopeUrl(config.webdav.url)
+    const username = config.webdav.username.trim()
+    return `webdav:${url}|${encodeURIComponent(username)}`
   }
-  const endpoint = config.s3.endpoint.trim().replace(/\/+$/, '')
+  const endpoint = normalizeScopeUrl(config.s3.endpoint)
   const bucket = config.s3.bucket.trim()
   const prefix = normalizeSyncPrefix(config.s3.prefix)
   return `s3:${endpoint}|${bucket}|${prefix}`
+}
+
+/** 识别旧格式（不含 WebDAV 用户名或未规范化 URL）的本地 scopeKey，供同步时结合 vaultId 原地升级 */
+export function isLegacySyncScopeKey(storedScopeKey: string, config: SyncConfig): boolean {
+  if (!storedScopeKey || storedScopeKey === getSyncScopeKey(config)) return false
+  if (config.protocol === 'webdav') {
+    if (!storedScopeKey.startsWith('webdav:')) return false
+    const targetUrl = normalizeScopeUrl(config.webdav.url)
+    if (!targetUrl) return false
+    return normalizeScopeUrl(storedScopeKey.slice('webdav:'.length)) === targetUrl
+  }
+  if (!storedScopeKey.startsWith('s3:')) return false
+  const targetEndpoint = normalizeScopeUrl(config.s3.endpoint)
+  if (!targetEndpoint) return false
+  const parts = storedScopeKey.slice('s3:'.length).split('|')
+  if (parts.length !== 3) return false
+  const [storedEndpoint, storedBucket, storedPrefix] = parts
+  return normalizeScopeUrl(storedEndpoint) === targetEndpoint
+    && storedBucket === config.s3.bucket.trim()
+    && storedPrefix === normalizeSyncPrefix(config.s3.prefix)
 }
