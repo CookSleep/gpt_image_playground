@@ -188,7 +188,7 @@ describe('图像模型配置和参数', () => {
     const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
     expect(bodies[0]).toEqual(bodies[1])
     expect(bodies[2]).toEqual(bodies[3])
-    expect(bodies[1]).toMatchObject({ prompt: '猫', resolution: '2K', n: 3 })
+    expect(bodies[1]).toMatchObject({ prompt: '猫', ...(provider === 'openai' ? { image_size: '2K' } : { resolution: '2K' }), n: 3 })
     expect(bodies[3]).toMatchObject({ prompt: '猫', quality: 'medium', n: 3 })
   })
 })
@@ -304,12 +304,82 @@ describe('Google 单次生成', () => {
 })
 
 describe('OpenAI Images 模型适配', () => {
-  it('Gemini 替换 GPT 参数，并在 generations 中传递参考图', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ data: [{ b64_json: 'aW1hZ2U=' }] }))
-    await callImageApi({ settings: settings({ model: 'gemini-nano-banana-example', streamImages: true }), prompt: '猫', params: { ...DEFAULT_PARAMS, n: 3, quality: 'max', aspect_ratio: '3:2', resolution: '4K' }, inputImageDataUrls: [PNG] })
-    expect(fetchMock).toHaveBeenCalledOnce()
+  const JPEG = 'data:image/jpeg;base64,/9j/aW1hZ2U='
+
+  it('Gemini 文生图使用 generations JSON，并按需发送比例、尺寸、数量与返回格式', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({ data: [{ b64_json: 'aW1hZ2U=' }] }))
+    await callImageApi({
+      settings: settings({ model: 'gemini-nano-banana-example', streamImages: true, responseFormatB64Json: true }),
+      prompt: '猫', params: { ...DEFAULT_PARAMS, n: 3, quality: 'max', aspect_ratio: '3:2', resolution: '4K' }, inputImageDataUrls: [],
+    })
+    await callImageApi({
+      settings: settings({ model: 'gemini-nano-banana-example' }),
+      prompt: '猫', params: { ...DEFAULT_PARAMS, n: 1, aspect_ratio: 'auto', resolution: '1K' }, inputImageDataUrls: [],
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[0][0]).toBe('https://example.com/v1/images/generations')
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ model: 'gemini-nano-banana-example', prompt: '猫', n: 3, size: '3:2', resolution: '4K', image_urls: [PNG] })
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      model: 'gemini-nano-banana-example', prompt: '猫', n: 3, aspect_ratio: '3:2', image_size: '4K', response_format: 'b64_json',
+    })
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      model: 'gemini-nano-banana-example', prompt: '猫', image_size: '1K',
+    })
+  })
+
+  it('Gemini 参考图编辑使用 edits multipart，单图用 image，多图用 image[]', async () => {
+    const originalFetch = globalThis.fetch
+    const apiCalls: Array<[unknown, RequestInit | undefined]> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (typeof input === 'string' && input.startsWith('data:')) return originalFetch(input)
+      apiCalls.push([input, init])
+      return json({ data: [{ b64_json: 'aW1hZ2U=' }] })
+    })
+
+    await callImageApi({
+      settings: settings({ model: 'gemini-nano-banana-example', streamImages: true, responseFormatB64Json: true }),
+      prompt: '猫', params: { ...DEFAULT_PARAMS, n: 2, quality: 'max', aspect_ratio: '3:2', resolution: '4K' }, inputImageDataUrls: [PNG],
+    })
+    await callImageApi({
+      settings: settings({ model: 'gemini-nano-banana-example' }),
+      prompt: '合并', params: { ...DEFAULT_PARAMS, n: 1, aspect_ratio: 'auto', resolution: '2K' }, inputImageDataUrls: [PNG, JPEG],
+    })
+
+    expect(apiCalls).toHaveLength(2)
+    const [singleUrl, singleInit] = apiCalls[0]
+    expect(singleUrl).toBe('https://example.com/v1/images/edits')
+    expect(singleInit?.headers).toEqual({ Authorization: 'Bearer test-key' })
+    const singleBody = singleInit?.body as FormData
+    expect(singleBody).toBeInstanceOf(FormData)
+    expect(singleBody.get('model')).toBe('gemini-nano-banana-example')
+    expect(singleBody.get('prompt')).toBe('猫')
+    expect(singleBody.get('n')).toBe('2')
+    expect(singleBody.get('aspect_ratio')).toBe('3:2')
+    expect(singleBody.get('image_size')).toBe('4K')
+    expect(singleBody.get('response_format')).toBe('b64_json')
+    expect(singleBody.get('quality')).toBeNull()
+    expect(singleBody.get('size')).toBeNull()
+    expect(singleBody.get('image_urls')).toBeNull()
+    const singleFiles = singleBody.getAll('image') as File[]
+    expect(singleFiles).toHaveLength(1)
+    expect(singleFiles[0]).toBeInstanceOf(File)
+    expect(singleFiles[0].name).toBe('input-1.png')
+    expect(singleFiles[0].type).toBe('image/png')
+    expect(singleBody.getAll('image[]')).toHaveLength(0)
+
+    const [multiUrl, multiInit] = apiCalls[1]
+    expect(multiUrl).toBe('https://example.com/v1/images/edits')
+    const multiBody = multiInit?.body as FormData
+    expect(multiBody).toBeInstanceOf(FormData)
+    expect(multiBody.get('n')).toBeNull()
+    expect(multiBody.get('aspect_ratio')).toBeNull()
+    expect(multiBody.get('image_size')).toBe('2K')
+    expect(multiBody.get('response_format')).toBeNull()
+    expect(multiBody.getAll('image')).toHaveLength(0)
+    const multiFiles = multiBody.getAll('image[]') as File[]
+    expect(multiFiles.map((file) => [file.name, file.type])).toEqual([
+      ['input-1.png', 'image/png'],
+      ['input-2.jpeg', 'image/jpeg'],
+    ])
   })
 
   it.each(['openai', 'xai', 'new-api'])('Grok 在 %s 入口使用 JSON 编辑及原生参数', async (provider) => {
