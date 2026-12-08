@@ -66,10 +66,12 @@ export default function ImageContextMenu() {
         setMenuInfo(null)
         return
       }
-      if (e.target instanceof Element && e.target.closest('[data-lightbox-root]')) {
-        window.dispatchEvent(new Event('image-context-menu-dismiss-lightbox-click'))
+      if (e.type === 'mousedown' || e.type === 'touchstart') {
+        if (e.target instanceof Element && e.target.closest('[data-lightbox-root]')) {
+          window.dispatchEvent(new CustomEvent('image-context-menu-dismiss-lightbox-click', { detail: { type: e.type } }))
+        }
+        suppressGlobalClicks()
       }
-      if (e.type === 'mousedown' || e.type === 'touchstart') suppressGlobalClicks()
       setMenuInfo(null)
     }
     window.addEventListener('mousedown', close, { capture: true })

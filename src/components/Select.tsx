@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, type CSSProperties, type ReactNode } from 'react'
 import { DEFAULT_DROPDOWN_MAX_HEIGHT, DROPDOWN_PANEL_CLASS, DROPDOWN_SCROLL_CLASS, getDropdownSpace } from '../lib/dropdown'
 import { useTooltip } from '../hooks/useTooltip'
+import { useLongPress } from '../hooks/useLongPress'
 import { useVerticalDragReorder } from '../hooks/useVerticalDragReorder'
 import { ChevronDownIcon, EditIcon, PlusIcon, TrashIcon, DragHandleIcon } from './icons'
 import { TooltipButton } from './TooltipButton'
@@ -46,15 +47,7 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
 
   const triggerTooltip = useTooltip()
   const [hoveredOptionTooltip, setHoveredOptionTooltip] = useState<string | number | null>(null)
-  const optionTooltipTimerRef = useRef<number | null>(null)
-  const optionLongPressTriggeredRef = useRef(false)
-
-  const clearOptionTooltipTimer = () => {
-    if (optionTooltipTimerRef.current) {
-      window.clearTimeout(optionTooltipTimerRef.current)
-      optionTooltipTimerRef.current = null
-    }
-  }
+  const optionLongPress = useLongPress()
 
   const reorder = useVerticalDragReorder({
     disabled: !onReorder || !isOpen,
@@ -69,25 +62,19 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
 
   const selectedOption = options.find((o) => o.value === value)
 
-  useEffect(() => () => {
-    clearOptionTooltipTimer()
-  }, [])
-
   useEffect(() => {
     onOpenChange?.(isOpen)
     if (!isOpen) {
-      clearOptionTooltipTimer()
+      optionLongPress.cancel()
       setHoveredOptionTooltip(null)
-      optionLongPressTriggeredRef.current = false
     }
-  }, [isOpen, onOpenChange])
+  }, [isOpen, onOpenChange, optionLongPress.cancel])
 
   useEffect(() => {
     if (!reorder.draggedId) return
-    clearOptionTooltipTimer()
+    optionLongPress.cancel()
     setHoveredOptionTooltip(null)
-    optionLongPressTriggeredRef.current = false
-  }, [reorder.draggedId])
+  }, [reorder.draggedId, optionLongPress.cancel])
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -166,25 +153,10 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
                   key={option.value}
                   data-option-value={optionId}
                   {...(option.draggable ? reorder.getItemProps(optionId) : {})}
-                  onTouchStart={(e) => {
-                    if (!showValueTooltips || (e.target as HTMLElement).closest('[data-drag-handle]')) return
-                    clearOptionTooltipTimer()
-                    optionLongPressTriggeredRef.current = false
-                    optionTooltipTimerRef.current = window.setTimeout(() => {
-                      optionLongPressTriggeredRef.current = true
-                      setHoveredOptionTooltip(option.value)
-                    }, 500)
-                  }}
-                  onTouchMove={clearOptionTooltipTimer}
-                  onTouchEnd={(e) => {
-                    clearOptionTooltipTimer()
-                    if (optionLongPressTriggeredRef.current && e.cancelable) e.preventDefault()
-                    optionLongPressTriggeredRef.current = false
-                  }}
-                  onTouchCancel={() => {
-                    clearOptionTooltipTimer()
-                    optionLongPressTriggeredRef.current = false
-                  }}
+                  {...optionLongPress.bind(() => setHoveredOptionTooltip(option.value), {
+                    disabled: !showValueTooltips,
+                    shouldIgnore: (target) => target instanceof Element && Boolean(target.closest('[data-drag-handle]')),
+                  })}
                   onClick={(e) => {
                     if ((e.target as HTMLElement).closest('button, [data-drag-handle]')) return
                     e.preventDefault()
@@ -194,17 +166,17 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
                     }
                     onChange(option.value)
                     setIsOpen(false)
-                    clearOptionTooltipTimer()
+                    optionLongPress.clearTimer()
                     setHoveredOptionTooltip(null)
                   }}
                   onMouseEnter={() => !reorder.draggedId && (showValueTooltips || option.disabledReason) && setHoveredOptionTooltip(option.value)}
                   onMouseLeave={() => {
-                    clearOptionTooltipTimer()
+                    optionLongPress.clearTimer()
                     setHoveredOptionTooltip(null)
                   }}
                   onFocus={() => !reorder.draggedId && (showValueTooltips || option.disabledReason) && setHoveredOptionTooltip(option.value)}
                   onBlur={() => {
-                    clearOptionTooltipTimer()
+                    optionLongPress.clearTimer()
                     setHoveredOptionTooltip(null)
                   }}
                   className={`relative flex min-h-9 items-center justify-between gap-2 px-3 py-2 text-xs transition-colors ${option.disabledReason ? 'cursor-not-allowed' : 'cursor-pointer'} ${

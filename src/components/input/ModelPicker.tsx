@@ -3,6 +3,7 @@ import type { ApiProfileModelGroup } from '../../providers/profileConfig'
 import { DROPDOWN_PANEL_CLASS, DROPDOWN_SCROLL_CLASS, getDropdownSpace } from '../../lib/dropdown'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
 import { usePopoverDismiss } from '../../hooks/usePopoverDismiss'
+import { useLongPress } from '../../hooks/useLongPress'
 import { ChevronDownIcon, SearchIcon, SettingsIcon } from '../icons'
 import { CHIP_BASE_CLASS, CHIP_IDLE_CLASS } from './paramPopoverChip'
 import ViewportTooltip from '../ViewportTooltip'
@@ -31,19 +32,12 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
   const [maxHeight, setMaxHeight] = useState(PANEL_MAX_HEIGHT)
   const [openUp, setOpenUp] = useState(false)
   const [hoveredModel, setHoveredModel] = useState<string | null>(null)
-  const tooltipTimerRef = useRef<number | null>(null)
-  const longPressTriggeredRef = useRef(false)
+  const longPress = useLongPress()
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const activeProfileName = groups.find((group) => group.profileId === activeProfileId)?.name
-
-  const clearTooltipTimer = () => {
-    if (tooltipTimerRef.current == null) return
-    window.clearTimeout(tooltipTimerRef.current)
-    tooltipTimerRef.current = null
-  }
 
   const visibleGroups = useMemo(() => {
     const keyword = query.trim().toLowerCase()
@@ -60,12 +54,12 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
     if (!open) {
       setQuery('')
       setHoveredModel(null)
-      longPressTriggeredRef.current = false
+      longPress.cancel()
       return
     }
     inputRef.current?.focus()
-    return clearTooltipTimer
-  }, [open])
+    return longPress.clearTimer
+  }, [open, longPress.cancel, longPress.clearTimer])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -166,42 +160,15 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                       <button
                         key={key}
                         type="button"
-                        onPointerDown={() => { longPressTriggeredRef.current = false }}
+                        {...longPress.bind(() => setHoveredModel(key), { onCancel: () => setHoveredModel(null) })}
                         onClick={() => {
-                          clearTooltipTimer()
-                          // 触摸事件可能是被动监听，长按后的兼容点击也在这里拦截
-                          if (longPressTriggeredRef.current) {
-                            longPressTriggeredRef.current = false
-                            return
-                          }
+                          longPress.clearTimer()
                           setHoveredModel(null)
                           setOpen(false)
                           onChange(group.profileId, model)
                         }}
                         onMouseEnter={() => setHoveredModel(key)}
                         onMouseLeave={() => setHoveredModel(null)}
-                        onTouchStart={() => {
-                          clearTooltipTimer()
-                          longPressTriggeredRef.current = false
-                          tooltipTimerRef.current = window.setTimeout(() => {
-                            longPressTriggeredRef.current = true
-                            setHoveredModel(key)
-                            tooltipTimerRef.current = null
-                          }, 500)
-                        }}
-                        onTouchEnd={(event) => {
-                          clearTooltipTimer()
-                          if (longPressTriggeredRef.current && event.cancelable) event.preventDefault()
-                        }}
-                        onTouchCancel={() => {
-                          clearTooltipTimer()
-                          longPressTriggeredRef.current = false
-                          setHoveredModel(null)
-                        }}
-                        onTouchMove={() => {
-                          clearTooltipTimer()
-                          setHoveredModel(null)
-                        }}
                         className={`relative flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
                           current
                             ? 'bg-fill-hover font-medium text-tone-blue'

@@ -19,6 +19,7 @@ const SWIPE_INTENT_THRESHOLD = 10
 const SWIPE_ACTION_THRESHOLD = 40
 const DOUBLE_TAP_DELAY = 350
 const DOUBLE_TAP_DISTANCE = 40
+const TAP_MAX_DURATION = 300
 
 type TouchIntent = 'none' | 'horizontal-swipe' | 'vertical-move' | 'zoom-pan' | 'pinch'
 
@@ -387,6 +388,8 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
   const touchMovedRef = useRef(false)
   const swipeHandledRef = useRef(false)
   const doubleTapHandledRef = useRef(false)
+  const suppressIncomingTouchRef = useRef(false)
+  const touchSuppressedRef = useRef(false)
   const closeTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // 判断本次 mousedown → mouseup 是否发生了拖拽，用于区分点击和拖拽
@@ -402,15 +405,6 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
     tyRef.current = 0
     rerender()
   }, [src, rerender])
-
-  useEffect(() => {
-    const suppressClick = () => {
-      suppressNextClickRef.current = true
-    }
-
-    window.addEventListener('image-context-menu-dismiss-lightbox-click', suppressClick)
-    return () => window.removeEventListener('image-context-menu-dismiss-lightbox-click', suppressClick)
-  }, [])
 
   const getCenter = useCallback(() => {
     const rect = containerRef.current?.getBoundingClientRect()
@@ -433,6 +427,23 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
       suppressClickTimerRef.current = null
     }, 350)
   }, [])
+
+  useEffect(() => {
+    const suppressClick = (e: Event) => {
+      cancelCloseTap()
+      tapRef.current = { time: 0, x: 0, y: 0 }
+      suppressNextClickBriefly()
+      if (e instanceof CustomEvent && e.detail?.type === 'touchstart') {
+        suppressIncomingTouchRef.current = true
+        queueMicrotask(() => {
+          suppressIncomingTouchRef.current = false
+        })
+      }
+    }
+
+    window.addEventListener('image-context-menu-dismiss-lightbox-click', suppressClick)
+    return () => window.removeEventListener('image-context-menu-dismiss-lightbox-click', suppressClick)
+  }, [cancelCloseTap, suppressNextClickBriefly])
 
   const resetTouchGesture = useCallback(() => {
     touchStartRef.current = null
@@ -559,6 +570,16 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
     if (!el) return
 
     const onTouchStart = (e: TouchEvent) => {
+      if (suppressIncomingTouchRef.current) {
+        suppressIncomingTouchRef.current = false
+        touchSuppressedRef.current = true
+        cancelCloseTap()
+        tapRef.current = { time: 0, x: 0, y: 0 }
+        resetTouchGesture()
+        return
+      }
+      if (touchSuppressedRef.current) return
+
       if (e.touches.length === 2) {
         e.preventDefault()
         cancelCloseTap()
@@ -580,6 +601,7 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
         }
         dragRef.current.active = false
       } else if (e.touches.length === 1) {
+        cancelCloseTap()
         const t = e.touches[0]
         const now = Date.now()
         const prev = tapRef.current
@@ -629,6 +651,7 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
     }
 
     const onTouchMove = (e: TouchEvent) => {
+      if (touchSuppressedRef.current) return
       if (pinchRef.current.active && e.touches.length === 2) {
         e.preventDefault()
         const [a, b] = [e.touches[0], e.touches[1]]
@@ -672,6 +695,14 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
       if (e.touches.length < 2) pinchRef.current.active = false
       if (e.touches.length === 0) {
         dragRef.current.active = false
+        if (touchSuppressedRef.current) {
+          touchSuppressedRef.current = false
+          cancelCloseTap()
+          suppressNextClickBriefly()
+          tapRef.current = { time: 0, x: 0, y: 0 }
+          resetTouchGesture()
+          return
+        }
         if (hadMultiTouchRef.current) {
           hadMultiTouchRef.current = false
           tapRef.current = { time: 0, x: 0, y: 0 }
@@ -686,8 +717,13 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
         }
 
         const start = touchStartRef.current
+        if (!start) {
+          resetTouchGesture()
+          return
+        }
         const changed = e.changedTouches[0]
-        const dx = start && changed ? changed.clientX - start.x : 0
+        const dx = changed ? changed.clientX - start.x : 0
+        const elapsed = Date.now() - start.time
         const intent = touchIntentRef.current
         const moved = touchMovedRef.current
 
@@ -705,7 +741,8 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
           return
         }
 
-        if (moved || intent === 'vertical-move' || intent === 'zoom-pan') {
+        if (moved || intent === 'vertical-move' || intent === 'zoom-pan' || elapsed >= TAP_MAX_DURATION) {
+          cancelCloseTap()
           suppressNextClickBriefly()
           tapRef.current = { time: 0, x: 0, y: 0 }
           resetTouchGesture()
@@ -742,15 +779,28 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
       tapRef.current = { time: 0, x: 0, y: 0 }
       hadMultiTouchRef.current = false
       doubleTapHandledRef.current = false
+      suppressIncomingTouchRef.current = false
+      touchSuppressedRef.current = false
       pinchRef.current.active = false
       dragRef.current.active = false
       resetTouchGesture()
+    }
+
+    const onContextMenu = () => {
+      cancelCloseTap()
+      tapRef.current = { time: 0, x: 0, y: 0 }
+      dragRef.current.active = false
+      suppressNextClickBriefly()
+      if (touchStartRef.current) {
+        touchSuppressedRef.current = true
+      }
     }
 
     el.addEventListener('touchstart', onTouchStart, { passive: false })
     el.addEventListener('touchmove', onTouchMove, { passive: false })
     el.addEventListener('touchend', onTouchEnd)
     el.addEventListener('touchcancel', onTouchCancel)
+    el.addEventListener('contextmenu', onContextMenu)
     return () => {
       cancelCloseTap()
       if (suppressClickTimerRef.current) {
@@ -761,6 +811,7 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
       el.removeEventListener('touchmove', onTouchMove)
       el.removeEventListener('touchend', onTouchEnd)
       el.removeEventListener('touchcancel', onTouchCancel)
+      el.removeEventListener('contextmenu', onContextMenu)
     }
   }, [apply, cancelCloseTap, getCenter, onClose, onNext, onPrev, resetTouchGesture, showNav, suppressNextClickBriefly])
 

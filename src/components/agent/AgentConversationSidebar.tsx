@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '../../store'
 import { useAgentConversationActions } from '../../hooks/useAgentConversationActions'
+import { useLongPress } from '../../hooks/useLongPress'
 import { TooltipButton as AgentActionButton } from '../TooltipButton'
 import { CheckIcon, EditIcon, SidebarLeftIcon, TrashIcon } from '../icons'
 
@@ -30,28 +31,11 @@ export function AgentConversationSidebar() {
   } = useAgentConversationActions({ toastWhenGeneratingTitle: true })
 
   const [conversationActionsId, setConversationActionsId] = useState<string | null>(null)
-  const longPressTimerRef = useRef<number | null>(null)
+  const longPress = useLongPress({ delay: 450, preventContextMenu: true })
 
   useEffect(() => {
     if (sidebarCollapsed) setEditingId(null)
   }, [sidebarCollapsed, setEditingId])
-
-  const clearLongPressTimer = () => {
-    if (longPressTimerRef.current == null) return
-    window.clearTimeout(longPressTimerRef.current)
-    longPressTimerRef.current = null
-  }
-
-  useEffect(() => clearLongPressTimer, [])
-
-  const handlePointerDown = (id: string, e: ReactPointerEvent) => {
-    if (e.pointerType === 'mouse') return
-    clearLongPressTimer()
-    longPressTimerRef.current = window.setTimeout(() => {
-      setConversationActionsId(id)
-      longPressTimerRef.current = null
-    }, 450)
-  }
 
   const handleSelect = (id: string) => {
     setActiveConversationId(id)
@@ -109,13 +93,9 @@ export function AgentConversationSidebar() {
                   key={item.id}
                   data-agent-conversation-item
                   className="group flex h-14 items-center gap-2 rounded-lg px-2 hover:bg-fill"
-                  onPointerDown={(e) => handlePointerDown(item.id, e)}
-                  onPointerUp={clearLongPressTimer}
-                  onPointerCancel={clearLongPressTimer}
-                  onPointerLeave={clearLongPressTimer}
-                  onContextMenu={(e) => {
-                    if (conversationActionsId === item.id) e.preventDefault()
-                  }}
+                  {...longPress.bind(() => setConversationActionsId(item.id), {
+                    shouldIgnore: (target) => target instanceof Element && Boolean(target.closest('input, [data-conversation-actions]')),
+                  })}
                 >
                   {editingId === item.id ? (
                     <div className="min-w-0 flex-1 flex flex-col justify-center h-[38px]">
@@ -136,7 +116,7 @@ export function AgentConversationSidebar() {
                       <div className="text-xs text-fg-faint">{formatTime(item.updatedAt)}</div>
                     </button>
                   )}
-                  <div className={`flex shrink-0 items-center gap-1 overflow-hidden transition-all duration-150 ${editingId === item.id ? 'w-6 opacity-100' : `group-hover:w-[4.5rem] group-hover:opacity-100 group-focus-within:w-[4.5rem] group-focus-within:opacity-100 ${conversationActionsId === item.id ? 'w-[4.5rem] opacity-100' : 'w-0 opacity-0'}`}`}>
+                  <div data-conversation-actions className={`flex shrink-0 items-center gap-1 overflow-hidden transition-all duration-150 ${editingId === item.id ? 'w-6 opacity-100' : `group-hover:w-[4.5rem] group-hover:opacity-100 group-focus-within:w-[4.5rem] group-focus-within:opacity-100 ${conversationActionsId === item.id ? 'w-[4.5rem] opacity-100' : 'w-0 opacity-0'}`}`}>
                     {editingId === item.id ? (
                       <AgentActionButton
                         tooltip="确认"

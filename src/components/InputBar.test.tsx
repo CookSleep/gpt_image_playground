@@ -362,18 +362,47 @@ describe('参考图超限提示', () => {
     expect(useStore.getState().params.size).toBe('2560x1440')
   })
 
-  it('长按显示原因，松开后的兼容点击不会打开预览', () => {
+  it('长按显示原因并继续按住阅读后，松开时的延迟兼容点击不会打开预览', () => {
     const thumb = container.querySelector<HTMLElement>('[data-input-image-index="3"]')!
     const start = new Event('touchstart', { bubbles: true, cancelable: true })
     Object.defineProperty(start, 'touches', { value: [{ clientX: 10, clientY: 10 }] })
     act(() => { thumb.dispatchEvent(start) })
     act(() => vi.advanceTimersByTime(450))
     expect(container.querySelector('[data-tooltip]')?.textContent).toContain('3 张参考图上限')
+    // 继续按住 600ms 阅读提示再松手，依然拦截兼容点击
     act(() => {
-      thumb.dispatchEvent(new Event('touchend', { bubbles: true, cancelable: true }))
+      vi.advanceTimersByTime(600)
+      thumb.dispatchEvent(new Event('touchend', { bubbles: true, cancelable: false }))
+      vi.advanceTimersByTime(50)
       thumb.querySelector('button')!.click()
     })
     expect(useStore.getState().lightboxImageId).toBeNull()
+  })
+
+  it('长按普通参考图插入引用并停顿后，松开时的兼容点击不会打开预览', () => {
+    const origGetRect = Range.prototype.getBoundingClientRect
+    const origExecCommand = document.execCommand
+    Range.prototype.getBoundingClientRect = () => ({ width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+    document.execCommand = () => false
+    try {
+      const thumb = container.querySelector<HTMLElement>('[data-input-image-index="0"]')!
+      const start = new Event('touchstart', { bubbles: true, cancelable: true })
+      Object.defineProperty(start, 'touches', { value: [{ clientX: 10, clientY: 10 }] })
+      act(() => { thumb.dispatchEvent(start) })
+      act(() => {
+        vi.advanceTimersByTime(500)
+        thumb.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+        vi.advanceTimersByTime(600)
+        thumb.dispatchEvent(new Event('touchend', { bubbles: true, cancelable: false }))
+        vi.advanceTimersByTime(50)
+        thumb.querySelector('button')!.click()
+      })
+      expect(useStore.getState().prompt).toContain('@图1')
+      expect(useStore.getState().lightboxImageId).toBeNull()
+    } finally {
+      Range.prototype.getBoundingClientRect = origGetRect
+      document.execCommand = origExecCommand
+    }
   })
 
   it('编辑历史消息时，图片引用菜单只列出该消息之前的分支图片', () => {
