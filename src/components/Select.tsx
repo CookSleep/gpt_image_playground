@@ -154,8 +154,9 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
                   data-option-value={optionId}
                   {...(option.draggable ? reorder.getItemProps(optionId) : {})}
                   {...optionLongPress.bind(() => setHoveredOptionTooltip(option.value), {
-                    disabled: !showValueTooltips,
+                    disabled: !showValueTooltips && !option.disabledReason,
                     shouldIgnore: (target) => target instanceof Element && Boolean(target.closest('[data-drag-handle]')),
+                    onCancel: () => setHoveredOptionTooltip((curr) => curr === option.value ? null : curr),
                   })}
                   onClick={(e) => {
                     if ((e.target as HTMLElement).closest('button, [data-drag-handle]')) return
@@ -200,7 +201,11 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
                     <div className="absolute -bottom-[1px] left-0 right-0 h-[2px] bg-blue-500 rounded-full z-40 shadow-sm pointer-events-none" />
                   )}
                   {!reorder.draggedId && (showValueTooltips || option.disabledReason) && hoveredOptionTooltip === option.value && (
-                    <ViewportTooltip visible={true} className="max-w-[300px] break-words whitespace-pre-wrap">
+                    <ViewportTooltip
+                      visible={true}
+                      onDismiss={() => setHoveredOptionTooltip((curr) => curr === option.value ? null : curr)}
+                      className="max-w-[300px] break-words whitespace-pre-wrap"
+                    >
                       {option.disabledReason ?? option.label}
                     </ViewportTooltip>
                   )}

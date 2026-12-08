@@ -94,4 +94,50 @@ describe('模型列表触摸交互', () => {
     expect(container.querySelector('[data-tooltip]')).toBeNull()
     expect(onChange).not.toHaveBeenCalled()
   })
+
+  it('分组内将不支持的模型排在支持模型下方、置灰禁用并在悬停时展示模型名与原因', () => {
+    act(() => {
+      root.render(<ModelPicker
+        value="bad-current"
+        activeProfileId="a"
+        canSwitchProfile
+        groups={[
+          { profileId: 'a', name: 'A', providerLabel: 'Google', models: ['bad-current', 'good-1', 'bad-2', 'good-2'] },
+        ]}
+        getUnsupportedReason={(_profileId, model) => model.startsWith('bad') ? `不支持 ${model}` : null}
+        onChange={onChange}
+        onOpenSettings={vi.fn()}
+      />)
+    })
+    const buttons = Array.from(container.querySelectorAll('button')).slice(1, 5)
+    expect(buttons.map((el) => el.textContent)).toEqual(['good-1', 'good-2', 'bad-current', 'bad-2'])
+
+    const disabledBtn = buttons[3]
+    expect(disabledBtn.getAttribute('aria-disabled')).toBe('true')
+    expect(disabledBtn.className).toContain('opacity-50')
+    expect(disabledBtn.className).toContain('cursor-not-allowed')
+    dispatch(disabledBtn, 'click')
+    expect(onChange).not.toHaveBeenCalled()
+
+    act(() => { disabledBtn.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(container.querySelector('[data-tooltip]')?.textContent).toBe('bad-2\n不支持 bad-2')
+    act(() => { disabledBtn.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })) })
+
+    // 搜索过滤后组内仍保持支持模型在前、不支持模型在后
+    const search = container.querySelector<HTMLInputElement>('input[placeholder="搜索模型"]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '2')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const filteredButtons = Array.from(container.querySelectorAll('button')).slice(1, 3)
+    expect(filteredButtons.map((el) => el.querySelector('span')?.textContent)).toEqual(['good-2', 'bad-2'])
+
+    // 清空搜索后点击受支持模型正常切换
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    dispatch(Array.from(container.querySelectorAll('button'))[1], 'click')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('a', 'good-1')
+  })
 })

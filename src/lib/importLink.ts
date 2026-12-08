@@ -6,7 +6,7 @@ import { isBuiltInProvider } from '../providers/providerOptions'
 import { hasSameProfileEndpoint, normalizeProfileBaseUrl } from './defaultApiUrl'
 import { enforcePresetConfigPolicy, getPresetConfig, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked } from './presetConfig'
 import { readRuntimeEnv } from './runtimeEnv'
-import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds, getUrlSettingsPayload, hasUrlSettingParams } from './urlSettings'
+import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds, getProfileUnsupportedModelWarnings, getUrlSettingsPayload, hasUrlSettingParams } from './urlSettings'
 
 /** 导入确认框中的一个参数变化：before 为删除行，after 为新增行，note 为不变的说明 */
 export interface ImportLinkDiffRow {
@@ -26,11 +26,18 @@ export interface ImportLinkDiffValue {
   fixed?: boolean
 }
 
+export interface ImportLinkDiffWarning {
+  label: string
+  model: string
+  reason: string
+}
+
 export interface ImportLinkDiffGroup {
   title: string
   /** 地址变了而继续使用已保存的 Key，已保存的 Key 会被发往新地址 */
   keyReuse?: boolean
   rows: ImportLinkDiffRow[]
+  warnings?: ImportLinkDiffWarning[]
 }
 
 /** 本次运行中已提示过的导入链接，只保存在内存中；本机刚复制的导入链接也加入，切回窗口时不再提示 */
@@ -177,6 +184,11 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
 
   // 改了地址的修改项排在最前；所有项全部列出，过多时由确认框内容区滚动
   modified.sort((a, b) => Number(b.baseUrl !== oldById.get(b.id)!.baseUrl) - Number(a.baseUrl !== oldById.get(a.id)!.baseUrl))
+  const getModelWarnings = (profile: ApiProfile): ImportLinkDiffWarning[] | undefined => {
+    const warnings = getProfileUnsupportedModelWarnings(profile, getCustomProviderDefinition(next, profile.provider))
+      .map((item) => ({ label: item.label, model: clip(item.model), reason: text(item.reason) }))
+    return warnings.length ? warnings : undefined
+  }
   const groups: ImportLinkDiffGroup[] = [
     ...modified.map((profile) => {
       const old = oldById.get(profile.id)!
@@ -192,11 +204,13 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
       if (old.apiKey !== profile.apiKey) rows.push({ label: 'API Key', before: old.apiKey ? { text: '已保存的 Key', hint: true } : empty, after: profile.apiKey ? { text: '链接中的 Key', hint: true } : empty })
       else if (keyKept) rows.push({ label: 'API Key', note: keyReuse ? '将继续使用该配置已保存的 API Key，并发送到新的 API 地址' : '将继续使用该配置已保存的 API Key' })
       if (hidden(old) !== hidden(profile)) rows.push({ label: '其他设置', note: '将修改该配置的其他内部设置' })
+      const warnings = getModelWarnings(profile)
       return {
         title: `修改配置「${name(old.name)}」`,
         // 地址变了而 Key 沿用时，已保存的 Key 会被发往新地址，标题旁显示提示
         keyReuse: keyReuse || undefined,
         rows,
+        ...(warnings ? { warnings } : {}),
       }
     }),
     ...added.map((profile) => {
@@ -205,6 +219,7 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
         ...next,
         profiles: [{ id: profile.id, name: profile.name, provider: profile.provider, baseUrl: profile.baseUrl, apiKey: profile.apiKey, model: profile.model, imageGenerationModel: createDefaultOpenAIProfile().imageGenerationModel }],
       }).profiles.find((item) => item.id === profile.id) ?? profile
+      const warnings = getModelWarnings(profile)
       return {
         title: `新增配置「${name(profile.name)}」`,
         rows: [
@@ -213,6 +228,7 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
           ...fieldRows(base, profile, false),
           profile.apiKey ? { label: 'API Key', after: { text: '链接中的 Key', hint: true } } : { label: 'API Key', note: '链接中未包含 API Key' },
         ],
+        ...(warnings ? { warnings } : {}),
       }
     }),
   ]

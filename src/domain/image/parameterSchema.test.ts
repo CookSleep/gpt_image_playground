@@ -10,13 +10,13 @@ import {
 const params = {
   size: '1536x1024', aspect_ratio: '3:2', resolution: '2K',
   quality: 'xhigh', complexity: 'medium', output_format: 'webp', output_compression: 72,
-  moderation: 'low', n: 3, transparent_output: true, background: 'transparent', watermark: false,
+  moderation: 'low', safety_tolerance: '5', n: 3, transparent_output: true, background: 'transparent', watermark: false,
   google_search: true, image_search: false, thinking_level: 'minimal', frame_count: 7, frame_duration_ms: 120,
 } satisfies Required<TaskParams>
 
 describe('图像参数定义', () => {
   it('每个参数都具有唯一的键、名称和对应的默认值', () => {
-    expect(IMAGE_PARAMETER_KEYS).toHaveLength(17)
+    expect(IMAGE_PARAMETER_KEYS).toHaveLength(18)
     expect([...IMAGE_PARAMETER_KEYS].sort()).toEqual(Object.keys(params).sort())
     for (const key of IMAGE_PARAMETER_KEYS) {
       const def = IMAGE_PARAMETER_SCHEMA[key]
@@ -29,6 +29,8 @@ describe('图像参数定义', () => {
     expect(IMAGE_PARAMETER_SCHEMA.output_compression.nullable).toBe(true)
     expect(IMAGE_PARAMETER_SCHEMA.complexity.omitAuto).toBe(true)
     expect(IMAGE_PARAMETER_SCHEMA.thinking_level.omitAuto).toBe(true)
+    expect(IMAGE_PARAMETER_SCHEMA.safety_tolerance.omitAuto).toBeUndefined()
+    expect(IMAGE_PARAMETER_SCHEMA.safety_tolerance.defaultValue).toBeUndefined()
   })
 
   it('展示格式和背景选项，并保留其他参数的原始标签', () => {
@@ -62,8 +64,11 @@ describe('normalizeStoredTaskParams', () => {
     const invalid = Object.fromEntries(IMAGE_PARAMETER_KEYS.map((key) => [key, {}]))
     expect(normalizeStoredTaskParams(invalid, fallback)).toStrictEqual(expected)
     expect(normalizeStoredTaskParams({}, DEFAULT_PARAMS)).toStrictEqual({
-      ...DEFAULT_PARAMS, aspect_ratio: undefined, resolution: undefined, thinking_level: undefined, watermark: undefined,
+      ...DEFAULT_PARAMS, aspect_ratio: undefined, resolution: undefined, safety_tolerance: undefined, thinking_level: undefined, watermark: undefined,
     })
+    expect(normalizeStoredTaskParams({ safety_tolerance: 'auto' }, DEFAULT_PARAMS).safety_tolerance).toBeUndefined()
+    expect(normalizeStoredTaskParams({ safety_tolerance: '7' }, DEFAULT_PARAMS).safety_tolerance).toBeUndefined()
+    expect(normalizeStoredTaskParams({ safety_tolerance: '6' }, DEFAULT_PARAMS).safety_tolerance).toBe('6')
   })
 
   it('数量和压缩率接受有限数值，压缩率也接受 null', () => {
@@ -114,12 +119,21 @@ describe('parseCliParameterPatch', () => {
 
   it.each([
     ['output_format', 'png、jpeg、webp、svg、gif'], ['quality', 'auto、low、medium、high、xhigh、max'],
-    ['complexity', 'auto、low、medium、high'], ['moderation', 'auto、low'],
+    ['complexity', 'auto、low、medium、high'], ['moderation', 'auto、low'], ['safety_tolerance', '1、2、3、4、5、6'],
     ['thinking_level', 'auto、minimal、low、medium、high'], ['background', 'auto、transparent、opaque'],
   ])('%s 严格匹配枚举值并列出可用选项', (key, list) => {
     for (const value of list.split('、')) expect(parseCliParameterPatch({ [key]: value })).toStrictEqual({ [key]: value })
     for (const value of ['AUTO', null, 0]) {
       expect(() => parseCliParameterPatch({ [key]: value })).toThrowError(new Error(`${key} 只能是 ${list}`))
+    }
+  })
+
+  it('safety_tolerance 接受 JSON 整数并转为字符串，拒绝越界整数与小数', () => {
+    for (const value of [1, 4, 6]) {
+      expect(parseCliParameterPatch({ safety_tolerance: value })).toStrictEqual({ safety_tolerance: String(value) })
+    }
+    for (const value of [0, 7, 6.5, -1]) {
+      expect(() => parseCliParameterPatch({ safety_tolerance: value })).toThrowError(new Error('safety_tolerance 只能是 1、2、3、4、5、6'))
     }
   })
 

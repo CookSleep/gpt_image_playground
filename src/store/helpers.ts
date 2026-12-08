@@ -1,6 +1,6 @@
 import type { ApiMode, ApiProfile, AppSettings, TaskRecord } from '../types'
 import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from './settingsSchema'
-import { getImageModelFamily, supportsResponsesApi } from '../domain/image/modelCatalog'
+import { getImageModelFamily, supportsResponsesApi, usesNativeGeminiTextApi } from '../domain/image/modelCatalog'
 import { isNetworkRecoverableError } from '../providers/httpTemplate'
 import { getProfileById } from '../providers/profileConfig'
 import { getTaskPromptText } from '../lib/promptImageMentions'
@@ -28,7 +28,7 @@ const TIMEOUT_PARTIAL_IMAGES_LOW_HINT = '也可尝试提高「请求中间步骤
 export type TimeoutStreamingHintProfile = Pick<ApiProfile, 'provider' | 'model' | 'apiMode' | 'streamImages' | 'streamPartialImages'>
 
 function getTimeoutStreamingHint(profile?: TimeoutStreamingHintProfile | null) {
-  if (!profile || !supportsResponsesApi(profile.provider) || getImageModelFamily(profile)) return ''
+  if (!profile || !supportsResponsesApi(profile.provider) || getImageModelFamily(profile) || usesNativeGeminiTextApi(profile)) return ''
   const partialImages = profile.streamPartialImages ?? DEFAULT_SETTINGS.streamPartialImages ?? 0
   if (profile.streamImages !== true) return TIMEOUT_STREAMING_HINT
   if (partialImages === 0) return TIMEOUT_PARTIAL_IMAGES_ZERO_HINT
@@ -192,7 +192,7 @@ export function getApiRequestNetworkErrorHint(
     if (usesApiProxy && !isTauri) {
       return '提示：请求立即失败，请检查 API 代理服务是否正常运行。'
     }
-    const unsupportedApiHint = profile && supportsResponsesApi(profile.provider) && !getImageModelFamily(profile)
+    const unsupportedApiHint = profile && supportsResponsesApi(profile.provider) && !getImageModelFamily(profile) && !usesNativeGeminiTextApi(profile)
       ? `\n· API 不支持 ${getApiModeApiName(profile.apiMode)}`
       : ''
     // 客户端不受跨域限制，不提示跨域原因

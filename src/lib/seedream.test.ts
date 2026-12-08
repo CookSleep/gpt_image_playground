@@ -3,7 +3,7 @@ import { DEFAULT_PARAMS, type CustomProviderDefinition } from '../types'
 import { callImageApi } from '../providers/registry'
 import { createDefaultOpenAIProfile, switchApiProfileProvider } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
-import { getImageModelFamily, getImageModelOptions, getSeedreamSize, normalizeParamsForSettings } from '../domain/image'
+import { getImageModelFamily, getImageModelOptions, getSeedreamSize, isSeedream55Plus, normalizeParamsForSettings } from '../domain/image'
 import { prepareSettingsForCommit } from './settingsActions'
 import { normalizeSeedreamImageSize, getSeedreamRatioSize } from './size'
 
@@ -149,16 +149,17 @@ describe('Seedream 5.5', () => {
     expect(body).not.toHaveProperty('resolution')
   })
 
-  it.each(['doubao-seedream-5-5-261028', 'seedream-5.5', 'bytedance/seedream-5.5', 'seedream-5-5', 'seedream-v5.5', 'seedream_v5_5', 'seedreamv5.5', 'seedream5.5', ' Seedream 5.5 ', 'bytedance/seedream-v5.5', 'doubao-seedream-v5.5-261028'])('recognizes %s through compatible and custom providers', (model) => {
+  it.each(['doubao-seedream-5-5-261028', 'seedream-5.5', 'bytedance/seedream-5.5', 'seedream-5-5', 'seedream-v5.5', 'seedream_v5_5', 'seedreamv5.5', 'seedream5.5', ' Seedream 5.5 ', 'bytedance/seedream-v5.5', 'doubao-seedream-v5.5-261028', 'seedream-5.10', 'seedream-6', 'seedream-10'])('recognizes %s through compatible and custom providers', (model) => {
     for (const provider of ['openai', 'custom-json']) {
       expect(getImageModelFamily({ provider, apiMode: 'images', model })).toBe('seedream')
     }
     expect(getImageModelFamily({ provider: 'openai', apiMode: 'responses', model })).toBeNull()
   })
 
-  it.each(['seedream-v5.50', 'seedream-v5.0', 'seedream-v4.5', 'seedream-v15.5', 'seedream-v5.5foo', 'notseedream-v5.5'])('does not recognize %s as Seedream 5.5', (model) => {
+  it.each(['seedream-v5.4', 'seedream-v5.0', 'seedream-v4.5', 'seedream-v5.5foo', 'notseedream-v5.5'])('does not recognize %s as Seedream 5.5+', (model) => {
+    expect(isSeedream55Plus(model)).toBe(false)
     for (const provider of ['openai', 'custom-json']) {
-      expect(getImageModelFamily({ provider, apiMode: 'images', model })).toBeNull()
+      expect(getImageModelFamily({ provider, apiMode: 'images', model })).toBe(model.startsWith('not') ? null : 'seedream')
     }
   })
 

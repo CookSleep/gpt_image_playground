@@ -118,10 +118,51 @@ export function createPersistedState(state: PersistedStateSource, includeLegacyA
   }
 }
 
-export function migratePersistedState(persistedState: unknown, _version?: number): unknown {
+function upgradeGoogleDefaultsRecord(record: Record<string, unknown>): Record<string, unknown> | null {
+  const patch: Record<string, unknown> = {}
+  if (record.streamImages === false) patch.streamImages = true
+  if (record.transparentBackgroundMethod === 'local') patch.transparentBackgroundMethod = 'api'
+  return Object.keys(patch).length ? { ...record, ...patch } : null
+}
+
+function migrateGoogleDefaults(settings: unknown): unknown {
+  if (!isPlainRecord(settings) || !Array.isArray(settings.profiles)) return settings
+  let changed = false
+  const profiles = settings.profiles.map((entry) => {
+    if (!isPlainRecord(entry)) return entry
+    let next = entry
+    if (entry.provider === 'google') {
+      const upgraded = upgradeGoogleDefaultsRecord(next)
+      if (upgraded) {
+        next = upgraded
+        changed = true
+      }
+    }
+    if (isPlainRecord(entry.providerDrafts) && isPlainRecord(entry.providerDrafts.google)) {
+      const upgradedDraft = upgradeGoogleDefaultsRecord(entry.providerDrafts.google)
+      if (upgradedDraft) {
+        next = {
+          ...next,
+          providerDrafts: {
+            ...entry.providerDrafts,
+            google: upgradedDraft,
+          },
+        }
+        changed = true
+      }
+    }
+    return next
+  })
+  return changed ? { ...settings, profiles } : settings
+}
+
+export function migratePersistedState(persistedState: unknown, version?: number): unknown {
   if (!isPlainRecord(persistedState)) return persistedState
+  const needsGoogleDefaultsMigration = (version ?? 0) < 3
   return {
     ...persistedState,
+    ...(needsGoogleDefaultsMigration && 'settings' in persistedState ? { settings: migrateGoogleDefaults(persistedState.settings) } : {}),
+    ...(needsGoogleDefaultsMigration && 'previousPresetConfig' in persistedState ? { previousPresetConfig: migrateGoogleDefaults(persistedState.previousPresetConfig) } : {}),
     agentConversations: stripPersistedAgentConversations(persistedState.agentConversations),
   }
 }

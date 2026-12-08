@@ -109,6 +109,7 @@ interface Props {
   spec: ReturnType<typeof resolveImageSpec>
   activeProfile: ApiProfile
   modelGroups: ApiProfileModelGroup[]
+  getModelUnsupportedReason?: (profileId: string, model: string) => string | null
   canSwitchProfile: boolean
   onModelChange: (profileId: string, model: string) => void
   onOpenSettings: () => void
@@ -120,7 +121,7 @@ interface Props {
 }
 
 export default function InputParamsPanel({
-  spec, activeProfile, modelGroups, canSwitchProfile, onModelChange, onOpenSettings,
+  spec, activeProfile, modelGroups, getModelUnsupportedReason, canSwitchProfile, onModelChange, onOpenSettings,
   autoSizeReason, onOpenSizePicker, showBatch, batchEnabled, batchPromptCount,
 }: Props) {
   const params = spec.params
@@ -154,6 +155,9 @@ export default function InputParamsPanel({
   const qualityDisabled = Boolean(parameterControls.quality.disabledReason)
   const formatDisabled = Boolean(parameterControls.output_format.disabledReason)
   const moderationDisabled = Boolean(parameterControls.moderation.disabledReason)
+  const safetyToleranceDisabled = Boolean(parameterControls.safety_tolerance.disabledReason)
+  const safetyToleranceValue = params.safety_tolerance ?? '4'
+  const safetyToleranceHintText = parameterControls.safety_tolerance.disabledReason ?? parameterControls.safety_tolerance.hint
   const sizeHintText = parameterControls.size.disabledReason ?? autoSizeReason
     ?? (activeProfile.codexCli ? 'Codex CLI 不支持尺寸参数，此处设置仅基于提示词工程' : undefined)
   const thinkingValue = params.thinking_level ?? 'auto'
@@ -187,6 +191,7 @@ export default function InputParamsPanel({
     background: !inlineFormat && parameterControls.background.visible,
     compression: parameterControls.output_compression.visible,
     moderation: parameterControls.moderation.visible,
+    safetyTolerance: parameterControls.safety_tolerance.visible,
   }
   const moreSummary = [
     more.thinking && !thinkingReason && `思考等级 ${thinkingValue}`,
@@ -196,9 +201,10 @@ export default function InputParamsPanel({
     more.complexity && !complexityReason && `复杂度 ${params.complexity}`,
     more.format && params.output_format.toUpperCase(),
     more.frameCount && `${params.frame_count} 帧`,
-    more.background && `背景 ${backgroundProps.options.find((option) => option.value === background)?.label ?? '自动'}`,
+    more.background && !parameterControls.background.disabledReason && `背景 ${backgroundProps.options.find((option) => option.value === background)?.label ?? '自动'}`,
     more.compression && !parameterControls.output_compression.disabledReason && `压缩 ${compression.input || '默认'}`,
     more.moderation && !moderationDisabled && `审核 ${params.moderation}`,
+    more.safetyTolerance && !safetyToleranceDisabled && `安全容忍度 ${safetyToleranceValue}`,
   ].filter(Boolean).join(' · ')
   const prefix = (text: string) => <span className="mr-1.5 text-fg-faint">{text}</span>
 
@@ -214,6 +220,7 @@ export default function InputParamsPanel({
           groups={modelGroups}
           activeProfileId={activeProfile.id}
           canSwitchProfile={canSwitchProfile}
+          getUnsupportedReason={getModelUnsupportedReason}
           onChange={onModelChange}
           onOpenSettings={onOpenSettings}
         />
@@ -321,7 +328,7 @@ export default function InputParamsPanel({
       {inlineFormat && parameterControls.background.visible && (
         <HintBox hint={backgroundHintText} className="relative max-sm:flex-auto sm:shrink-0">
           {(onOpenChange) => (
-            <Select {...backgroundProps} onOpenChange={onOpenChange} prefix={prefix('背景')} className={CHIP_CLASS} />
+            <Select {...backgroundProps} onOpenChange={onOpenChange} prefix={prefix('背景')} className={backgroundProps.disabled ? CHIP_DISABLED_CLASS : CHIP_CLASS} />
           )}
         </HintBox>
       )}
@@ -439,7 +446,7 @@ export default function InputParamsPanel({
                 <>
                   <span className={ROW_LABEL_CLASS}>背景</span>
                   <div className="w-28">
-                    <Select {...backgroundProps} onOpenChange={onOpenChange} className={SELECT_CLASS} />
+                    <Select {...backgroundProps} onOpenChange={onOpenChange} className={backgroundProps.disabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS} />
                   </div>
                 </>
               )}
@@ -491,6 +498,27 @@ export default function InputParamsPanel({
                   className={moderationDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
                 />
               </div>
+            </HintBox>
+          )}
+          {more.safetyTolerance && (
+            <HintBox hint={safetyToleranceHintText} focusable={safetyToleranceDisabled} clickToShow={safetyToleranceDisabled} className={ROW_CLASS}>
+              {(onOpenChange) => (
+                <>
+                  <span className={ROW_LABEL_CLASS}>安全容忍度</span>
+                  <div className="w-28">
+                    <Select
+                      value={safetyToleranceDisabled ? '4' : safetyToleranceValue}
+                      onChange={(val) => {
+                        if (!safetyToleranceDisabled) setParams({ safety_tolerance: val as TaskParams['safety_tolerance'] })
+                      }}
+                      onOpenChange={onOpenChange}
+                      options={parameterControls.safety_tolerance.options ?? []}
+                      disabled={safetyToleranceDisabled}
+                      className={safetyToleranceDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
+                    />
+                  </div>
+                </>
+              )}
             </HintBox>
           )}
         </ParamPopoverChip>

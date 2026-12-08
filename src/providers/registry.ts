@@ -1,6 +1,5 @@
-import type { ApiMode, ApiProfile, ApiProvider, AppSettings, BuiltInApiProvider, CustomProviderDefinition, TaskParams } from '../types'
-import { customProviderSupportsNativeTransparentBackground } from '../domain/image/customCapabilities'
-import { getImageModelFamily } from '../domain/image/modelCatalog'
+import type { ApiProfile, ApiProvider, AppSettings, BuiltInApiProvider, CustomProviderDefinition, TaskParams } from '../types'
+import { supportsNativeTransparentBackground } from '../domain/image/modelCatalog'
 import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { callModelCompatImageApi, fetchOpenAICompatModels, fetchXaiModels } from './compatAdapters'
 import { OPENAI_IMAGE_TASK_PROVIDER, SUB2API_PROVIDER } from './customProviderSchema'
@@ -25,11 +24,6 @@ const IMAGE_FEATURES = {
   asyncRecovery: false,
   openAICompatible: false,
   nativeTransparent: () => false,
-}
-
-function supportsNativeTransparent(provider: ApiProvider, model: string, apiMode: ApiMode = 'images') {
-  const family = getImageModelFamily({ provider, model, apiMode })
-  return !family || family === 'seedream'
 }
 
 const generateCompatible: ProviderAdapter['generate'] = (opts, profile, prepared) =>
@@ -59,7 +53,7 @@ function customAdapter(provider: CustomProviderDefinition): ProviderAdapter {
     features: {
       ...IMAGE_FEATURES, ...CUSTOM_PROFILE_OPTIONS, apiProxy: !usesQueue, openAICompatible: true,
       modelList: Boolean(provider.modelList), asyncRecovery: canPoll,
-      nativeTransparent: (model) => supportsNativeTransparent(provider.id, model) && customProviderSupportsNativeTransparentBackground(provider, model),
+      nativeTransparent: (model) => supportsNativeTransparentBackground({ provider: provider.id, model, apiMode: 'images' }, provider),
     },
     ...customModelCatalog(provider.modelList),
     generate(opts, profile, { output }) {
@@ -79,7 +73,7 @@ const openai: ProviderAdapter = {
   features: {
     ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.openai, apiProxy: true,
     openAICompatible: true, asyncRecovery: true,
-    nativeTransparent: (model, mode) => supportsNativeTransparent('openai', model, mode),
+    nativeTransparent: (model, apiMode = 'images') => supportsNativeTransparentBackground({ provider: 'openai', model, apiMode }),
   },
   fetchModels: fetchCompatible,
   generate: (opts, profile, prepared) => prepared.output.family
@@ -91,8 +85,14 @@ const builtins = {
   openai,
   google: {
     id: 'google', label: NATIVE_IMAGE_PROVIDERS.google.name, kind: 'builtin',
-    defaults: { baseUrl: NATIVE_IMAGE_PROVIDERS.google.baseUrl, apiVersion: NATIVE_IMAGE_PROVIDERS.google.apiVersion, apiKeyPlaceholder: 'AIza...', defaultModel: NATIVE_IMAGE_PROVIDERS.google.model },
-    features: { ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.google },
+    defaults: {
+      baseUrl: NATIVE_IMAGE_PROVIDERS.google.baseUrl,
+      apiVersion: NATIVE_IMAGE_PROVIDERS.google.apiVersion,
+      apiKeyPlaceholder: 'AIza...',
+      defaultModel: NATIVE_IMAGE_PROVIDERS.google.model,
+      defaultStreamImages: () => getDefaultStreamImages('google', 'images'),
+    },
+    features: { ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.google, nativeTransparent: (model, apiMode = 'images') => supportsNativeTransparentBackground({ provider: 'google', model, apiMode }) },
     fetchModels: (profile, opts) => fetchGoogleModels(profile, opts.useProxy, opts.signal, opts.mapping),
     generate: callGoogleImageApi,
   },
@@ -106,14 +106,14 @@ const builtins = {
   bytedance: {
     id: 'bytedance', label: NATIVE_IMAGE_PROVIDERS.bytedance.name, kind: 'builtin',
     defaults: { baseUrl: NATIVE_IMAGE_PROVIDERS.bytedance.baseUrl, apiVersion: NATIVE_IMAGE_PROVIDERS.bytedance.apiVersion, defaultModel: NATIVE_IMAGE_PROVIDERS.bytedance.model },
-    features: { ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.bytedance, asyncRecovery: true, nativeTransparent: () => true },
+    features: { ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.bytedance, asyncRecovery: true, nativeTransparent: (model, apiMode = 'images') => supportsNativeTransparentBackground({ provider: 'bytedance', model, apiMode }) },
     fetchModels: fetchCompatible, generate: generateCompatible, pollAsyncJob: pollCompatible,
   },
   'new-api': {
     ...openai,
     id: 'new-api', label: 'New API',
     defaults: { ...openai.defaults, baseUrl: '' },
-    features: { ...openai.features, nativeTransparent: (model, mode) => supportsNativeTransparent('new-api', model, mode) },
+    features: { ...openai.features, nativeTransparent: (model, apiMode = 'images') => supportsNativeTransparentBackground({ provider: 'new-api', model, apiMode }) },
     generate: (opts, profile, prepared) => prepared.output.family === 'gemini'
       ? callGoogleImageApi(opts, profile, prepared) : openai.generate(opts, profile, prepared),
   },
@@ -123,7 +123,7 @@ const builtins = {
   fal: {
     id: 'fal', label: 'fal.ai', kind: 'builtin',
     defaults: { baseUrl: DEFAULT_FAL_BASE_URL, apiVersion: 'v1', apiKeyPlaceholder: 'FAL_KEY', defaultModel: DEFAULT_FAL_MODEL_LIST },
-    features: { ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.fal, asyncRecovery: true, nativeTransparent: (model) => supportsNativeTransparent('fal', model) },
+    features: { ...IMAGE_FEATURES, ...BUILT_IN_PROFILE_OPTIONS.fal, asyncRecovery: true, nativeTransparent: (model) => supportsNativeTransparentBackground({ provider: 'fal', model, apiMode: 'images' }) },
     fetchModels: (profile, opts) => fetchFalModels(profile, opts.signal, opts.mapping),
     generate: callFalAiImageApi,
     async pollAsyncJob(profile, job, params, signal) {

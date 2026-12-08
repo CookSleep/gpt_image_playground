@@ -24,7 +24,7 @@ describe('parameter compatibility', () => {
 
   it.each([
     ['fal', 'xai/grok-imagine-image', '1.5K', 'quality'],
-    ['google', 'gemini-2.5-flash-image', '4K', 'thinking_level'],
+    ['google', 'gemini-3-pro-image', '8K', 'thinking_level'],
   ] as const)('保留 %s/%s 未启用的参数和分辨率候选项', (provider, model, resolution, key) => {
     const profile = createDefaultOpenAIProfile({ provider, model })
     const controls = resolveImageSpec(DEFAULT_SETTINGS, profile, DEFAULT_PARAMS).controls
@@ -142,12 +142,13 @@ describe('parameter compatibility', () => {
   ])('normalizes fal.ai family controls for %s', (model, family, count, method) => {
     const profile = createDefaultFalProfile({ model })
     const settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id })
-    const params = normalizeParamsForSettings({ ...DEFAULT_PARAMS, n: 8, resolution: '2K', aspect_ratio: '16:9', google_search: true, thinking_level: 'medium', complexity: 'high' }, settings)
+    const params = normalizeParamsForSettings({ ...DEFAULT_PARAMS, n: 8, resolution: '2K', aspect_ratio: '16:9', google_search: true, thinking_level: 'medium', safety_tolerance: '6', complexity: 'high' }, settings)
     expect(getImageOutputOptions(settings, getActiveApiProfile(settings), DEFAULT_PARAMS).limit).toBe(count)
     expect(params).toMatchObject({ n: count, aspect_ratio: '16:9', resolution: '2K', complexity: 'auto' })
     expect(getActiveApiProfile(settings).transparentBackgroundMethod).toBe(method)
     expect(params.google_search).toBe(family === 'gemini' ? true : undefined)
     expect(params.thinking_level).toBe(family === 'gemini' ? 'medium' : undefined)
+    expect(params.safety_tolerance).toBe(family === 'gemini' ? '6' : undefined)
   })
   it.each([
     ['gemini-nano-banana-2.1', true],
@@ -343,16 +344,18 @@ describe('参考图数量限制', () => {
     ['fal', 'fal-ai/nano-banana-2/edit', 14],
     ['fal', 'google/nano-banana-2.1', 14],
     ['google', 'gemini-nano-banana-2.1', 14],
-    ['google', 'gemini-2.5-flash-image', 16],
-    ['fal', 'fal-ai/nano-banana/edit', 16],
+    ['google', 'gemini-nano-banana-3', 14],
+    ['fal', 'fal-ai/nano-banana-3/edit', 14],
     ['fal', 'xai/grok-imagine-image', 3],
     ['fal', 'xai/grok-imagine-image/quality/edit', 3],
     ['fal', 'xai/grok-imagine-image/v2.0/text-to-image', 5],
+    ['fal', 'xai/grok-imagine-image/v2.1/text-to-image', 5],
     ['xai', 'grok-imagine-image-2.0', 5],
-    ['openai', 'grok-imagine-1.5-example', 5],
+    ['openai', 'grok-imagine-2.0-example', 5],
     ['custom-example', 'grok-imagine-image-2.0', 5],
     ['bytedance', 'doubao-seedream-5-5-261028', 10],
     ['fal', 'bytedance/seedream/v5.5/edit', 10],
+    ['fal', 'bytedance/seedream/v6.0/text-to-image', 10],
     ['openai', 'unrecognized-model', 16],
   ])('%s / %s：上限 %i', (provider, model, limit) => {
     const profile = createDefaultOpenAIProfile({ provider, model })
@@ -374,5 +377,184 @@ describe('参考图数量限制', () => {
     expect(getImageEditSupport(getInputImageProfile({ ...state, reusedTaskApiModel: 'xai/grok-imagine-image' }), DEFAULT_PARAMS, DEFAULT_SETTINGS).inputImageLimit).toBe(3)
     expect(getImageEditSupport(getInputImageProfile({ ...state, settings: { ...settings, reuseTaskApiProfileTemporarily: false } }), DEFAULT_PARAMS, DEFAULT_SETTINGS).inputImageLimit).toBe(16)
     expect(getImageEditSupport(getInputImageProfile({ ...state, appMode: 'agent', settings: { ...settings, agentApiConfigMode: 'hybrid', agentTextProfileId: main.id, agentImageProfileId: fal.id } }), DEFAULT_PARAMS, DEFAULT_SETTINGS).inputImageLimit).toBe(5)
+  })
+})
+
+describe('Nano Banana 3 原生能力与不支持模型拦截', () => {
+  it.each(['google', 'new-api'] as const)('%s 下的 Nano Banana 3 支持原生透明背景、硬遮罩编辑与原生分层 SVG，并在 SVG 下禁用搜索、遮罩与背景', (provider) => {
+    const profile = createDefaultOpenAIProfile({ provider, model: 'gemini-nano-banana-3', transparentBackgroundMethod: 'api' })
+    const pngGallery = resolveImageSpec(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, background: 'transparent', output_format: 'png', resolution: '8K' })
+    expect(pngGallery.error).toBeNull()
+    expect(pngGallery.params).toMatchObject({ background: 'transparent', transparent_output: true, output_format: 'png', resolution: '8K' })
+    expect(pngGallery.output.requestBackground).toBe('transparent')
+    expect(pngGallery.controls.background.visible).toBe(true)
+    expect(pngGallery.controls.output_format.options?.map((option) => [option.value, option.disabledReason])).toEqual([
+      ['png', undefined],
+      ['svg', undefined],
+    ])
+    expect(getImageEditSupport(profile, DEFAULT_PARAMS, DEFAULT_SETTINGS).maskDisabledReason).toBeUndefined()
+    expect(prepareImageRequest(DEFAULT_SETTINGS, profile, DEFAULT_PARAMS, 1, false, undefined, true).error).toBeNull()
+
+    const svgGallery = resolveImageSpec(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, background: 'transparent', output_format: 'svg', resolution: '8K', google_search: true, image_search: true })
+    expect(svgGallery.error).toBeNull()
+    expect(svgGallery.params).toMatchObject({ output_format: 'svg', resolution: '8K', google_search: undefined, image_search: undefined, transparent_output: false })
+    expect(svgGallery.controls.google_search.disabledReason).toBe('SVG 输出不支持搜索工具')
+    expect(svgGallery.controls.image_search.disabledReason).toBe('SVG 输出不支持搜索工具')
+    expect(svgGallery.controls.background.disabledReason).toBe('SVG 输出不支持背景选项')
+    expect(svgGallery.controls.background.options?.map((option) => [option.value, option.label])).toEqual([
+      ['auto', '自动'],
+      ['transparent', '透明'],
+      ['opaque', '不透明'],
+    ])
+    expect(svgGallery.output.maskDisabledReason).toBe('SVG 输出不支持遮罩编辑')
+    expect(prepareImageRequest(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, output_format: 'svg' }, 1, false, undefined, true).error).toContain('SVG 输出不支持遮罩编辑')
+
+    const localProfile = { ...profile, transparentBackgroundMethod: 'local' as const }
+    const localPng = resolveImageSpec(DEFAULT_SETTINGS, localProfile, { ...DEFAULT_PARAMS, background: 'transparent', output_format: 'png' })
+    expect(localPng.output.requestBackground).toBe('opaque')
+    expect(localPng.params.transparent_output).toBe(true)
+
+    const agent = resolveImageSpec(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, background: 'transparent', output_format: 'svg' }, { agent: true })
+    expect(agent.params).toMatchObject({ output_format: 'png', transparent_output: false })
+    expect(agent.controls.background.visible).toBe(false)
+    expect(agent.controls.output_format.options?.find((option) => option.value === 'svg')?.disabledReason).toBe('Agent 模式只能输出位图格式')
+
+    expect(resolveImageSpec(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, output_format: 'gif' }, { formatPolicy: 'requested' }).error).toContain('GIF')
+  })
+
+  it('在 resolveImageSpec 入口直接拦截不受支持的旧模型与 Gemini 文本模型，同时放行 OpenAI Responses 代理文本模型', () => {
+    expect(resolveImageSpec(DEFAULT_SETTINGS, createDefaultOpenAIProfile({ model: 'gpt-image-1' }), DEFAULT_PARAMS).error).toBe('仅支持 GPT Image 2 及以上图像模型')
+    expect(resolveImageSpec(DEFAULT_SETTINGS, createDefaultOpenAIProfile({ provider: 'google', model: 'imagen-3.0-generate-002' }), DEFAULT_PARAMS).error).toBe('Google 已下线 Imagen 系列，请改用 Nano Banana')
+    expect(resolveImageSpec(DEFAULT_SETTINGS, createDefaultOpenAIProfile({ apiMode: 'responses', model: 'gpt-6.2-sol', imageGenerationModel: 'gpt-image-1' }), DEFAULT_PARAMS).error).toBe('仅支持 GPT Image 2 及以上图像模型')
+    expect(resolveImageSpec(DEFAULT_SETTINGS, createDefaultOpenAIProfile({ provider: 'google', model: 'gemini-4-hydrogen' }), DEFAULT_PARAMS).error).toBe('此模型为文本模型，不支持直接生成图像')
+    expect(resolveImageSpec(DEFAULT_SETTINGS, createDefaultOpenAIProfile({ provider: 'new-api', apiMode: 'responses', model: 'gemini-4-hydrogen' }), DEFAULT_PARAMS).error).toBe('此模型为文本模型，不支持直接生成图像')
+    expect(resolveImageSpec(DEFAULT_SETTINGS, createDefaultOpenAIProfile({ provider: 'openai', apiMode: 'responses', model: 'gemini-3.1-pro-preview' }), DEFAULT_PARAMS).error).toBeNull()
+  })
+
+  it('自定义服务商映射 $params.background 时，Nano Banana 3 支持背景参数与原生透明背景', () => {
+    const customProvider = {
+      id: 'custom-nb3',
+      name: 'Custom NB3',
+      submit: {
+        path: 'generate',
+        body: { model: '$profile.model', prompt: '$prompt', background: '$params.background' },
+      },
+    }
+    const profile = createDefaultOpenAIProfile({ provider: 'custom-nb3', model: 'gemini-nano-banana-3', transparentBackgroundMethod: 'api' })
+    const settings = normalizeSettings({ ...DEFAULT_SETTINGS, customProviders: [customProvider], profiles: [profile], activeProfileId: profile.id })
+    const resolved = resolveImageSpec(settings, profile, { ...DEFAULT_PARAMS, background: 'transparent' })
+    expect(resolved.error).toBeNull()
+    expect(resolved.controls.background.visible).toBe(true)
+    expect(resolved.controls.background.disabledReason).toBeUndefined()
+    expect(resolved.output.requestBackground).toBe('transparent')
+  })
+
+  it('fal.ai Nano Banana 3 支持原生透明背景、硬遮罩编辑与带参考图的分层 SVG，并在 WebP 下限制原生透明', () => {
+    const profile = createDefaultFalProfile({ model: 'google/nano-banana-3', transparentBackgroundMethod: 'api' })
+    const pngSpec = resolveImageSpec(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, background: 'transparent', output_format: 'png', resolution: '8K' })
+    expect(pngSpec.error).toBeNull()
+    expect(pngSpec.params).toMatchObject({ background: 'transparent', transparent_output: true, output_format: 'png', resolution: '8K' })
+    expect(pngSpec.output.requestBackground).toBe('transparent')
+    expect(pngSpec.controls.background.visible).toBe(true)
+    expect(pngSpec.controls.output_format.options?.map((option) => [option.value, option.disabledReason])).toEqual([
+      ['png', undefined],
+      ['jpeg', undefined],
+      ['webp', undefined],
+      ['svg', undefined],
+    ])
+    expect(getImageEditSupport(profile, DEFAULT_PARAMS, DEFAULT_SETTINGS).maskDisabledReason).toBeUndefined()
+    expect(prepareImageRequest(DEFAULT_SETTINGS, profile, DEFAULT_PARAMS, 1, false, undefined, true).error).toBeNull()
+
+    const webpNative = resolveImageSpec(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, background: 'transparent', output_format: 'webp' })
+    expect(webpNative.error).toBeNull()
+    expect(webpNative.params).toMatchObject({ output_format: 'webp', background: 'opaque', transparent_output: false })
+    expect(webpNative.output.requestBackground).toBe('opaque')
+    expect(webpNative.controls.background.options?.find((option) => option.value === 'transparent')?.disabledReason).toBe('原生透明背景仅支持 PNG 输出')
+
+    const localProfile = { ...profile, transparentBackgroundMethod: 'local' as const }
+    const webpLocal = resolveImageSpec(DEFAULT_SETTINGS, localProfile, { ...DEFAULT_PARAMS, background: 'transparent', output_format: 'webp' })
+    expect(webpLocal.error).toBeNull()
+    expect(webpLocal.params).toMatchObject({ output_format: 'webp', background: 'transparent', transparent_output: true })
+    expect(webpLocal.output.requestBackground).toBe('opaque')
+
+    const svgEdit = resolveImageSpec(DEFAULT_SETTINGS, profile, {
+      ...DEFAULT_PARAMS, output_format: 'svg', n: 4, background: 'transparent', google_search: true, image_search: true, resolution: '8K', thinking_level: 'high', safety_tolerance: '6',
+    }, { inputImageCount: 14 })
+    expect(svgEdit.error).toBeNull()
+    expect(svgEdit.params).toMatchObject({
+      output_format: 'svg', n: 1, resolution: '8K', thinking_level: 'high', safety_tolerance: '6', google_search: undefined, image_search: undefined, transparent_output: false,
+    })
+    expect(svgEdit.controls.safety_tolerance).toMatchObject({
+      visible: true,
+      disabledReason: undefined,
+      hint: '1 最严格，6 最宽松，默认为 4',
+    })
+    expect(svgEdit.controls.safety_tolerance.options?.map((option) => option.value)).toEqual(['1', '2', '3', '4', '5', '6'])
+    expect(svgEdit.output.inputImageLimit).toBe(14)
+    expect(svgEdit.controls.google_search.disabledReason).toBe('SVG 输出不支持搜索工具')
+    expect(svgEdit.controls.image_search.disabledReason).toBe('SVG 输出不支持搜索工具')
+    expect(svgEdit.controls.background.disabledReason).toBe('SVG 输出不支持背景选项')
+    expect(svgEdit.output.maskDisabledReason).toBe('SVG 输出不支持遮罩编辑')
+    expect(prepareImageRequest(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, output_format: 'svg' }, 1, false, undefined, true).error).toContain('SVG 输出不支持遮罩编辑')
+    expect(prepareImageRequest(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, output_format: 'svg' }, 15).error).toContain('最多支持 14 张')
+
+    const agent = resolveImageSpec(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, background: 'transparent', output_format: 'svg' }, { agent: true })
+    expect(agent.params).toMatchObject({ output_format: 'png', transparent_output: false })
+    expect(agent.controls.background.visible).toBe(false)
+    expect(agent.controls.output_format.options?.find((option) => option.value === 'svg')?.disabledReason).toBe('Agent 模式只能输出位图格式')
+  })
+
+  it('OpenAI 兼容接口的 Nano Banana 3 不开放遮罩与 SVG，旧版 Seedream 仍识别为 seedream 家族并拦截提交', () => {
+    const compatNb3 = createDefaultOpenAIProfile({ model: 'gemini-nano-banana-3' })
+    const compatSpec = resolveImageSpec(DEFAULT_SETTINGS, compatNb3, { ...DEFAULT_PARAMS, output_format: 'svg' }, { formatPolicy: 'requested' })
+    expect(compatSpec.output.maskDisabledReason).toBe('当前模型不支持遮罩编辑')
+    expect(compatSpec.output.formatOptions.map((option) => option.value)).toEqual(['png'])
+    expect(compatSpec.error).toContain('SVG')
+
+    const legacySeedream = createDefaultOpenAIProfile({ model: 'doubao-seedream-4-0' })
+    const legacySpec = resolveImageSpec(DEFAULT_SETTINGS, legacySeedream, DEFAULT_PARAMS)
+    expect(legacySpec.output.family).toBe('seedream')
+    expect(legacySpec.output.sizeMode).toBe('seedream')
+    expect(legacySpec.error).toBe('仅支持 Seedream 5.5 及以上模型')
+  })
+
+  it('仅 fal.ai Nano Banana 系列开放 safety_tolerance 并回退默认 4，非 fal 或非 Gemini 隐藏并清除', () => {
+    for (const model of ['google/nano-banana-3', 'google/nano-banana-2.1', 'fal-ai/nano-banana-2', 'fal-ai/nano-banana-pro']) {
+      const profile = createDefaultFalProfile({ model })
+      const fallback = resolveImageSpec(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, safety_tolerance: undefined })
+      expect(fallback.error).toBeNull()
+      expect(fallback.params.safety_tolerance).toBe('4')
+      expect(fallback.draftChanges.safety_tolerance).toBe('4')
+      expect(fallback.controls.safety_tolerance).toMatchObject({
+        visible: true,
+        disabledReason: undefined,
+        hint: '1 最严格，6 最宽松，默认为 4',
+      })
+      expect(fallback.controls.safety_tolerance.options).toEqual(
+        ['1', '2', '3', '4', '5', '6'].map((value) => ({ label: value, value, disabledReason: undefined })),
+      )
+      const explicit = resolveImageSpec(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, safety_tolerance: '2' })
+      expect(explicit.params.safety_tolerance).toBe('2')
+    }
+
+    for (const profile of [
+      createDefaultOpenAIProfile({ provider: 'google', model: 'gemini-nano-banana-3' }),
+      createDefaultOpenAIProfile({ provider: 'new-api', model: 'gemini-nano-banana-3' }),
+      createDefaultOpenAIProfile({ provider: 'openai', model: 'gpt-image-2.6-sunburst' }),
+      createDefaultFalProfile({ model: 'openai/gpt-image-2.6/sunburst' }),
+      createDefaultFalProfile({ model: 'bytedance/seedream/v5.5/text-to-image' }),
+      createDefaultFalProfile({ model: 'xai/grok-imagine-image/v2.0' }),
+    ]) {
+      const spec = resolveImageSpec(DEFAULT_SETTINGS, profile, { ...DEFAULT_PARAMS, safety_tolerance: '6' })
+      expect(spec.params.safety_tolerance).toBeUndefined()
+      expect(spec.draftChanges.safety_tolerance).toBeUndefined()
+      expect('safety_tolerance' in spec.draftChanges).toBe(true)
+      expect(spec.controls.safety_tolerance.visible).toBe(false)
+      expect(spec.controls.safety_tolerance.disabledReason).toBe('当前模型不使用安全容忍度参数')
+      expect(spec.controls.safety_tolerance.hint).toBeUndefined()
+      const clean = resolveImageSpec(DEFAULT_SETTINGS, profile, DEFAULT_PARAMS)
+      expect(clean.params.safety_tolerance).toBeUndefined()
+      expect('safety_tolerance' in clean.draftChanges).toBe(false)
+    }
   })
 })

@@ -155,6 +155,45 @@ describe('agent response input and merging', () => {
     ])
   })
 
+  it('preserves Gemini tool items and thoughtSignature fields for replay', () => {
+    const output: ResponsesOutputItem[] = [
+      { type: 'web_search_call', id: 'ws-1', status: 'completed', action: { type: 'search' } },
+      { type: 'gemini_tool_call', id: 'gtc-1', call_id: 'tc-1', toolType: 'GOOGLE_SEARCH_WEB', toolArgs: { queries: ['cat'] }, thoughtSignature: 'sig-tc' },
+      { type: 'gemini_tool_response', id: 'gtr-1', call_id: 'tc-1', toolType: 'GOOGLE_SEARCH_WEB', toolResponse: { results: [] } },
+      {
+        type: 'message',
+        thoughtSignature: 'sig-msg',
+        content: [
+          { type: 'output_text', text: '已搜索完成', thoughtSignature: 'sig-text' },
+          { type: 'output_text', text: '', thoughtSignature: 'sig-tail' },
+        ],
+      },
+      { type: 'function_call', call_id: 'fc-1', name: 'generate_image', arguments: '{"id":"cat","prompt":"cat"}', thoughtSignature: 'sig-fc' },
+      { type: 'function_call_output', call_id: 'fc-1', output: '{"id":"cat","status":"done"}' },
+      { type: 'gemini_tool_call', id: 'gtc-orphan', call_id: 'tc-orphan', toolType: 'GOOGLE_SEARCH_WEB' },
+      { type: 'gemini_tool_call', id: 'gtc-anon-1', toolType: 'GOOGLE_SEARCH_WEB' },
+      { type: 'gemini_tool_response', id: 'gtr-anon-1', toolType: 'GOOGLE_SEARCH_WEB', toolResponse: {} },
+      { type: 'gemini_tool_call', id: 'gtc-anon-orphan', toolType: 'GOOGLE_SEARCH_WEB' },
+    ]
+
+    expect(sanitizeResponseOutputForInput(output)).toEqual([
+      output[1],
+      output[2],
+      {
+        role: 'assistant',
+        thoughtSignature: 'sig-msg',
+        content: [
+          { type: 'output_text', text: '已搜索完成', thoughtSignature: 'sig-text' },
+          { type: 'output_text', text: '', thoughtSignature: 'sig-tail' },
+        ],
+      },
+      output[4],
+      output[5],
+      output[7],
+      output[8],
+    ])
+  })
+
   it('canonicalizes missing and duplicate historical batch ids idempotently', () => {
     const output: ResponsesOutputItem[] = [{
       type: 'function_call',
@@ -411,6 +450,33 @@ describe('Agent response recovery derivation', () => {
       recoveredTaskIds: [done.id],
       allSuccessful: true,
     })
+
+    // 异步恢复完成后补齐同行未执行的 continue_generation、无效图像参数和未知函数调用输出
+    const recoveredWithSibling = createReadyAgentRecoveredToolState(round({
+      outputTaskIds: [done.id],
+      responseOutput: [
+        { type: 'function_call', name: 'generate_image', call_id: 'single-call', arguments: '{"id":"cat","prompt":"cat"}' },
+        { type: 'function_call', name: 'generate_image', call_id: 'bad-single', arguments: '{"id":"bad","prompt":""}' },
+        { type: 'function_call', name: 'generate_image_batch', call_id: 'bad-batch', arguments: '{"images":[]}' },
+        { type: 'function_call', name: 'continue_generation', call_id: 'cont-call', arguments: '{}' },
+        { type: 'function_call', name: 'unknown_tool', call_id: 'unk-call', arguments: '{}' },
+      ],
+    }), [done])
+    expect(recoveredWithSibling?.additions).toEqual([
+      { type: 'function_call_output', call_id: 'single-call', output: JSON.stringify({ id: 'cat', status: 'done' }) },
+      { type: 'function_call_output', call_id: 'bad-single', output: JSON.stringify({ id: 'bad', status: 'error', error: 'Invalid or empty image arguments' }) },
+      { type: 'function_call_output', call_id: 'bad-batch', output: JSON.stringify({ error: 'Invalid or empty batch arguments' }) },
+      { type: 'function_call_output', call_id: 'cont-call', output: JSON.stringify({ status: 'continued' }) },
+      { type: 'function_call_output', call_id: 'unk-call', output: JSON.stringify({ error: 'Unsupported tool: unknown_tool' }) },
+    ])
+
+    // Gemini chunks 原始响应持久化前剥离 inlineData Base64
+    const geminiPayload = JSON.stringify({
+      chunks: [{ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'HUGE_B64' } }] } }] }],
+    })
+    const persistable = getPersistableRawResponsePayload(geminiPayload)
+    expect(persistable).not.toContain('HUGE_B64')
+    expect(persistable).toContain('"omitted": true')
   })
 
   it('waits when a completed recovery item is paired but another call is recoverable', () => {

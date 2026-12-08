@@ -1,8 +1,8 @@
-import type { IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES, IMAGE_THINKING_LEVELS, OUTPUT_FORMATS } from './domain/image/parameterSchema'
+import type { IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES, IMAGE_SAFETY_TOLERANCES, IMAGE_THINKING_LEVELS, OUTPUT_FORMATS } from './domain/image/parameterSchema'
 
 export {
   GIF_FRAME_COUNT_RANGE, GIF_FRAME_DURATION_RANGE, IMAGE_BACKGROUNDS, IMAGE_COMPLEXITIES, IMAGE_PARAMETER_VALUES,
-  IMAGE_THINKING_LEVELS, OUTPUT_COMPRESSION_RANGE, OUTPUT_FORMATS, OUTPUT_IMAGE_COUNT_RANGE,
+  IMAGE_SAFETY_TOLERANCES, IMAGE_THINKING_LEVELS, OUTPUT_COMPRESSION_RANGE, OUTPUT_FORMATS, OUTPUT_IMAGE_COUNT_RANGE,
 } from './domain/image/parameterSchema'
 
 // ===== 设置 =====
@@ -265,6 +265,7 @@ export interface TaskParams {
   output_format: typeof OUTPUT_FORMATS[number]
   output_compression: number | null
   moderation: typeof IMAGE_PARAMETER_VALUES.moderation[number]
+  safety_tolerance?: typeof IMAGE_SAFETY_TOLERANCES[number]
   n: number
   transparent_output: boolean
   background?: typeof IMAGE_BACKGROUNDS[number]
@@ -600,6 +601,14 @@ export interface ResponsesOutputItem {
   arguments?: string
   /** function_call_output: JSON/text string or Responses input content */
   output?: string | ResponsesInputContentItem[]
+  /** Gemini 思维签名，回放工具调用及消息时透传 */
+  thoughtSignature?: string
+  /** Gemini 服务端内置工具类型（如 GOOGLE_SEARCH_WEB / URL_CONTEXT） */
+  toolType?: string
+  /** Gemini 服务端内置工具调用参数 */
+  toolArgs?: Record<string, unknown>
+  /** Gemini 服务端内置工具响应载荷 */
+  toolResponse?: Record<string, unknown>
   annotations?: Array<{
     type?: string
     start_index?: number
@@ -611,6 +620,7 @@ export interface ResponsesOutputItem {
     type?: string
     text?: string
     refusal?: string
+    thoughtSignature?: string
     annotations?: Array<{
       type?: string
       start_index?: number
@@ -663,6 +673,8 @@ export interface FalApiResponse {
   grounding_metadata?: unknown[]
   images?: FalImageFile[]
   image?: FalImageFile | string
+  svg?: FalImageFile | string
+  preview_image?: FalImageFile | null
   url?: string
   seed?: number
 }

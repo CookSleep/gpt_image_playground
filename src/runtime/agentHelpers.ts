@@ -3,8 +3,10 @@ import { useStore, genId, preparingAgentConversations } from '../store/state'
 import { getPersistableTask, putTask } from '../store/persistence'
 import { updateTaskInStore } from '../store/helpers'
 import { stopTaskRequest } from './asyncRecovery'
+import { usesNativeGeminiTextApi } from '../domain/image'
 import { commitTaskDeletion, deleteTask, putAgentConversation } from '../lib/db'
 import { callAgentConversationTitleApi } from '../lib/agentApi'
+import { callGeminiAgentTitleApi } from '../lib/geminiAgentApi'
 import { getAgentRoundPath, uniqueIds } from '../lib/agentConversationState'
 import { getAgentTaskImageSlots, collectAgentRoundOutputImageSlots, getAgentCurrentReferenceId } from '../lib/agentImageReferences'
 import { getPersistableAgentConversations, scrubResponseOutputForDeletedAgentTasks, scrubTaskRawResponsePayloadForDeletedTasks, getAgentFunctionOutputCallIds } from '../lib/agentResponseState'
@@ -187,6 +189,18 @@ export function appendAgentAssistantMessageContent(conversationId: string, messa
   }))
 }
 
+export function setAgentAssistantMessageContent(conversationId: string, messageId: string, content: string) {
+  updateAgentConversation(conversationId, (current) => ({
+    ...current,
+    updatedAt: Date.now(),
+    messages: current.messages.map((message) =>
+      message.id === messageId && message.content !== content
+        ? { ...message, content }
+        : message,
+    ),
+  }))
+}
+
 export async function generateAgentConversationTitle(
   conversationId: string,
   prompt: string,
@@ -201,12 +215,14 @@ export async function generateAgentConversationTitle(
   })
   try {
     const imageDataUrls = await readAgentImageDataUrls(inputImageIds)
-    const title = await callAgentConversationTitleApi({
-      settings: requestSettings,
-      profile: activeProfile,
-      prompt,
-      imageDataUrls,
-    })
+    const title = usesNativeGeminiTextApi(activeProfile)
+      ? await callGeminiAgentTitleApi({ profile: activeProfile, prompt, imageDataUrls })
+      : await callAgentConversationTitleApi({
+          settings: requestSettings,
+          profile: activeProfile,
+          prompt,
+          imageDataUrls,
+        })
     if (!title || title === fallbackTitle) return
 
     updateAgentConversation(conversationId, (current) => {

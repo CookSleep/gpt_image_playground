@@ -1,7 +1,11 @@
-import type { ApiMode, ApiProfile, ApiProvider, AppSettings, CustomProviderDefinition } from '../types'
+import type { AgentApiConfigMode, ApiMode, ApiProfile, ApiProvider, AppSettings, CustomProviderDefinition } from '../types'
 import { DEFAULT_STREAM_PARTIAL_IMAGES } from '../types'
 import { customProviderSupportsNativeTransparentBackground } from '../domain/image/customCapabilities'
-import { DEFAULT_IMAGES_MODEL, getImageModelFamily, isGptImageModel, supportsResponsesApi } from '../domain/image/modelCatalog'
+import {
+  DEFAULT_IMAGES_MODEL, getImageModelFamily, isAgentTextModel, isGeminiTextModel, isGptImageModel,
+  supportsNativeTransparentBackground, supportsResponsesApi, usesNativeGeminiApi, usesResponsesApi,
+} from '../domain/image/modelCatalog'
+import { getUnsupportedModelReason } from '../domain/image/modelSupport'
 import { normalizeProfileBaseUrl, normalizeReasoningEffort, normalizeStreamPartialImages, parseDefaultApiUrl } from '../lib/defaultApiUrl'
 import { normalizeNewApiBaseUrl, shouldUseApiProxy } from '../lib/devProxy'
 import { isImportableConfigUrl } from '../lib/importableConfigUrl'
@@ -31,7 +35,7 @@ export const DEFAULT_FAL_MODEL = 'openai/gpt-image-2'
 export const DEFAULT_FAL_MODEL_LIST = [
   'openai/gpt-image-2.6/sunburst',
   'openai/gpt-image-2.6/flare',
-  'google/nano-banana-2.1',
+  'google/nano-banana-3',
   'xai/grok-imagine-image/v2.0/text-to-image',
   'bytedance/seedream/v5.5/text-to-image',
 ].join(', ')
@@ -43,7 +47,7 @@ export function getDefaultModelForMode(mode: ApiMode) {
 }
 
 export function getDefaultStreamImages(provider: ApiProvider, apiMode: ApiMode): boolean {
-  return supportsResponsesApi(provider) && apiMode === 'responses'
+  return provider === 'google' || (supportsResponsesApi(provider) && apiMode === 'responses')
 }
 
 export function hasDefaultPresetConfig(): boolean {
@@ -58,8 +62,17 @@ export function getDefaultApiProfileId(settings: Partial<AppSettings> | unknown)
   return null
 }
 
-export function isAgentTextApiProfile(profile: ApiProfile): boolean {
-  return supportsResponsesApi(profile.provider) && profile.apiMode === 'responses'
+export function isAgentTextApiProfile(profile: Pick<ApiProfile, 'provider' | 'apiMode' | 'model'>, mode?: AgentApiConfigMode): boolean
+export function isAgentTextApiProfile(profile: Pick<ApiProfile, 'provider' | 'apiMode' | 'model'>, mode?: AgentApiConfigMode | number): boolean
+export function isAgentTextApiProfile(profile: Pick<ApiProfile, 'provider' | 'apiMode' | 'model'>, mode?: AgentApiConfigMode | number): boolean {
+  const effectiveMode = typeof mode === 'string' ? mode : undefined
+  const isResponses = supportsResponsesApi(profile.provider) && profile.apiMode === 'responses'
+  if (effectiveMode === 'hybrid') {
+    return isResponses || ((profile.provider === 'google' || profile.provider === 'new-api') && splitModelList(profile.model).some(isGeminiTextModel))
+  }
+  if (!isResponses) return false
+  const textModels = splitModelList(profile.model).filter(isAgentTextModel)
+  return !textModels.length || !textModels.every(isGeminiTextModel)
 }
 
 export function createDefaultOpenAIProfile(overrides: Partial<ApiProfile> = {}): ApiProfile {
@@ -148,9 +161,13 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
       baseUrl: savedDraft?.baseUrl ?? defaults.baseUrl,
       model: savedDraft?.model ?? defaults.model,
       apiMode: 'images',
+      reasoningEffort: savedDraft?.reasoningEffort,
       codexCli: false,
       apiProxy: false,
-      streamImages: false,
+      streamImages: getProfileOptions(provider).streaming
+        ? savedDraft?.streamImages ?? getDefaultStreamImages(provider, 'images')
+        : false,
+      streamPartialImages: savedDraft?.streamPartialImages ?? DEFAULT_STREAM_PARTIAL_IMAGES,
       responseFormatB64Json: savedDraft?.responseFormatB64Json,
       transparentBackgroundMethod: defaults.nativeTransparent ? savedDraft?.transparentBackgroundMethod ?? 'api' : 'local',
       providerDrafts,
@@ -212,7 +229,7 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
     model: savedDraft?.model ?? getDefaultModelForMode(nextApiMode),
     imageGenerationModel: savedDraft?.imageGenerationModel ?? profile.imageGenerationModel,
     apiMode: nextApiMode,
-    reasoningEffort: savedDraft?.reasoningEffort ?? profile.reasoningEffort,
+    reasoningEffort: savedDraft ? savedDraft.reasoningEffort : (supportsResponsesApi(profile.provider) ? profile.reasoningEffort : undefined),
     codexCli: savedDraft?.codexCli ?? profile.codexCli,
     apiProxy: savedDraft?.apiProxy ?? DEFAULT_OPENAI_API_PROXY,
     responseFormatB64Json: savedDraft?.responseFormatB64Json,
@@ -230,15 +247,20 @@ function normalizeProviderDraft(
   nativeTransparentProviderIds: Set<string>,
 ): ApiProfileProviderDraft {
   if (!isRecord(input)) return undefined
-  const nativeTransparentBackgroundUnavailable = customProviderIds.has(provider) && !nativeTransparentProviderIds.has(provider)
+  const nativeProvider = getNativeImageProvider(provider)
+  const nativeTransparentBackgroundUnavailable = nativeProvider?.nativeTransparent === false
+    || (customProviderIds.has(provider) && !nativeTransparentProviderIds.has(provider))
   const transparentBackgroundMethod = nativeTransparentBackgroundUnavailable ? 'local' : 'api'
+  const apiMode = input.apiMode === 'responses' ? 'responses' : input.apiMode === 'images' ? 'images' : undefined
   const fallback = provider === 'fal'
     ? createDefaultFalProfile()
-    : createDefaultOpenAIProfile({ transparentBackgroundMethod })
+    : createDefaultOpenAIProfile({
+      transparentBackgroundMethod,
+      streamImages: getDefaultStreamImages(provider, apiMode ?? 'images'),
+    })
   const baseUrl = typeof input.baseUrl === 'string' ? input.baseUrl : undefined
   const model = (typeof input.model === 'string' && normalizeModelList(input.model)) || undefined
   const imageGenerationModel = typeof input.imageGenerationModel === 'string' ? input.imageGenerationModel.trim() : ''
-  const apiMode = input.apiMode === 'responses' ? 'responses' : input.apiMode === 'images' ? 'images' : undefined
   const knownProvider = BUILT_IN_PROVIDER_IDS.has(provider) || customProviderIds.has(provider)
   if (!knownProvider) return undefined
 
@@ -287,7 +309,14 @@ export function normalizeApiProfile(
   const apiMode: ApiMode = options.apiModes.includes('responses') && record.apiMode === 'responses' ? 'responses' : 'images'
   const nativeProvider = getNativeImageProvider(provider)
   const providerFallback = nativeProvider
-    ? { baseUrl: nativeProvider.baseUrl, apiProxy: false, model: nativeProvider.model, transparentBackgroundMethod: nativeProvider.nativeTransparent ? 'api' as const : 'local' as const, ...fallback }
+    ? {
+      baseUrl: nativeProvider.baseUrl,
+      apiProxy: false,
+      model: nativeProvider.model,
+      streamImages: getDefaultStreamImages(provider, apiMode),
+      transparentBackgroundMethod: nativeProvider.nativeTransparent ? 'api' as const : 'local' as const,
+      ...fallback,
+    }
     : provider === 'new-api' || provider === 'sb2api-async'
     ? { baseUrl: provider === 'new-api' ? '' : DEFAULT_BASE_URL, model: getDefaultModelForMode(apiMode), streamImages: getDefaultStreamImages(provider, apiMode), transparentBackgroundMethod: 'api' as const, ...fallback }
     : customProviderIds.has(provider)
@@ -413,9 +442,16 @@ export function resolveApiProfileModel(profile: ApiProfile, preferred?: string, 
   if (models.length > 1 && resolved.apiMode === 'responses' && isGptImageModel(model)) return { ...resolved, apiMode: 'images' }
   const family = getImageModelFamily(resolved)
   if (family) {
-    return { ...resolved, apiMode: 'images', codexCli: false, streamImages: false, transparentBackgroundMethod: family === 'seedream' && (!customProvider || customProviderSupportsNativeTransparentBackground(customProvider, model)) ? resolved.transparentBackgroundMethod : 'local' }
+    const nativeGemini = usesNativeGeminiApi(resolved)
+    return {
+      ...resolved,
+      apiMode: 'images',
+      codexCli: false,
+      streamImages: nativeGemini ? resolved.streamImages : false,
+      transparentBackgroundMethod: supportsNativeTransparentBackground(resolved, customProvider) ? resolved.transparentBackgroundMethod : 'local',
+    }
   }
-  return customProvider && !customProviderSupportsNativeTransparentBackground(customProvider, model)
+  return !supportsNativeTransparentBackground(resolved, customProvider)
     ? { ...resolved, transparentBackgroundMethod: 'local' }
     : resolved
 }
@@ -463,11 +499,22 @@ export function getApiProfileModelGroups(
   return groups
 }
 
-export function validateApiProfile(profile: ApiProfile): string | null {
+export function validateApiProfile(
+  profile: ApiProfile,
+  customProvider?: CustomProviderDefinition | null,
+  options?: { checkImageGenerationModel?: boolean },
+): string | null {
   if (!profile.name.trim()) return '缺少名称'
   if (profile.provider !== 'fal' && !profile.baseUrl.trim() && !shouldUseApiProxy(profile.apiProxy)) return '缺少 API URL'
   if (!profile.apiKey.trim()) return '缺少 API Key'
   if (!profile.model.trim()) return '缺少模型 ID'
+  const resolved = resolveApiProfileModel(profile, undefined, customProvider)
+  const unsupported = getUnsupportedModelReason(resolved, resolved.model, { customProvider })
+  if (unsupported) return unsupported
+  if (options?.checkImageGenerationModel !== false && usesResponsesApi(resolved) && resolved.imageGenerationModel?.trim()) {
+    const unsupportedImage = getUnsupportedModelReason(resolved, resolved.imageGenerationModel, { role: 'image', customProvider })
+    if (unsupportedImage) return unsupportedImage
+  }
   return null
 }
 
@@ -534,8 +581,8 @@ function getProfileMatchKey(profile: ApiProfile, mode: 'url' | 'import' | 'conne
     url ? normalizeModelList(profile.model) : profile.model.trim(),
     responses ? profile.imageGenerationModel?.trim() : undefined,
     profile.apiMode,
-    responses ? profile.reasoningEffort : undefined,
-    profile.svgModel?.trim(),
+    features?.reasoningEffort !== false ? profile.reasoningEffort : undefined,
+    features?.supportsSvgModel !== false ? profile.svgModel?.trim() : undefined,
     features?.supportsSvgOptions !== false ? profile.svgReasoningEffort : undefined,
     features?.responseFormatB64Json !== false ? profile.responseFormatB64Json : undefined,
     profile.apiProxy,
@@ -544,7 +591,7 @@ function getProfileMatchKey(profile: ApiProfile, mode: 'url' | 'import' | 'conne
       Boolean(profile.showInModelList),
       profile.codexCli === true,
       profile.streamImages === true,
-      features?.streaming !== false ? profile.streamPartialImages ?? 0 : undefined,
+      features?.streamPartialImages ? profile.streamPartialImages ?? 0 : undefined,
       profile.transparentBackgroundMethod,
     ] : [Boolean(profile.showInModelList), profile.timeout]),
   ])

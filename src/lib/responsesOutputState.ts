@@ -12,6 +12,44 @@ function normalizeCommon(item: Record<string, unknown>, type: string): Record<st
   return normalized
 }
 
+export type ResponseTextAnnotation = NonNullable<NonNullable<ResponsesOutputItem['content']>[number]['annotations']>[number]
+
+export function escapeMarkdownLinkLabel(text: string) {
+  return text.replace(/\\/g, '\\\\').replace(/\]/g, '\\]')
+}
+
+export function applyUrlCitations(text: string, annotations: ResponseTextAnnotation[] | undefined) {
+  const citations = (annotations ?? [])
+    .filter((annotation) =>
+      annotation.type === 'url_citation'
+      && typeof annotation.url === 'string'
+      && annotation.url.trim()
+      && typeof annotation.start_index === 'number'
+      && typeof annotation.end_index === 'number'
+      && annotation.start_index >= 0
+      && annotation.end_index > annotation.start_index
+      && annotation.end_index <= text.length,
+    )
+    .sort((a, b) => (a.start_index ?? 0) - (b.start_index ?? 0))
+
+  if (citations.length === 0) return text
+
+  let cursor = 0
+  let output = ''
+  for (const citation of citations) {
+    const start = citation.start_index ?? 0
+    const end = citation.end_index ?? start
+    if (start < cursor) continue
+
+    output += text.slice(cursor, start)
+    const label = text.slice(start, end) || citation.title || citation.url || 'source'
+    output += `[${escapeMarkdownLinkLabel(label)}](${citation.url})`
+    cursor = end
+  }
+  output += text.slice(cursor)
+  return output
+}
+
 function normalizeAnnotations(value: unknown) {
   if (!Array.isArray(value)) return undefined
   return value

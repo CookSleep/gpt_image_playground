@@ -1,12 +1,13 @@
 import type { ApiProfile, AppSettings, InputImage, TaskRecord } from '../types'
 import { createSettingsForApiProfile, getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
-import { getProfileById, splitModelList, validateApiProfile } from '../providers/profileConfig'
+import { getCustomProviderDefinition, getProfileById, splitModelList, validateApiProfile } from '../providers/profileConfig'
 import { isPresetConfigOnlyEnabled, isPresetProfile } from '../lib/presetConfig'
 import { remapImageMentionsForOrder, replaceImageMentionsForApi } from '../lib/promptImageMentions'
 import { storeImage } from '../lib/db'
 import { callImageApi } from '../providers/registry'
 import { IMAGE_FETCH_CORS_HINT } from '../providers/imagePipeline'
 import { resolveImageSpec, prepareImageRequest, usesResponsesApi } from '../domain/image'
+import { getImageProfileUnsupportedReason } from '../lib/modelSupportHelpers'
 import { validateMaskMatchesImage } from '../lib/canvasImage'
 import { getInputImageUrls, persistTaskInputImages, toReferenceImage } from '../lib/inputImages'
 import { orderInputImagesForMask } from '../lib/mask'
@@ -127,9 +128,17 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
     }
   }
 
-  if (validateApiProfile(activeProfile)) {
-    showToast(`请先完善请求 API 配置：${validateApiProfile(activeProfile)}`, 'error')
+  const customProvider = getCustomProviderDefinition(normalizedSettings, activeProfile.provider)
+  const profileError = validateApiProfile(activeProfile, customProvider)
+  if (profileError) {
+    showToast(`请先完善请求 API 配置：${profileError}`, 'error')
     useStore.getState().setShowSettings(true)
+    return []
+  }
+
+  const unsupportedReason = getImageProfileUnsupportedReason(activeProfile, { customProvider })
+  if (unsupportedReason) {
+    showToast(unsupportedReason, 'error')
     return []
   }
 

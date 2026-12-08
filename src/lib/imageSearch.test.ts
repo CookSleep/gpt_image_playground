@@ -43,6 +43,7 @@ describe('图像搜索', () => {
     ['gemini-3.1-flash-image', ['minimal', 'high']],
     ['gemini-3.1-flash-lite-image', ['minimal', 'high']],
     ['gemini-nano-banana-2.1', ['minimal', 'medium', 'high']],
+    ['gemini-nano-banana-3', ['minimal', 'medium', 'high']],
     ['gemini-3-pro-image', []],
     ['gemini-2.5-flash-image', []],
   ])('按图像模型提供思考等级：%s', (model, levels) => {
@@ -61,6 +62,7 @@ describe('图像搜索', () => {
     ['gemini-3.1-flash-image', true, true],
     ['gemini-3.1-flash-image-preview', true, true],
     ['gemini-nano-banana-2.1', true, true],
+    ['gemini-nano-banana-3', true, true],
     ['gemini-3.1-flash-lite-image', false, false],
     ['gemini-2.5-flash-image', false, false],
   ])('按模型判断搜索能力：%s', (model, web, image) => {

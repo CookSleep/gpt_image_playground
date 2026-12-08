@@ -216,21 +216,71 @@ describe('任务详情参数', () => {
     expect(renderTask({ ...task, params: { ...task.params, output_compression: 0 } })).toContain('压缩率0|80')
   })
 
-  it.each(['google', 'openai', 'custom-example'])('Gemini 2.5 仅在原生接口隐藏分辨率：%s', (provider) => {
-    const profile = createDefaultOpenAIProfile({ provider, model: 'gemini-2.5-flash-image' })
+  it.each([
+    ['google', 'gemini-nano-banana-3', true],
+    ['openai', 'gemini-nano-banana-3', true],
+    ['custom-example', 'gemini-nano-banana-3', false],
+  ] as const)('按接口是否支持分辨率展示分辨率参数：%s', (provider, model, showsResolution) => {
+    const profile = createDefaultOpenAIProfile({ provider, model })
     const settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id,
-      customProviders: provider === 'custom-example' ? [{ id: provider, name: 'Example', submit: { path: 'images', body: { resolution: '$params.resolution' } } }] : [],
+      customProviders: provider === 'custom-example' ? [{ id: provider, name: 'Example', submit: { path: 'images', body: { prompt: '$prompt' } } }] : [],
     })
-    const params = normalizeParamsForSettings({ ...DEFAULT_PARAMS, resolution: '1K' }, settings)
-    expect(params.resolution).toBe(provider === 'google' ? undefined : '1K')
+    const params = normalizeParamsForSettings({ ...DEFAULT_PARAMS, resolution: '8K' }, settings)
+    expect(params.resolution).toBe(showsResolution ? '8K' : undefined)
     const text = renderTask({ apiProvider: provider, apiModel: profile.model, params })
-    expect(text.includes('分辨率')).toBe(provider !== 'google')
+    expect(text.includes('分辨率')).toBe(showsResolution)
   })
 
   it('fal.ai 不展示未发送的压缩率和审核参数', () => {
     const text = renderTask({ apiProvider: 'fal', params: { ...DEFAULT_PARAMS, output_format: 'webp' } })
     expect(text).not.toContain('压缩率')
     expect(text).not.toContain('审核')
+    expect(text).not.toContain('安全容忍度')
+  })
+
+  it('仅 fal.ai Nano Banana 新任务在详情中展示安全容忍度，历史缺字段任务不误显示', () => {
+    const explicit = renderTask({
+      apiProvider: 'fal',
+      apiModel: 'google/nano-banana-3',
+      params: { ...DEFAULT_PARAMS, output_format: 'svg', safety_tolerance: '6', resolution: '8K', aspect_ratio: '16:9' },
+    })
+    expect(explicit).toContain('安全容忍度6')
+    expect(explicit.indexOf('安全容忍度6')).toBeLessThan(explicit.indexOf('数量'))
+
+    const defaultVal = renderTask({
+      apiProvider: 'fal',
+      apiModel: 'fal-ai/nano-banana-2',
+      params: { ...DEFAULT_PARAMS, safety_tolerance: '4', aspect_ratio: '1:1', resolution: '2K' },
+    })
+    expect(defaultVal).toContain('安全容忍度4')
+
+    const legacy = renderTask({
+      apiProvider: 'fal',
+      apiModel: 'fal-ai/nano-banana-2',
+      params: { ...DEFAULT_PARAMS, safety_tolerance: undefined, aspect_ratio: '1:1', resolution: '2K' },
+    })
+    expect(legacy).not.toContain('安全容忍度')
+
+    for (const source of [
+      { apiProvider: 'google', apiModel: 'gemini-nano-banana-3' },
+      { apiProvider: 'new-api', apiModel: 'gemini-nano-banana-3' },
+      { apiProvider: 'fal', apiModel: 'openai/gpt-image-2.6/sunburst' },
+      { apiProvider: 'fal', apiModel: 'bytedance/seedream/v5.5/text-to-image' },
+      { apiProvider: 'fal', apiModel: 'xai/grok-imagine-image/v2.0' },
+    ]) {
+      const text = renderTask({ ...source, params: { ...DEFAULT_PARAMS, safety_tolerance: '6' } })
+      expect(text).not.toContain('安全容忍度')
+    }
+  })
+
+  it('Nano Banana 3 原生任务在详情中展示格式与背景选项', () => {
+    const text = renderTask({
+      apiProvider: 'google',
+      apiModel: 'gemini-nano-banana-3',
+      params: { ...DEFAULT_PARAMS, output_format: 'svg', background: 'transparent', resolution: '8K', aspect_ratio: '16:9' },
+    })
+    expect(text).toContain('格式svg')
+    expect(text).toContain('背景透明')
   })
 
   it.each([{}, { apiProvider: 'openai', apiMode: 'responses', apiModel: 'gemini-example-image' }] as Partial<TaskRecord>[])('旧任务和 Responses 图像工具保留通用参数：%j', (source) => {

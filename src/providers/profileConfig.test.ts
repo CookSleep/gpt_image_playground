@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApiProfile } from '../types'
 import { buildSettingsFromUrlParams } from '../lib/urlSettings'
+import { getAgentTextModelUnsupportedReason, getHybridPreferredImageModel, hasSupportedAgentTextModel } from '../lib/modelSupportHelpers'
 import * as settings from '../store/settingsSchema'
 import * as custom from './customProviderSchema'
 import * as merge from './presetMerge'
 import * as profiles from './profileConfig'
+import { getProfileOptions } from './providerOptions'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -277,7 +279,7 @@ it.each([
   expect(config.createDefaultDeploymentProfile()).toMatchObject({
     provider, id: config.DEFAULT_OPENAI_PROFILE_ID, name: '部署配置', apiKey: 'deployment-key',
     baseUrl: 'https://example.test/relay' + (version ? '/' + version : ''), model,
-    apiMode: responses ? 'responses' : 'images', streamImages: responses, codexCli: responses || provider === 'sb2api-async',
+    apiMode: responses ? 'responses' : 'images', streamImages: responses || provider === 'google', codexCli: responses || provider === 'sb2api-async',
   })
   if (provider !== 'openai') expect(config.createDefaultOpenAIProfile().apiKey).toBe('')
 })
@@ -448,4 +450,243 @@ it.each([false, true])('首次部署同代理预置时忽略闲置地址并保�
   const result = merge.mergePresetImportedSettings(local, { profiles: [{ ...profile, baseUrl }] }, { lockPresetParams })
   expect(result.migratedProfileIds.size).toBe(0)
   expect(result.settings.profiles).toMatchObject([{ ...profile, baseUrl, apiKey: 'saved' }])
+})
+
+describe('Agent 混合模式与 Gemini 文本/图像自动选择', () => {
+  it('按模式判断 Agent 文本配置可用性，并自动选择受支持的文本或图像模型', () => {
+    const googleMixed = profiles.normalizeApiProfile({
+      id: 'google-mixed',
+      provider: 'google',
+      apiKey: 'AIza-key',
+      model: 'gemini-4-hydrogen, gemini-nano-banana-3',
+      selectedModel: 'gemini-4-hydrogen',
+    })
+    const googleImageOnly = profiles.normalizeApiProfile({
+      id: 'google-img',
+      provider: 'google',
+      apiKey: 'AIza-key',
+      model: 'gemini-nano-banana-3',
+    })
+    const newApiGemini = profiles.normalizeApiProfile({
+      id: 'newapi-gemini',
+      provider: 'new-api',
+      baseUrl: 'https://example.test',
+      apiKey: 'sk-key',
+      apiMode: 'images',
+      model: 'gemini-4-hydrogen, gemini-nano-banana-3',
+      selectedModel: 'gemini-nano-banana-3',
+    })
+    const newApiMixedResponses = profiles.normalizeApiProfile({
+      id: 'newapi-resp',
+      provider: 'new-api',
+      baseUrl: 'https://example.test',
+      apiKey: 'sk-key',
+      apiMode: 'responses',
+      model: 'gemini-4-hydrogen, gpt-6.2-sol, gemini-nano-banana-3',
+      selectedModel: 'gemini-4-hydrogen',
+    })
+
+    expect(profiles.isAgentTextApiProfile(googleMixed, 'hybrid')).toBe(true)
+    expect(profiles.isAgentTextApiProfile(googleMixed, 'native')).toBe(false)
+    expect(profiles.isAgentTextApiProfile(googleImageOnly, 'hybrid')).toBe(false)
+    expect(profiles.isAgentTextApiProfile(newApiGemini, 'hybrid')).toBe(true)
+    expect(profiles.isAgentTextApiProfile(newApiGemini, 'native')).toBe(false)
+    expect([googleMixed, newApiMixedResponses].filter(profiles.isAgentTextApiProfile).map((p) => p.id)).toEqual(['newapi-resp'])
+
+    const hybridGoogle = settings.normalizeSettings({
+      profiles: [googleMixed],
+      activeProfileId: googleMixed.id,
+      agentApiConfigMode: 'hybrid',
+      agentTextProfileId: googleMixed.id,
+      agentImageProfileId: googleMixed.id,
+    })
+    expect(hybridGoogle.agentTextProfileId).toBe(googleMixed.id)
+    expect(settings.getAgentTextApiProfile(hybridGoogle)?.model).toBe('gemini-4-hydrogen')
+    expect(settings.getAgentImageApiProfile(hybridGoogle)?.model).toBe('gemini-nano-banana-3')
+
+    const hybridNewApi = settings.normalizeSettings({
+      profiles: [newApiGemini],
+      activeProfileId: newApiGemini.id,
+      agentApiConfigMode: 'hybrid',
+      agentTextProfileId: newApiGemini.id,
+      agentImageProfileId: newApiGemini.id,
+    })
+    expect(settings.getAgentTextApiProfile(hybridNewApi)?.model).toBe('gemini-4-hydrogen')
+    expect(settings.getAgentImageApiProfile(hybridNewApi)?.model).toBe('gemini-nano-banana-3')
+
+    const nativeNewApi = settings.normalizeSettings({
+      profiles: [newApiMixedResponses],
+      activeProfileId: newApiMixedResponses.id,
+      agentApiConfigMode: 'native',
+      agentTextProfileId: newApiMixedResponses.id,
+    })
+    expect(settings.getAgentTextApiProfile(nativeNewApi)?.model).toBe('gpt-6.2-sol')
+    expect(settings.getAgentImageApiProfile(nativeNewApi)?.model).toBe('gpt-6.2-sol')
+
+    // off 模式下保留用户显式选中的模型，不静默替换，由校验逻辑给出明确提示
+    const offLegacy = settings.normalizeSettings({
+      profiles: [{ ...newApiMixedResponses, model: 'gpt-4o, gpt-6.2-sol, gemini-nano-banana-3', selectedModel: 'gpt-4o' }],
+      activeProfileId: newApiMixedResponses.id,
+      agentApiConfigMode: 'off',
+    })
+    expect(settings.getAgentTextApiProfile(offLegacy)?.model).toBe('gpt-4o')
+    const offImage = settings.normalizeSettings({
+      profiles: [{ ...newApiMixedResponses, model: 'gpt-6.2-sol, gemini-nano-banana-3', selectedModel: 'gemini-nano-banana-3' }],
+      activeProfileId: newApiMixedResponses.id,
+      agentApiConfigMode: 'off',
+    })
+    expect(settings.getAgentTextApiProfile(offImage)?.model).toBe('gemini-nano-banana-3')
+  })
+
+  it('混合模式不会将 fal、自定义服务商或 Images 模式的第三方图像模型误判为文本模型并替换', () => {
+    const text = profiles.createDefaultOpenAIProfile({ id: 'text', apiMode: 'responses', apiKey: 'sk-key', model: 'gpt-6.2-sol' })
+    const fal = profiles.createDefaultFalProfile({
+      id: 'fal-third-party',
+      apiKey: 'fal-key',
+      model: 'fal-ai/flux-pro/v1.1, google/nano-banana-3',
+      selectedModel: 'fal-ai/flux-pro/v1.1',
+    })
+    const custom = profiles.createDefaultOpenAIProfile({
+      id: 'custom-third-party',
+      provider: manifest.id,
+      apiKey: 'custom-key',
+      model: 'flux-pro, gemini-nano-banana-3',
+      selectedModel: 'flux-pro',
+    })
+    const openaiImages = profiles.createDefaultOpenAIProfile({
+      id: 'openai-third-party',
+      apiMode: 'images',
+      apiKey: 'sk-key',
+      model: 'midjourney-v7, gpt-image-2.6-sunburst',
+      selectedModel: 'midjourney-v7',
+    })
+
+    for (const imageProfile of [fal, custom, openaiImages]) {
+      const hybrid = settings.normalizeSettings({
+        customProviders: [manifest],
+        profiles: [text, imageProfile],
+        activeProfileId: text.id,
+        agentApiConfigMode: 'hybrid',
+        agentTextProfileId: text.id,
+        agentImageProfileId: imageProfile.id,
+      })
+      expect(settings.getAgentImageApiProfile(hybrid)?.model).toBe(imageProfile.selectedModel)
+    }
+  })
+
+  it('resolveApiProfileModel 为原生 Gemini 保留流式，并为 Nano Banana 3 保留原生透明背景设置', () => {
+    const googleNb3 = profiles.normalizeApiProfile({
+      provider: 'google',
+      model: 'gemini-nano-banana-3, gemini-3.1-flash-image',
+      selectedModel: 'gemini-nano-banana-3',
+      transparentBackgroundMethod: 'api',
+    })
+    expect(googleNb3.streamImages).toBe(true)
+    expect(profiles.resolveApiProfileModel(googleNb3, 'gemini-nano-banana-3')).toMatchObject({
+      streamImages: true,
+      transparentBackgroundMethod: 'api',
+    })
+    expect(profiles.resolveApiProfileModel(googleNb3, 'gemini-3.1-flash-image')).toMatchObject({
+      streamImages: true,
+      transparentBackgroundMethod: 'local',
+    })
+  })
+
+  it('validateApiProfile 放行覆盖 imageSize 的自定义服务商，switchApiProfileProvider 保留 Google reasoningEffort 草稿且去重忽略 Google streamPartialImages', () => {
+    const customWithSize = { id: 'custom-sized', name: 'Sized', imageSize: { mode: 'pixels' as const }, submit: { path: 'generate' } }
+    const customWithoutSize = { id: 'custom-builtin', name: 'Builtin', submit: { path: 'generate' } }
+    const profileWithSize = profiles.createDefaultOpenAIProfile({ provider: 'custom-sized', apiKey: 'k', model: 'gpt-image-1' })
+    const profileWithoutSize = profiles.createDefaultOpenAIProfile({ provider: 'custom-builtin', apiKey: 'k', model: 'gpt-image-1' })
+    expect(profiles.validateApiProfile(profileWithSize, customWithSize)).toBeNull()
+    expect(profiles.validateApiProfile(profileWithoutSize, customWithoutSize)).toBe('仅支持 GPT Image 2 及以上图像模型')
+
+    const openaiProfile = profiles.createDefaultOpenAIProfile({ apiMode: 'responses', reasoningEffort: 'xhigh', streamPartialImages: 3 })
+    const toGoogle = profiles.switchApiProfileProvider(openaiProfile, 'google')
+    expect(toGoogle.reasoningEffort).toBeUndefined()
+    expect(toGoogle.streamPartialImages).toBe(1)
+
+    const googleWithHigh = { ...toGoogle, reasoningEffort: 'high' as const }
+    const backToOpenAI = profiles.switchApiProfileProvider(googleWithHigh, 'openai')
+    expect(backToOpenAI.reasoningEffort).toBe('xhigh')
+    const backToGoogle = profiles.switchApiProfileProvider(backToOpenAI, 'google')
+    expect(backToGoogle.reasoningEffort).toBe('high')
+
+    // OpenAI 草稿为默认（undefined）时，往返 Google 后仍恢复为 undefined；首次从 Google 切 OpenAI 也不泄漏 reasoningEffort
+    const openaiDefault = profiles.createDefaultOpenAIProfile({ apiMode: 'responses', reasoningEffort: undefined })
+    const googleEdited = { ...profiles.switchApiProfileProvider(openaiDefault, 'google'), reasoningEffort: 'high' as const }
+    expect(profiles.switchApiProfileProvider(googleEdited, 'openai').reasoningEffort).toBeUndefined()
+    const freshGoogle = profiles.createDefaultOpenAIProfile({ provider: 'google', reasoningEffort: 'high' })
+    expect(profiles.switchApiProfileProvider(freshGoogle, 'openai').reasoningEffort).toBeUndefined()
+
+    expect(profiles.getApiProfileDedupKey({ ...googleWithHigh, streamPartialImages: 3 })).toBe(
+      profiles.getApiProfileDedupKey({ ...googleWithHigh, streamPartialImages: 0 }),
+    )
+
+    // sb2api-async 对 Nano Banana 3 与内置服务商保持一致，回退本地透明背景
+    const sb2Nb3 = profiles.createDefaultOpenAIProfile({
+      provider: 'sb2api-async',
+      apiKey: 'k',
+      model: 'gemini-nano-banana-3',
+      transparentBackgroundMethod: 'api',
+    })
+    const sb2CustomProvider = profiles.getCustomProviderDefinition({ customProviders: [] }, 'sb2api-async')
+    expect(profiles.resolveApiProfileModel(sb2Nb3, undefined, sb2CustomProvider).transparentBackgroundMethod).toBe('local')
+
+    // 多模型 Responses 配置选中 GPT Image 模型时自动按 images 模式校验，不误拦残留的 imageGenerationModel
+    const multiResp = profiles.createDefaultOpenAIProfile({
+      apiMode: 'responses',
+      apiKey: 'k',
+      model: 'gpt-6.2-sol, gpt-image-2.6-sunburst',
+      selectedModel: 'gpt-image-2.6-sunburst',
+      imageGenerationModel: 'gpt-image-1',
+    })
+    expect(profiles.validateApiProfile(multiResp)).toBeNull()
+  })
+
+  it('providerOptions 准确声明推理强度、流式部分图和 SVG 能力，并驱动 URL 去重', () => {
+    expect(getProfileOptions('openai')).toMatchObject({ reasoningEffort: true, streamPartialImages: true, supportsSvgModel: true, supportsSvgOptions: true })
+    expect(getProfileOptions('new-api')).toMatchObject({ reasoningEffort: true, streamPartialImages: true, supportsSvgModel: true, supportsSvgOptions: true })
+    expect(getProfileOptions('google')).toMatchObject({ reasoningEffort: true, streamPartialImages: false, supportsSvgModel: false, supportsSvgOptions: false })
+    expect(getProfileOptions('xai')).toMatchObject({ reasoningEffort: false, streamPartialImages: false, supportsSvgModel: false, supportsSvgOptions: false })
+    expect(getProfileOptions('bytedance')).toMatchObject({ reasoningEffort: false, streamPartialImages: false, supportsSvgModel: false, supportsSvgOptions: false })
+    expect(getProfileOptions('fal')).toMatchObject({ reasoningEffort: false, streamPartialImages: false, supportsSvgModel: true, supportsSvgOptions: false })
+    expect(getProfileOptions('sb2api-async')).toMatchObject({ reasoningEffort: false, streamPartialImages: false, supportsSvgModel: true, supportsSvgOptions: true })
+    expect(getProfileOptions('custom-example')).toMatchObject({ reasoningEffort: false, streamPartialImages: false, supportsSvgModel: true, supportsSvgOptions: true })
+
+    for (const provider of ['google', 'xai', 'bytedance'] as const) {
+      const clean = profiles.normalizeApiProfile({ provider, apiKey: 'k' })
+      const withLeftoverSvg = { ...clean, svgModel: 'gpt-6.2-sol', svgReasoningEffort: 'high' as const, streamPartialImages: 3 }
+      expect(profiles.getApiProfileDedupKey(withLeftoverSvg)).toBe(profiles.getApiProfileDedupKey(clean))
+    }
+
+    const falBase = profiles.normalizeApiProfile({ provider: 'fal', apiKey: 'k' })
+    expect(profiles.getApiProfileDedupKey({ ...falBase, svgModel: 'gpt-6.2-sol' })).not.toBe(profiles.getApiProfileDedupKey(falBase))
+    expect(profiles.getApiProfileDedupKey({ ...falBase, svgReasoningEffort: 'high', reasoningEffort: 'high' })).toBe(profiles.getApiProfileDedupKey(falBase))
+  })
+
+  it('统一 Agent 文本模型准入与混合模式专用图像模型选择', () => {
+    const newApiImages = profiles.normalizeApiProfile({
+      provider: 'new-api',
+      apiMode: 'images',
+      baseUrl: 'https://example.test',
+      model: 'gpt-6.2-sol, gemini-4-hydrogen, gemini-nano-banana-3',
+    })
+    expect(getAgentTextModelUnsupportedReason(newApiImages, 'gemini-4-hydrogen', 'hybrid')).toBeNull()
+    expect(getAgentTextModelUnsupportedReason(newApiImages, 'gpt-6.2-sol', 'hybrid')).toContain('仅支持 Gemini 文本模型')
+    expect(getAgentTextModelUnsupportedReason(newApiImages, 'gemini-nano-banana-3', 'hybrid')).toContain('图像模型')
+    expect(getAgentTextModelUnsupportedReason(newApiImages, 'gemini-4-hydrogen', 'native')).toContain('支持 Responses API')
+    expect(hasSupportedAgentTextModel(newApiImages, 'hybrid')).toBe(true)
+    expect(hasSupportedAgentTextModel(newApiImages, 'native')).toBe(false)
+    expect(getHybridPreferredImageModel(newApiImages)).toBe('gemini-nano-banana-3')
+
+    const openaiResp = profiles.normalizeApiProfile({
+      provider: 'openai',
+      apiMode: 'responses',
+      model: 'gemini-3-pro, gpt-6.2-sol',
+    })
+    expect(getAgentTextModelUnsupportedReason(openaiResp, 'gemini-3-pro', 'native')).toContain('原生 Agent 模式仅支持 Responses API 文本模型')
+    expect(getAgentTextModelUnsupportedReason(openaiResp, 'gemini-3-pro', 'hybrid')).toBeNull()
+    expect(getAgentTextModelUnsupportedReason(openaiResp, 'gpt-4o', 'native')).toContain('不支持过旧的文本模型')
+    expect(getHybridPreferredImageModel(openaiResp)).toBeUndefined()
+  })
 })

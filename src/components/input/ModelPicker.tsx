@@ -19,12 +19,13 @@ interface ModelPickerProps {
   activeProfileId: string
   /** 选择其他配置时一并切换当前配置；为 false 时只切换模型 */
   canSwitchProfile: boolean
+  getUnsupportedReason?: (profileId: string, model: string) => string | null
   onChange: (profileId: string, model: string) => void
   onOpenSettings: () => void
 }
 
 /** 首页输入框模型列表：当前配置和勾选了展示在列表中的配置按配置分组，可搜索，选择其他配置时同时切换配置 */
-export default function ModelPicker({ value, groups, activeProfileId, canSwitchProfile, onChange, onOpenSettings }: ModelPickerProps) {
+export default function ModelPicker({ value, groups, activeProfileId, canSwitchProfile, getUnsupportedReason, onChange, onOpenSettings }: ModelPickerProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [offsetLeft, setOffsetLeft] = useState<number | null>(null)
@@ -41,14 +42,21 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
 
   const visibleGroups = useMemo(() => {
     const keyword = query.trim().toLowerCase()
-    if (!keyword) return groups
-    // 配置名称或服务商命中时列出该配置的全部模型，否则只列命中的模型
+    // 配置名称或服务商命中时列出该配置的全部模型，否则只列命中的模型；分组内不支持的模型排在下方
     return groups.flatMap((group) => {
-      const groupMatched = group.name.toLowerCase().includes(keyword) || group.providerLabel.toLowerCase().includes(keyword)
-      const models = groupMatched ? group.models : group.models.filter((model) => model.toLowerCase().includes(keyword))
-      return models.length ? [{ ...group, models }] : []
+      const groupMatched = !keyword || group.name.toLowerCase().includes(keyword) || group.providerLabel.toLowerCase().includes(keyword)
+      const matched = groupMatched ? group.models : group.models.filter((model) => model.toLowerCase().includes(keyword))
+      if (!matched.length) return []
+      const supported: Array<{ model: string; unsupportedReason: string | null }> = []
+      const unsupported: Array<{ model: string; unsupportedReason: string }> = []
+      for (const model of matched) {
+        const reason = getUnsupportedReason?.(group.profileId, model) ?? null
+        if (reason) unsupported.push({ model, unsupportedReason: reason })
+        else supported.push({ model, unsupportedReason: null })
+      }
+      return [{ ...group, items: [...supported, ...unsupported] }]
     })
-  }, [groups, query])
+  }, [groups, query, getUnsupportedReason])
 
   useEffect(() => {
     if (!open) {
@@ -137,7 +145,11 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                 <input
                   ref={inputRef}
                   value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => {
+                    setHoveredModel(null)
+                    longPress.cancel()
+                    setQuery(event.target.value)
+                  }}
                   placeholder="搜索模型"
                   className="min-w-0 flex-1 bg-transparent text-xs text-fg-body outline-none placeholder:text-fg-faint"
                 />
@@ -153,16 +165,19 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                     <span className="min-w-0 truncate">{group.name}</span>
                     <span className="flex-shrink-0">{group.providerLabel}</span>
                   </div>
-                  {group.models.map((model) => {
+                  {group.items.map(({ model, unsupportedReason }) => {
                     const current = group.profileId === activeProfileId && model === value
+                    const disabled = Boolean(unsupportedReason) && !current
                     const key = `${group.profileId}:${model}`
                     return (
                       <button
                         key={key}
                         type="button"
+                        aria-disabled={disabled || undefined}
                         {...longPress.bind(() => setHoveredModel(key), { onCancel: () => setHoveredModel(null) })}
                         onClick={() => {
                           longPress.clearTimer()
+                          if (disabled) return
                           setHoveredModel(null)
                           setOpen(false)
                           onChange(group.profileId, model)
@@ -170,15 +185,23 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                         onMouseEnter={() => setHoveredModel(key)}
                         onMouseLeave={() => setHoveredModel(null)}
                         className={`relative flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
-                          current
-                            ? 'bg-fill-hover font-medium text-tone-blue'
-                            : 'text-fg-body hover:bg-fill'
+                          disabled
+                            ? 'cursor-not-allowed opacity-50 text-fg-muted'
+                            : unsupportedReason
+                              ? 'bg-fill-hover font-medium text-fg-muted opacity-60'
+                              : current
+                                ? 'bg-fill-hover font-medium text-tone-blue'
+                                : 'text-fg-body hover:bg-fill'
                         }`}
                       >
                         <span className="min-w-0 truncate">{model}</span>
-                        {current && <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-blue-500" />}
-                        <ViewportTooltip visible={hoveredModel === key} className="max-w-[300px] break-words whitespace-pre-wrap">
-                          {model}
+                        {current && <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${unsupportedReason ? 'bg-fg-faint' : 'bg-blue-500'}`} />}
+                        <ViewportTooltip
+                          visible={hoveredModel === key}
+                          onDismiss={() => setHoveredModel((current) => current === key ? null : current)}
+                          className="max-w-[300px] break-words whitespace-pre-wrap"
+                        >
+                          {unsupportedReason ? `${model}\n${unsupportedReason}` : model}
                         </ViewportTooltip>
                       </button>
                     )

@@ -1,6 +1,9 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { describeImportLink, getProfileImportBaseUrl, parseImportLink } from './importLink'
+import ImportLinkDiff from '../components/ImportLinkDiff'
 import { createProfileImportUrl } from './profileImportUrl'
 import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, DEFAULT_OPENAI_PROFILE_ID } from '../providers/profileConfig'
 import { normalizeSettings } from '../store/settingsSchema'
@@ -347,6 +350,21 @@ describe('describeImportLink', () => {
     expect(desc.summary).toContain('不会改变当前设置')
     expect(desc.groups).toEqual([])
     expect(desc.notes).toEqual([])
+  })
+
+  it('导入链接包含不支持的模型时在预览和 ImportLinkDiff 中标出原因', () => {
+    const params = parseImportLink('https://example.com/?apiUrl=https://api.example.com/v1&apiMode=responses&model=dall-e-3&imageGenerationModel=veo-2.0-generate-001&svgModel=gpt-image-2')!
+    const desc = describeImportLink(params, current())
+    expect(desc.groups[0].warnings).toEqual([
+      expect.objectContaining({ label: '模型 ID', model: 'dall-e-3' }),
+      expect.objectContaining({ label: '图像模型 ID', model: 'veo-2.0-generate-001' }),
+      expect.objectContaining({ label: 'SVG 编写模型 ID', model: 'gpt-image-2' }),
+    ])
+    const html = renderToStaticMarkup(createElement(ImportLinkDiff, { desc }))
+    expect(html).toContain('包含不支持的模型')
+    expect(html).toContain('dall-e-3')
+    expect(html).toContain('veo-2.0-generate-001')
+    expect(html).toContain('gpt-image-2')
   })
 })
 

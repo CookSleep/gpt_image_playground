@@ -2052,3 +2052,296 @@ describe('agent assistant regeneration', () => {
     expect(retry.outputTaskIds).toEqual([])
   })
 })
+
+describe('Gemini hybrid Agent routing', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('routes Gemini text profile through callGeminiAgentApi, executes generate_image, and replays thoughtSignature on continuation', async () => {
+    const geminiTextProfile = createDefaultOpenAIProfile({
+      id: 'gemini-text-profile',
+      provider: 'new-api',
+      baseUrl: 'https://relay.example.com/v1',
+      apiKey: 'gemini-test-key',
+      apiMode: 'responses',
+      model: 'gemini-3-pro-preview',
+      streamImages: true,
+      reasoningEffort: 'high',
+    })
+    const imageProfile = createDefaultOpenAIProfile({
+      id: 'hybrid-image-profile',
+      apiKey: 'image-key',
+      apiMode: 'images',
+    })
+
+    await resetStoreTestState({
+      settings: normalizeSettings({
+        ...DEFAULT_SETTINGS,
+        profiles: [geminiTextProfile, imageProfile],
+        activeProfileId: geminiTextProfile.id,
+        agentApiConfigMode: 'hybrid',
+        agentTextProfileId: geminiTextProfile.id,
+        agentImageProfileId: imageProfile.id,
+        agentWebSearch: true,
+      }),
+      prompt: '查一下然后画一只橘猫',
+      appMode: 'agent',
+      agentConversations: [agentConversation({
+        id: 'conversation-gemini',
+        activeRoundId: null,
+        rounds: [],
+        messages: [],
+      })],
+      activeAgentConversationId: 'conversation-gemini',
+      showToast: vi.fn(),
+    }, { agentPersistenceReady: true })
+
+    const turnOneSse = [
+      {
+        responseId: 'gem_turn_1',
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [
+              { text: 'internal plan', thought: true },
+              { toolCall: { id: 'tc_1', toolType: 'GOOGLE_SEARCH_WEB', args: { queries: ['orange cat'] } }, thoughtSignature: 'sig-tc' },
+              { toolResponse: { id: 'tc_1', toolType: 'GOOGLE_SEARCH_WEB', response: { ok: true } } },
+              { text: '正在为你画一只橘猫。' },
+              { functionCall: { id: 'fc_cat', name: 'generate_image', args: { id: 'cat', prompt: 'cute orange cat' } }, thoughtSignature: 'sig-fc-1' },
+            ],
+          },
+        }],
+      },
+    ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')
+
+    const turnTwoSse = [
+      {
+        responseId: 'gem_turn_2',
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [{ text: '橘猫已经画好了！' }],
+          },
+        }],
+      },
+    ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')
+
+    const streamResponses = [
+      new Response(turnOneSse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+      new Response(turnTwoSse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+    ]
+    const streamCalls: Array<[string, RequestInit | undefined]> = []
+    const titleCalls: Array<[string, RequestInit | undefined]> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.includes(':generateContent')) {
+        titleCalls.push([url, init])
+        return Response.json({
+          candidates: [{ content: { role: 'model', parts: [{ text: '<title>查询并画橘猫</title>' }] } }],
+        })
+      }
+      streamCalls.push([url, init])
+      return streamResponses.shift()!
+    })
+
+    vi.mocked(callImageApi).mockResolvedValueOnce({
+      images: ['data:image/png;base64,b3JhbmdlLWNhdA=='],
+      actualParams: {},
+    })
+
+    await submitAgentMessage()
+
+    await vi.waitFor(() => {
+      const conversation = useStore.getState().agentConversations[0]
+      expect(conversation.rounds[0]?.status).toBe('done')
+      expect(conversation.title).toBe('查询并画橘猫')
+    })
+
+    expect(callAgentResponsesApi).not.toHaveBeenCalled()
+    expect(callImageApi).toHaveBeenCalledTimes(1)
+    expect(titleCalls).toHaveLength(1)
+    expect(titleCalls[0][0]).toBe('https://relay.example.com/v1beta/models/gemini-3-pro-preview:generateContent')
+    expect(streamCalls).toHaveLength(2)
+    expect(streamCalls[0][0]).toBe('https://relay.example.com/v1beta/models/gemini-3-pro-preview:streamGenerateContent?alt=sse')
+
+    const secondBody = JSON.parse(String(streamCalls[1][1]?.body))
+    expect(secondBody.contents).toHaveLength(3)
+    expect(secondBody.contents[1]).toEqual({
+      role: 'model',
+      parts: [
+        { toolCall: { id: 'tc_1', toolType: 'GOOGLE_SEARCH_WEB', args: { queries: ['orange cat'] } }, thoughtSignature: 'sig-tc' },
+        { toolResponse: { id: 'tc_1', toolType: 'GOOGLE_SEARCH_WEB', response: { ok: true } } },
+        { text: '正在为你画一只橘猫。' },
+        { functionCall: { id: 'fc_cat', name: 'generate_image', args: { id: 'cat', prompt: 'cute orange cat' } }, thoughtSignature: 'sig-fc-1' },
+      ],
+    })
+    expect(secondBody.contents[2].role).toBe('user')
+    expect(secondBody.contents[2].parts[0]).toEqual({
+      functionResponse: { id: 'fc_cat', name: 'generate_image', response: { id: 'cat', status: 'done' } },
+    })
+    expect(secondBody.contents[2].parts).toContainEqual({
+      inlineData: { mimeType: 'image/png', data: 'b3JhbmdlLWNhdA==' },
+    })
+
+    const conversation = useStore.getState().agentConversations[0]
+    const assistant = conversation.messages.find((msg) => msg.role === 'assistant')
+    expect(assistant?.content).toBe('正在为你画一只橘猫。\n\n橘猫已经画好了！')
+    expect(conversation.rounds[0].responseOutput).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'web_search_call', status: 'completed', action: { type: 'search' } }),
+      expect.objectContaining({ type: 'gemini_tool_call', call_id: 'tc_1', thoughtSignature: 'sig-tc' }),
+      expect.objectContaining({ type: 'function_call', call_id: 'fc_cat', thoughtSignature: 'sig-fc-1' }),
+    ]))
+  })
+
+  it('fills error function_call_output for unknown tool calls alongside known hybrid tool calls', async () => {
+    const geminiProfile = createDefaultOpenAIProfile({
+      id: 'gemini-hybrid-unknown',
+      provider: 'google',
+      apiKey: 'AIza-key',
+      model: 'gemini-3-pro-preview',
+      streamImages: true,
+    })
+    const imageProfile = createDefaultOpenAIProfile({
+      id: 'nb3-hybrid-unknown',
+      provider: 'google',
+      apiKey: 'AIza-key',
+      model: 'gemini-nano-banana-3',
+    })
+    await resetStoreTestState({
+      settings: normalizeSettings({
+        ...DEFAULT_SETTINGS,
+        profiles: [geminiProfile, imageProfile],
+        activeProfileId: imageProfile.id,
+        agentApiConfigMode: 'hybrid',
+        agentTextProfileId: geminiProfile.id,
+        agentImageProfileId: imageProfile.id,
+      }),
+      appMode: 'agent',
+      prompt: '画一只小狗',
+    })
+
+    const sse = (chunks: unknown[]) => new Response(new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder()
+        for (const chunk of chunks) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`))
+        }
+        controller.close()
+      },
+    }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+
+    const streamResponses = [
+      sse([{
+        candidates: [{
+          content: {
+            role: 'model',
+            parts: [
+              { functionCall: { id: 'fc_dog', name: 'generate_image', args: { id: 'dog', prompt: 'cute dog' } }, thoughtSignature: 'sig-dog' },
+              { functionCall: { id: 'fc_unknown', name: 'hallucinated_tool', args: {} } },
+            ],
+          },
+        }],
+      }]),
+      sse([{
+        candidates: [{
+          content: { role: 'model', parts: [{ text: '小狗已生成。' }] },
+          finishReason: 'STOP',
+        }],
+      }]),
+    ]
+
+    const streamCalls: Array<[string, RequestInit | undefined]> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.includes(':generateContent')) {
+        return Response.json({ candidates: [{ content: { role: 'model', parts: [{ text: '<title>画小狗</title>' }] } }] })
+      }
+      streamCalls.push([url, init])
+      return streamResponses.shift()!
+    })
+    vi.mocked(callImageApi).mockResolvedValueOnce({
+      images: ['data:image/png;base64,ZG9n'],
+      actualParams: {},
+    })
+
+    await submitAgentMessage()
+
+    await vi.waitFor(() => {
+      expect(useStore.getState().agentConversations[0]?.rounds[0]?.status).toBe('done')
+    })
+
+    const secondBody = JSON.parse(String(streamCalls[1][1]?.body))
+    expect(secondBody.contents[2].parts).toEqual(expect.arrayContaining([
+      { functionResponse: { id: 'fc_dog', name: 'generate_image', response: { id: 'dog', status: 'done' } } },
+      { functionResponse: { id: 'fc_unknown', name: 'hallucinated_tool', response: { error: 'Unsupported tool: hallucinated_tool' } } },
+    ]))
+  })
+
+  it('preserves function_call_output in final round.responseOutput when reaching maxToolCalls', async () => {
+    const geminiProfile = createDefaultOpenAIProfile({
+      id: 'gemini-max-tools',
+      provider: 'google',
+      apiKey: 'AIza-key',
+      model: 'gemini-3-pro-preview',
+      streamImages: true,
+    })
+    const imageProfile = createDefaultOpenAIProfile({
+      id: 'nb3-max-tools',
+      provider: 'google',
+      apiKey: 'AIza-key',
+      model: 'gemini-nano-banana-3',
+    })
+    await resetStoreTestState({
+      settings: normalizeSettings({
+        ...DEFAULT_SETTINGS,
+        agentMaxToolRounds: 1,
+        profiles: [geminiProfile, imageProfile],
+        activeProfileId: imageProfile.id,
+        agentApiConfigMode: 'hybrid',
+        agentTextProfileId: geminiProfile.id,
+        agentImageProfileId: imageProfile.id,
+      }),
+      appMode: 'agent',
+      prompt: '画一只小熊',
+    })
+
+    const sse = new Response(new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder()
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({
+          candidates: [{
+            content: {
+              role: 'model',
+              parts: [{ functionCall: { id: 'fc_bear', name: 'generate_image', args: { id: 'bear', prompt: 'cute bear' } }, thoughtSignature: 'sig-bear' }],
+            },
+          }],
+        })}\n\n`))
+        controller.close()
+      },
+    }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).includes(':generateContent')) {
+        return Response.json({ candidates: [{ content: { role: 'model', parts: [{ text: '<title>画小熊</title>' }] } }] })
+      }
+      return sse
+    })
+    vi.mocked(callImageApi).mockResolvedValueOnce({
+      images: ['data:image/png;base64,YmVhcg=='],
+      actualParams: {},
+    })
+
+    await submitAgentMessage()
+
+    await vi.waitFor(() => {
+      expect(useStore.getState().agentConversations[0]?.rounds[0]?.status).toBe('done')
+    })
+
+    const round = useStore.getState().agentConversations[0].rounds[0]
+    expect(round.responseOutput).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'function_call', call_id: 'fc_bear' }),
+      expect.objectContaining({ type: 'function_call_output', call_id: 'fc_bear' }),
+    ]))
+  })
+})

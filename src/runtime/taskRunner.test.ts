@@ -1554,4 +1554,55 @@ describe('参考图数量限制入口', () => {
     expect(useStore.getState().inputImages).toEqual(images)
     expect(callImageApi).not.toHaveBeenCalled()
   })
+
+  it('提交、重试、临时复用配置、批量模式与 SVG 模式遇到不支持的模型时通过 toast 拦截且不发起请求', async () => {
+    const unsupported = createDefaultOpenAIProfile({ id: 'bad', provider: 'openai', apiMode: 'images', apiKey: 'test-key', model: 'dall-e-3' })
+    const good = createDefaultOpenAIProfile({ id: 'good', provider: 'openai', apiMode: 'images', apiKey: 'test-key', model: 'gpt-image-2.6-sunburst', svgModel: 'gpt-image-2' })
+    const failedTask = task({ id: 'failed-1', status: 'error', error: '上次失败' })
+    useStore.setState({
+      settings: normalizeSettings({ profiles: [unsupported, good], activeProfileId: unsupported.id, showBatchPrompt: true, batchPromptEnabled: true }),
+      appMode: 'gallery',
+      prompt: '画一只猫\n\n\n画一只狗',
+      inputImages: [],
+      tasks: [failedTask],
+      batchProgress: null,
+      showToast: vi.fn(),
+    })
+    vi.mocked(callImageApi).mockClear()
+
+    // 批量模式拦截，不启动批量进度
+    expect(await submitTask()).toEqual([])
+    expect(useStore.getState().showToast).toHaveBeenLastCalledWith(expect.stringContaining('DALL·E'), 'error')
+    expect(useStore.getState().batchProgress).toBeNull()
+    expect(callImageApi).not.toHaveBeenCalled()
+
+    await retryTask(failedTask)
+    expect(useStore.getState().showToast).toHaveBeenLastCalledWith(expect.stringContaining('DALL·E'), 'error')
+    expect(callImageApi).not.toHaveBeenCalled()
+
+    // 临时复用配置指向不支持的模型时拦截
+    useStore.setState({
+      settings: normalizeSettings({ profiles: [unsupported, good], activeProfileId: good.id, reuseTaskApiProfileTemporarily: true }),
+      reusedTaskApiProfileId: unsupported.id,
+      reusedTaskApiModel: 'dall-e-3',
+      prompt: '画一只猫',
+      params: { ...DEFAULT_PARAMS, output_format: 'png' },
+    })
+    expect(await submitTask()).toEqual([])
+    expect(useStore.getState().showToast).toHaveBeenLastCalledWith(expect.stringContaining('DALL·E'), 'error')
+    expect(callImageApi).not.toHaveBeenCalled()
+
+    // 输出 SVG 且 svgModel 不受支持时在提交和重试时拦截
+    useStore.setState({
+      reusedTaskApiProfileId: null,
+      reusedTaskApiModel: null,
+      params: { ...DEFAULT_PARAMS, output_format: 'svg' },
+      tasks: [task({ id: 'svg-failed', status: 'error', error: '上次失败', params: { ...DEFAULT_PARAMS, output_format: 'svg' } })],
+    })
+    expect(await submitTask()).toEqual([])
+    expect(useStore.getState().showToast).toHaveBeenLastCalledWith(expect.stringContaining('不支持作为文本模型使用'), 'error')
+    await retryTask(useStore.getState().tasks[0])
+    expect(useStore.getState().showToast).toHaveBeenLastCalledWith(expect.stringContaining('不支持作为文本模型使用'), 'error')
+    expect(callImageApi).not.toHaveBeenCalled()
+  })
 })

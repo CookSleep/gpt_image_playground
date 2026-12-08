@@ -1,7 +1,8 @@
 import type { ApiProfile, AppSettings, CustomProviderDefinition, ReasoningEffort } from '../../types'
 import { REASONING_EFFORT_VALUES } from '../../types'
-import { DEFAULT_SVG_MODEL, getImageModelFamily, isGptImage26PlusModel } from '../../domain/image'
+import { DEFAULT_SVG_MODEL, getImageModelFamily, isGeminiTextModel, isGptImage26PlusModel, partitionSupportedModels, usesNativeGeminiTextApi } from '../../domain/image'
 import { normalizeStreamPartialImages } from '../../lib/defaultApiUrl'
+import { getProfileModelListCheckRole } from '../../lib/modelSupportHelpers'
 import { isTauri } from '../../lib/platform'
 import { getPresetProfileDescription, isPresetConfigOnlyEnabled, isPresetProviderDeletionPrevented, isPresetProviderLocked } from '../../lib/presetConfig'
 import { applyCustomProviderDeletion } from '../../lib/settingsActions'
@@ -51,9 +52,23 @@ export default function ApiSettingsTab({
   const activeImageFamily = getImageModelFamily(resolvedActiveProfile)
   const supportsNativeTransparent = features.nativeTransparent(resolvedActiveProfile.model, activeProfile.apiMode)
   const isResponsesProfile = activeProfile.apiMode === 'responses'
-  // 只有 GPT Image 2.6 及以上能输出 SVG，才需要填写编写 SVG 的文本模型
-  const showSvgModel = !activeProfile.codexCli && (splitModelList(activeProfile.model).some(isGptImage26PlusModel)
+  const configuredModels = splitModelList(activeProfile.model)
+  const hasGeminiTextModel = (activeProfile.provider === 'google' || activeProfile.provider === 'new-api')
+    && configuredModels.some(isGeminiTextModel)
+  const showReasoningEffort = isResponsesProfile || hasGeminiTextModel
+  const hasGeminiStreamModel = activeProfile.provider === 'google'
+    || (activeProfile.provider === 'new-api' && configuredModels.some((model) => getImageModelFamily({ ...activeProfile, model }) === 'gemini' || isGeminiTextModel(model)))
+  const hasOpenAiStreamModel = features.streaming && activeProfile.provider !== 'google' && (
+    configuredModels.length
+      ? configuredModels.some((model) => !getImageModelFamily({ ...activeProfile, model }) && !usesNativeGeminiTextApi({ ...activeProfile, model }))
+      : !activeImageFamily
+  )
+  const showStreamingSwitch = hasGeminiStreamModel || hasOpenAiStreamModel
+  const showStreamPartialImages = hasOpenAiStreamModel
+  // 只有 GPT Image 2.6 及以上通过外部文本模型编写 SVG，才需要填写编写 SVG 的文本模型
+  const showSvgModel = !activeProfile.codexCli && (configuredModels.some(isGptImage26PlusModel)
     || isResponsesProfile && isGptImage26PlusModel(activeProfile.imageGenerationModel || DEFAULT_IMAGES_MODEL))
+  const modelFieldLabel = isResponsesProfile && activeProfile.provider !== 'new-api' ? '文本模型 ID' : '模型 ID'
 
   const defaultProviderOrder = [...builtinAdapters.keys(), ...draft.customProviders.map((p) => p.id)]
   const providerOrder = draft.providerOrder || defaultProviderOrder
@@ -136,6 +151,34 @@ export default function ApiSettingsTab({
   }
 
   const activeProfileId = activeProfile.id
+
+  function confirmUnsupportedModels(
+    fieldLabel: string,
+    models: string[],
+    role: 'any' | 'image' | 'text',
+    onRemove: (supported: string[]) => void,
+  ) {
+    if (!models.length) return
+    const { supported, unsupported } = partitionSupportedModels(activeProfile, models, { role, customProvider: activeCustomProvider })
+    if (!unsupported.length) return
+    setConfirmDialog({
+      title: `${fieldLabel} 包含不支持的模型`,
+      message: '以下模型在当前配置下不受支持，使用这些模型时将无法发起生成请求。',
+      content: (
+        <ul className="space-y-1.5 text-xs text-fg-secondary">
+          {unsupported.map((item) => (
+            <li key={item.model} className="rounded-xl bg-fill px-3 py-2 break-all">
+              <div className="font-mono font-medium text-fg">{item.model}</div>
+              <div className="mt-0.5 text-fg-muted">{item.reason}</div>
+            </li>
+          ))}
+        </ul>
+      ),
+      confirmText: '移除不支持的模型',
+      cancelText: '保留',
+      action: () => onRemove(supported),
+    })
+  }
 
   return (
     <div className="space-y-4">
@@ -279,7 +322,7 @@ export default function ApiSettingsTab({
 
       <div className="block">
         <div className="mb-1.5 flex items-center justify-between gap-3 text-sm text-fg-secondary">
-          <span>{isResponsesProfile && activeProfile.provider !== 'new-api' ? '文本模型 ID' : '模型 ID'}</span>
+          <span>{modelFieldLabel}</span>
           {features.modelList && (
             <button type="button" disabled={activeProfileLocked} onClick={(event) => {
               event.currentTarget.focus()
@@ -290,10 +333,15 @@ export default function ApiSettingsTab({
         </div>
         <ModelIdInput
           key={`${activeProfile.id}-model`}
-          aria-label={isResponsesProfile && activeProfile.provider !== 'new-api' ? '文本模型 ID' : '模型 ID'}
+          aria-label={modelFieldLabel}
           value={activeProfile.model}
           onChange={(value) => updateActiveProfile({ model: value })}
-          onBlur={(value) => updateActiveProfile({ model: value }, true)}
+          onBlur={(value) => {
+            updateActiveProfile({ model: value }, true)
+            confirmUnsupportedModels(modelFieldLabel, splitModelList(value), getProfileModelListCheckRole(activeProfile), (supported) => {
+              updateActiveProfile({ model: supported.join(', ') }, true, activeProfileId)
+            })
+          }}
           disabled={activeProfileLocked}
           placeholder={defaultModel}
         />
@@ -302,8 +350,12 @@ export default function ApiSettingsTab({
             <MarkdownRenderer
               content="支持 [GPT Image](https://fal.ai/explore/search?q=gpt-image)、[Gemini（Nano Banana）](https://fal.ai/explore/search?q=nano-banana)、[Grok](https://fal.ai/explore/search?q=grok-imagine-image) 和 [Seedream 5.5](https://fal.ai/explore/search?q=seedream)，点击模型名称查看相关模型 ID，添加参考图后自动使用编辑接口。"
             />
+          ) : activeProfile.provider === 'google' ? (
+            <>支持 Gemini 图像模型（如 <code className="rounded bg-fill px-1 py-0.5">{defaultModel}</code>）和文本模型（可用于混合 Agent）。</>
           ) : activeProfile.provider === 'new-api' && isResponsesProfile ? (
-            <>填写用于调用图像工具的文本模型（如 <code className="rounded bg-fill px-1 py-0.5">{DEFAULT_RESPONSES_MODEL}</code>），也可同时填入 GPT Image、Gemini、Grok 和 Seedream 5.5 图像模型。</>
+            <>填写文本模型（如 <code className="rounded bg-fill px-1 py-0.5">{DEFAULT_RESPONSES_MODEL}</code>），也可同时填入 GPT Image、Gemini、Grok 和 Seedream 5.5 图像模型。</>
+          ) : activeProfile.provider === 'new-api' ? (
+            <>支持 GPT Image、Gemini、Grok 和 Seedream 5.5 图像模型，也可填入 Gemini 文本模型用于混合 Agent。</>
           ) : !features.openAICompatible ? (
             <>图像模型，例如 <code className="rounded bg-fill px-1 py-0.5">{defaultModel}</code>。</>
           ) : activeCustomProvider ? (
@@ -320,7 +372,7 @@ export default function ApiSettingsTab({
         </div>
       </div>
 
-      {isResponsesProfile && (
+      {showReasoningEffort && (
         <SettingRow
           label="推理强度"
           control={(
@@ -339,7 +391,7 @@ export default function ApiSettingsTab({
           )}
           description={(
             <>
-              文本模型的思考深度，档位越高耗时越长，有助于 Agent 模式完成复杂任务。并非所有模型都支持全部档位，调用图像生成工具时不支持 <code className="rounded bg-fill px-1 py-0.5">minimal</code>。支持通过链接参数导入：<code className="rounded bg-fill px-1 py-0.5">?reasoningEffort=</code>。
+              文本模型的思考深度，档位越高耗时越长，有助于 Agent 模式完成复杂任务。并非所有模型都支持全部档位，Responses API 调用图像生成工具时不支持 <code className="rounded bg-fill px-1 py-0.5">minimal</code>。支持通过链接参数导入：<code className="rounded bg-fill px-1 py-0.5">?reasoningEffort=</code>。
             </>
           )}
         />
@@ -352,7 +404,16 @@ export default function ApiSettingsTab({
             aria-label="图像模型 ID"
             value={activeProfile.imageGenerationModel ?? ''}
             onChange={(e) => updateActiveProfile({ imageGenerationModel: e.target.value })}
-            onBlur={(e) => updateActiveProfile({ imageGenerationModel: e.target.value }, true)}
+            onBlur={(e) => {
+              const value = e.target.value
+              updateActiveProfile({ imageGenerationModel: value }, true)
+              const trimmed = value.trim()
+              if (trimmed) {
+                confirmUnsupportedModels('图像模型 ID', [trimmed], 'image', (supported) => {
+                  updateActiveProfile({ imageGenerationModel: supported[0] ?? '' }, true, activeProfileId)
+                })
+              }
+            }}
             type="text"
             disabled={activeProfileLocked}
             placeholder="留空使用接口默认值"
@@ -372,7 +433,15 @@ export default function ApiSettingsTab({
               aria-label="SVG 编写模型 ID"
               value={activeProfile.svgModel ?? ''}
               onChange={(e) => updateActiveProfile({ svgModel: e.target.value })}
-              onBlur={(e) => updateActiveProfile({ svgModel: e.target.value.trim() || undefined }, true)}
+              onBlur={(e) => {
+                const trimmed = e.target.value.trim()
+                updateActiveProfile({ svgModel: trimmed || undefined }, true)
+                if (trimmed) {
+                  confirmUnsupportedModels('SVG 编写模型 ID', [trimmed], 'text', (supported) => {
+                    updateActiveProfile({ svgModel: supported[0] || undefined }, true, activeProfileId)
+                  })
+                }
+              }}
               type="text"
               disabled={activeProfileLocked}
               placeholder={!features.supportsSvgOptions ? '留空使用接口默认模型' : isResponsesProfile ? '留空使用 Responses 模型' : DEFAULT_SVG_MODEL}
@@ -409,7 +478,7 @@ export default function ApiSettingsTab({
         </div>
       )}
 
-      {features.streaming && !activeImageFamily && (
+      {showStreamingSwitch && (
         <div className="block space-y-3">
           <SettingRow
             label="流式传输"
@@ -421,33 +490,37 @@ export default function ApiSettingsTab({
                 label="流式传输"
               />
             )}
-            description="开启后请求以流式传输，仅 Responses API 默认开启，手动设置后不随地址变化。并非所有服务商和网关都支持此功能。官方接口在流式模式下不发送心跳，Images API 需要配合请求中间步骤图像来维持连接，避免超时断开，且仅支持单图流式传输，因此数量大于 1 时会将多图生成拆分为并发单图。GIF 仅在 Responses API 下流式返回任务状态和最终结果，不请求中间图；SVG 不启用流式。"
+            description={showStreamPartialImages
+              ? '开启后请求以流式传输。并非所有服务商和网关都支持此功能。OpenAI Images API 需要配合请求中间步骤图像来维持连接，且数量大于 1 时会将多图生成拆分为并发单图；GIF 仅在 Responses API 下流式返回任务状态和最终结果，不请求中间图；SVG 不启用流式。'
+              : '开启后请求以流式传输。生图时可流式预览中间图像，并非所有网关都支持此功能。'}
           />
-          <SettingRow
-            className={activeProfile.streamImages ? 'block' : 'block opacity-60'}
-            label="请求中间步骤图像数"
-            control={(
-              <div className="w-28 shrink-0">
-                <Select
-                  value={normalizeStreamPartialImages(activeProfile.streamPartialImages)}
-                  onChange={(value) => updateActiveProfile({ streamPartialImages: normalizeStreamPartialImages(value) }, true)}
-                  disabled={!activeProfile.streamImages || activeProfileLocked}
-                  options={[
-                    { label: '0，不请求', value: 0 },
-                    { label: '1 张', value: 1 },
-                    { label: '2 张', value: 2 },
-                    { label: '3 张', value: 3 },
-                  ]}
-                  className={SETTING_SELECT_SM_CLASS}
-                />
-              </div>
-            )}
-            description={(
-              <>
-                对应 <code className="rounded bg-fill px-1 py-0.5">partial_images</code> 参数（0-3）。建议设为 2 或 3 以避免长时间生成时连接超时断开。实际返回的每张中间图像会产生少量额外计费。设为 0 时不请求中间步骤图像，连接可能因无数据传输而被断开。
-              </>
-            )}
-          />
+          {showStreamPartialImages && (
+            <SettingRow
+              className={activeProfile.streamImages ? 'block' : 'block opacity-60'}
+              label="请求中间步骤图像数"
+              control={(
+                <div className="w-28 shrink-0">
+                  <Select
+                    value={normalizeStreamPartialImages(activeProfile.streamPartialImages)}
+                    onChange={(value) => updateActiveProfile({ streamPartialImages: normalizeStreamPartialImages(value) }, true)}
+                    disabled={!activeProfile.streamImages || activeProfileLocked}
+                    options={[
+                      { label: '0，不请求', value: 0 },
+                      { label: '1 张', value: 1 },
+                      { label: '2 张', value: 2 },
+                      { label: '3 张', value: 3 },
+                    ]}
+                    className={SETTING_SELECT_SM_CLASS}
+                  />
+                </div>
+              )}
+              description={(
+                <>
+                  对应 <code className="rounded bg-fill px-1 py-0.5">partial_images</code> 参数（0-3）。建议设为 2 或 3 以避免长时间生成时连接超时断开。实际返回的每张中间图像会产生少量额外计费。设为 0 时不请求中间步骤图像，连接可能因无数据传输而被断开。
+                </>
+              )}
+            />
+          )}
         </div>
       )}
 
@@ -476,7 +549,7 @@ export default function ApiSettingsTab({
         )}
       />
 
-      {features.responseFormatB64Json && !(activeProfile.provider === 'new-api' && (activeImageFamily === 'gemini' || resolvedActiveProfile.apiMode === 'responses')) && (
+      {features.responseFormatB64Json && !(activeProfile.provider === 'new-api' && (activeImageFamily === 'gemini' || resolvedActiveProfile.apiMode === 'responses' || usesNativeGeminiTextApi(resolvedActiveProfile))) && (
         <SettingRow
           label="返回 Base64 图片数据"
           control={(
@@ -495,7 +568,7 @@ export default function ApiSettingsTab({
         />
       )}
 
-      {features.codexCli && !activeImageFamily && (
+      {features.codexCli && !activeImageFamily && !usesNativeGeminiTextApi(resolvedActiveProfile) && (
         <SettingRow
           label="Codex CLI 兼容模式"
           control={(

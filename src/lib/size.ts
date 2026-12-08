@@ -250,6 +250,7 @@ const RESOLUTION_TIERS = [
   { label: '2K', side: 2048 },
   { label: '3K', side: 3072 },
   { label: '4K', side: 4096 },
+  { label: '8K', side: 8192 },
 ]
 
 // 容差按对数差计，覆盖各家取整（Gemini 的 4:3 实际为 1184x864，约差 3%）。

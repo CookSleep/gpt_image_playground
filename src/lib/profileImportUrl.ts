@@ -48,19 +48,17 @@ export function createProfileImportUrl(
     const responses = features.apiModes.includes('responses')
     if (responses) {
       params.set('apiMode', profile.apiMode)
-      params.set('reasoningEffort', profile.reasoningEffort ?? '')
       if (profile.apiMode === 'responses' || profile.imageGenerationModel !== DEFAULT_IMAGES_MODEL) {
         params.set('imageGenerationModel', profile.imageGenerationModel?.trim() ?? '')
       }
     }
-    if (responses || profile.svgModel) params.set('svgModel', profile.svgModel?.trim() ?? '')
+    if (features.reasoningEffort) params.set('reasoningEffort', profile.reasoningEffort ?? '')
+    if (features.supportsSvgModel && (responses || profile.svgModel)) params.set('svgModel', profile.svgModel?.trim() ?? '')
     if (features.supportsSvgOptions && (responses || profile.svgReasoningEffort)) params.set('svgReasoningEffort', profile.svgReasoningEffort ?? '')
     if (features.responseFormatB64Json) params.set('responseFormatB64Json', String(profile.responseFormatB64Json ?? ''))
     if (features.codexCli) params.set('codexCli', String(profile.codexCli))
-    if (features.streaming) {
-      params.set('streamImages', String(Boolean(profile.streamImages)))
-      params.set('streamPartialImages', String(normalizeStreamPartialImages(profile.streamPartialImages)))
-    }
+    if (features.streaming) params.set('streamImages', String(Boolean(profile.streamImages)))
+    if (features.streamPartialImages) params.set('streamPartialImages', String(normalizeStreamPartialImages(profile.streamPartialImages)))
     if (getNativeImageProvider(provider)?.nativeTransparent !== false) params.set('transparentBackgroundMethod', profile.transparentBackgroundMethod)
   }
 

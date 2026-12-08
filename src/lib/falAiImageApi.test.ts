@@ -4,6 +4,7 @@ import { DEFAULT_PARAMS } from '../types'
 import { createDefaultFalProfile, DEFAULT_FAL_BASE_URL } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS } from '../store/settingsSchema'
 import { callFalAiImageApi, getFalQueuedImageResult } from '../providers/fal'
+import * as canvasImage from './canvasImage'
 import { apiFetch } from './platform'
 
 const falMock = vi.hoisted(() => ({
@@ -36,6 +37,7 @@ describe('callFalAiImageApi', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.clearAllMocks()
   })
 
@@ -98,12 +100,23 @@ describe('callFalAiImageApi', () => {
     ['google/nano-banana-2.1/edit', 'google/nano-banana-2.1', false],
     ['fal-ai/nano-banana-2', 'fal-ai/nano-banana-2/edit', true],
     ['fal-ai/nano-banana-pro/edit', 'fal-ai/nano-banana-pro', false],
-    ['fal-ai/nano-banana/edit', 'fal-ai/nano-banana', false],
+    ['google/nano-banana-3', 'google/nano-banana-3', false],
+    ['google/nano-banana-3', 'google/nano-banana-3/edit', true],
+    ['google/nano-banana-3/edit', 'google/nano-banana-3', false],
+    ['google/nano-banana-3/svg-layering', 'google/nano-banana-3', false],
+    ['google/nano-banana-3/svg-layering', 'google/nano-banana-3/edit', true],
+    ['fal-ai/nano-banana-3/edit', 'fal-ai/nano-banana-3', false],
     ['xai/grok-imagine-image/edit', 'xai/grok-imagine-image', false],
     ['xai/grok-imagine-image/quality/edit', 'xai/grok-imagine-image/quality', false],
+    ['xai/grok-imagine-image/v2.0', 'xai/grok-imagine-image/v2.0/text-to-image', false],
     ['xai/grok-imagine-image/v2.0/text-to-image', 'xai/grok-imagine-image/v2.0/edit', true],
+    ['xai/grok-imagine-image/v2.1', 'xai/grok-imagine-image/v2.1/text-to-image', false],
+    ['xai/grok-imagine-image/v2.1', 'xai/grok-imagine-image/v2.1/edit', true],
+    ['xai/grok-imagine-image/v2.1/edit', 'xai/grok-imagine-image/v2.1/text-to-image', false],
     ['bytedance/seedream/v5.5', 'bytedance/seedream/v5.5/text-to-image', false],
     ['bytedance/seedream/v5.5/text-to-image', 'bytedance/seedream/v5.5/edit', true],
+    ['bytedance/seedream/v6.0', 'bytedance/seedream/v6.0/text-to-image', false],
+    ['bytedance/seedream/v6.0', 'bytedance/seedream/v6.0/edit', true],
   ])('routes %s to %s', async (model, endpoint, edit) => {
     falMock.subscribe.mockResolvedValue({ requestId: 'req-1', data: { images: [{ b64_json: 'aW1hZ2U=' }] } })
     const images = edit ? ['data:image/png;base64,aW1hZ2U='] : []
@@ -116,18 +129,136 @@ describe('callFalAiImageApi', () => {
   })
 
   it.each([
-    ['google/nano-banana-2.1', '4K', 'medium', { resolution: '4K', thinking_level: 'medium', enable_web_search: true }],
-    ['fal-ai/nano-banana-2/edit', '512', 'high', { resolution: '0.5K', thinking_level: 'high', enable_web_search: true, enable_image_search: true }],
-    ['fal-ai/nano-banana/edit', '4K', 'high', {}],
-  ] as const)('maps Gemini parameters for %s', async (model, resolution, thinking_level, extra) => {
+    ['google/nano-banana-2.1', '4K', 'medium', '2', { resolution: '4K', thinking_level: 'medium', safety_tolerance: '2', enable_web_search: true }],
+    ['fal-ai/nano-banana-2/edit', '512', 'high', '6', { resolution: '0.5K', thinking_level: 'high', safety_tolerance: '6', enable_web_search: true, enable_image_search: true }],
+    ['google/nano-banana-3', '8K', 'medium', undefined, { resolution: '8K', background: 'auto', thinking_level: 'medium', safety_tolerance: '4', enable_web_search: true, enable_image_search: true }],
+    ['fal-ai/nano-banana-3/edit', '8K', 'medium', '1', { resolution: '8K', background: 'auto', thinking_level: 'medium', safety_tolerance: '1', enable_web_search: true, enable_image_search: true }],
+  ] as const)('maps Gemini parameters for %s', async (model, resolution, thinking_level, safety_tolerance, extra) => {
     falMock.subscribe.mockResolvedValue({ requestId: 'req-1', data: { images: [{ b64_json: 'aW1hZ2U=' }] } })
-    await callFalAiImageApi({ settings: DEFAULT_SETTINGS, prompt: 'prompt', params: { ...DEFAULT_PARAMS, resolution, thinking_level, aspect_ratio: '16:9', n: 3, google_search: true, image_search: true, complexity: 'high' }, inputImageDataUrls: [] }, createDefaultFalProfile({ model }))
+    await callFalAiImageApi({ settings: DEFAULT_SETTINGS, prompt: 'prompt', params: { ...DEFAULT_PARAMS, resolution, thinking_level, safety_tolerance, aspect_ratio: '16:9', n: 3, google_search: true, image_search: true, complexity: 'high' }, inputImageDataUrls: [] }, createDefaultFalProfile({ model }))
     expect(falMock.subscribe.mock.calls[0][1].input).toEqual({ prompt: 'prompt', num_images: 3, output_format: 'png', aspect_ratio: '16:9', ...extra })
   })
 
-  it('maps Grok resolution and quality without GPT Image parameters', async () => {
+  it('Nano Banana 3 支持原生透明背景、WebP 回退不透明背景及二值硬遮罩编辑', async () => {
+    const binaryMask = 'data:image/png;base64,YmluYXJ5bWFzaw=='
+    const maskSpy = vi.spyOn(canvasImage, 'alphaMaskToBinaryPngDataUrl').mockResolvedValue(binaryMask)
     falMock.subscribe.mockResolvedValue({ requestId: 'req-1', data: { images: [{ b64_json: 'aW1hZ2U=' }] } })
-    await callFalAiImageApi({ settings: DEFAULT_SETTINGS, prompt: 'prompt', params: { ...DEFAULT_PARAMS, resolution: '1.5K', aspect_ratio: '5:2', quality: 'low', complexity: 'high' }, inputImageDataUrls: [] }, createDefaultFalProfile({ model: 'xai/grok-imagine-image/v2.0/text-to-image' }))
+    const profile = createDefaultFalProfile({ model: 'google/nano-banana-3', apiKey: 'fal-key' })
+
+    await callFalAiImageApi({
+      settings: DEFAULT_SETTINGS,
+      prompt: '局部重绘透明图标',
+      params: { ...DEFAULT_PARAMS, output_format: 'png', background: 'transparent', aspect_ratio: '1:8', resolution: '8K', thinking_level: 'high', n: 2, google_search: true, image_search: true },
+      nativeTransparentBackground: true,
+      inputImageDataUrls: ['data:image/png;base64,aW1hZ2U=', 'data:image/png;base64,cmVmMg=='],
+      maskDataUrl: 'data:image/png;base64,YWxwaGFtYXNr',
+    }, profile)
+
+    expect(maskSpy).toHaveBeenCalledWith('data:image/png;base64,YWxwaGFtYXNr')
+    expect(falMock.subscribe.mock.calls[0][0]).toBe('google/nano-banana-3/edit')
+    expect(falMock.subscribe.mock.calls[0][1].input).toEqual({
+      prompt: '局部重绘透明图标',
+      num_images: 2,
+      output_format: 'png',
+      aspect_ratio: '1:8',
+      resolution: '8K',
+      background: 'transparent',
+      image_urls: ['data:image/png;base64,aW1hZ2U=', 'data:image/png;base64,cmVmMg=='],
+      mask_url: binaryMask,
+      enable_web_search: true,
+      enable_image_search: true,
+      thinking_level: 'high',
+      safety_tolerance: '4',
+    })
+
+    falMock.subscribe.mockClear()
+    await callFalAiImageApi({
+      settings: DEFAULT_SETTINGS,
+      prompt: 'WebP 输出',
+      params: { ...DEFAULT_PARAMS, output_format: 'webp', background: 'transparent' },
+      nativeTransparentBackground: true,
+      inputImageDataUrls: [],
+    }, profile)
+
+    expect(falMock.subscribe.mock.calls[0][0]).toBe('google/nano-banana-3')
+    expect(falMock.subscribe.mock.calls[0][1].input).toMatchObject({
+      output_format: 'webp',
+      background: 'opaque',
+    })
+  })
+
+  it.each([false, true])('Nano Banana 3 分层 SVG 路由到 svg-layering 并解析 svg 响应（恢复队列=%s）', async (recovery) => {
+    const svgText = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"></svg>'
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(svgText, { status: 200, headers: { 'Content-Type': 'image/svg+xml' } }),
+    )
+    const payload = {
+      requestId: 'req-svg',
+      data: {
+        svg: { url: 'https://v3b.fal.media/files/example/layered.svg', content_type: 'image/svg+xml', file_name: 'layered.svg' },
+        preview_image: { url: 'https://v3b.fal.media/files/example/preview.png', content_type: 'image/png', width: 1024, height: 1024 },
+        description: '',
+      },
+    }
+    falMock.subscribe.mockResolvedValue(payload)
+    falMock.queue.result.mockResolvedValue(payload)
+
+    const profile = createDefaultFalProfile({ model: 'google/nano-banana-3', apiKey: 'fal-key', svgModel: 'gpt-6.2-sol' })
+    const params = { ...DEFAULT_PARAMS, output_format: 'svg' as const, n: 4, aspect_ratio: '16:9', resolution: '4K', thinking_level: 'high' as const, safety_tolerance: '6' as const, background: 'transparent' as const, google_search: true, image_search: true }
+    const refs = ['data:image/png;base64,aW1hZ2U=']
+
+    const result = recovery
+      ? await getFalQueuedImageResult(profile, 'google/nano-banana-3/svg-layering', 'req-svg', params)
+      : await callFalAiImageApi({ settings: DEFAULT_SETTINGS, prompt: '扁平海报', params, inputImageDataUrls: refs }, profile)
+
+    if (!recovery) {
+      expect(falMock.subscribe.mock.calls[0][0]).toBe('google/nano-banana-3/svg-layering')
+      expect(falMock.subscribe.mock.calls[0][1].input).toEqual({
+        prompt: '扁平海报',
+        aspect_ratio: '16:9',
+        resolution: '4K',
+        thinking_level: 'high',
+        safety_tolerance: '6',
+        image_urls: refs,
+      })
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy.mock.calls[0][0]).toBe('https://v3b.fal.media/files/example/layered.svg')
+    expect(result.images).toHaveLength(1)
+    expect(result.images[0]).toMatch(/^data:image\/svg\+xml;base64,/)
+    expect(result.actualParams).toEqual({ size: '1024x1024' })
+  })
+
+  it('Nano Banana 3 在 SVG 输出下拒绝遮罩且限制最多 14 张参考图', async () => {
+    const maskSpy = vi.spyOn(canvasImage, 'alphaMaskToBinaryPngDataUrl')
+    const profile = createDefaultFalProfile({ model: 'google/nano-banana-3' })
+    await expect(callFalAiImageApi({
+      settings: DEFAULT_SETTINGS,
+      prompt: '图标',
+      params: { ...DEFAULT_PARAMS, output_format: 'svg' },
+      inputImageDataUrls: ['data:image/png;base64,aW1hZ2U='],
+      maskDataUrl: 'data:image/png;base64,YWxwaGFtYXNr',
+    }, profile)).rejects.toThrow('SVG 输出不支持遮罩编辑')
+    expect(maskSpy).not.toHaveBeenCalled()
+    expect(falMock.subscribe).not.toHaveBeenCalled()
+
+    await expect(callFalAiImageApi({
+      settings: DEFAULT_SETTINGS,
+      prompt: '海报',
+      params: { ...DEFAULT_PARAMS, output_format: 'svg' },
+      inputImageDataUrls: Array(15).fill('data:image/png;base64,aW1hZ2U='),
+    }, profile)).rejects.toThrow('最多支持 14 张')
+    expect(falMock.subscribe).not.toHaveBeenCalled()
+  })
+
+  it('rejects deprecated 1st gen nano-banana on fal.ai', async () => {
+    await expect(callFalAiImageApi({ settings: DEFAULT_SETTINGS, prompt: 'prompt', params: DEFAULT_PARAMS, inputImageDataUrls: [] }, createDefaultFalProfile({ model: 'fal-ai/nano-banana/edit' }))).rejects.toThrow('仅支持 Gemini 3（Nano Banana Pro / 2 / 3）及以上图像模型')
+    expect(falMock.subscribe).not.toHaveBeenCalled()
+  })
+
+  it.each(['xai/grok-imagine-image/v2.0/text-to-image', 'xai/grok-imagine-image/v2.1'])('maps Grok resolution and quality without GPT Image parameters for %s', async (model) => {
+    falMock.subscribe.mockResolvedValue({ requestId: 'req-1', data: { images: [{ b64_json: 'aW1hZ2U=' }] } })
+    await callFalAiImageApi({ settings: DEFAULT_SETTINGS, prompt: 'prompt', params: { ...DEFAULT_PARAMS, resolution: '1.5K', aspect_ratio: '5:2', quality: 'low', complexity: 'high' }, inputImageDataUrls: [] }, createDefaultFalProfile({ model }))
     expect(falMock.subscribe.mock.calls[0][1].input).toEqual({ prompt: 'prompt', num_images: 1, output_format: 'png', aspect_ratio: '5:2', resolution: '1.5k', quality: 'low' })
   })
 
@@ -296,6 +427,20 @@ describe('callFalAiImageApi', () => {
     expect(input).not.toHaveProperty('svg')
     expect(input).not.toHaveProperty('svg_reasoning_effort')
     expect(input).not.toHaveProperty('frame_count')
+  })
+
+  it('does not send safety_tolerance for non-Gemini fal.ai models', async () => {
+    falMock.subscribe.mockResolvedValue({ requestId: 'req-1', data: { images: [{ b64_json: 'aW1hZ2U=' }] } })
+    for (const model of ['openai/gpt-image-2.6/sunburst', 'bytedance/seedream/v5.5/text-to-image', 'xai/grok-imagine-image/v2.0']) {
+      falMock.subscribe.mockClear()
+      await callFalAiImageApi({
+        settings: DEFAULT_SETTINGS,
+        prompt: 'prompt',
+        params: { ...DEFAULT_PARAMS, safety_tolerance: '6' },
+        inputImageDataUrls: [],
+      }, createDefaultFalProfile({ model, apiKey: 'fal-key' }))
+      expect(falMock.subscribe.mock.calls[0][1].input).not.toHaveProperty('safety_tolerance')
+    }
   })
 
   it('sends the markup layer to the GPT Image 2.6 edit endpoint', async () => {

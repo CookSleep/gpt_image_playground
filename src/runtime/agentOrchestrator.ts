@@ -7,11 +7,12 @@ import {
 } from '../store/helpers'
 import { getTaskQueueCallbacks, pauseTaskForRecovery, taskRequestControllers } from './asyncRecovery'
 import { createSettingsForApiProfile, getAgentImageApiProfile, getAgentTextApiProfile, normalizeAgentMaxToolRounds, normalizeSettings } from '../store/settingsSchema'
-import { getImageSearchPreferences, prepareAgentImageRequest, type prepareImageRequest } from '../domain/image'
+import { getImageSearchPreferences, prepareAgentImageRequest, usesNativeGeminiTextApi, type prepareImageRequest } from '../domain/image'
 import { getProfileById, splitModelList } from '../providers/profileConfig'
 import { callImageApi } from '../providers/registry'
 import { IMAGE_FETCH_CORS_HINT } from '../providers/imagePipeline'
 import { callAgentResponsesApi, callBatchImageSingle, getHybridAgentImage, parseBatchImageCallArguments, parseSingleImageCallArguments, type AgentApiResult, type AgentApiResultImage } from '../lib/agentApi'
+import { callGeminiAgentApi } from '../lib/geminiAgentApi'
 import { createAgentRound, getActiveAgentRounds, getAgentAssistantMessage, getAgentInputHistory, selectAgentBranch, uniqueIds } from '../lib/agentConversationState'
 import { extractAgentReferenceIds, setAgentRoundOutputTaskIds } from '../lib/agentImageReferences'
 import { buildAgentApiInput, buildAgentContinuationInput } from '../lib/agentInputBuilder'
@@ -25,7 +26,7 @@ import { orderInputImagesForMask } from '../lib/mask'
 import { replaceImageMentionsForApi, stripImageMentionMarkers } from '../lib/promptImageMentions'
 import { AGENT_STOPPED_MESSAGE, createRunningTask, createTaskDonePatch, createTaskErrorPatch, getGeneratedImageCount, getTaskRecoveryKind } from '../lib/taskState'
 import {
-  agentRuntime, persistTaskDeletionCleanup, scrubAgentOutputPayloadsForDeletedTasks, appendAgentAssistantMessageContent, appendAgentRecoveredToolOutputs,
+  agentRuntime, persistTaskDeletionCleanup, scrubAgentOutputPayloadsForDeletedTasks, appendAgentAssistantMessageContent, setAgentAssistantMessageContent, appendAgentRecoveredToolOutputs,
   createAgentAbortError, createAgentRecoveryPauseError, generateAgentConversationTitle, getActiveAgentConversation,
   getAgentRoundControllerKey, getDeletedActiveAgentTasks, hasActiveAgentRoundController, isAgentRecoveryPauseError,
   isConversationPreparing, markAgentRoundStopped, markAgentRoundTasksFailed,
@@ -716,7 +717,7 @@ async function executeHybridSingleImageCall(ctx: RoundContext, tasks: TaskManage
 }
 
 async function executeBatchItem(ctx: RoundContext, tasks: TaskManager, call: PreparedToolCall) {
-  const hybrid = ctx.requestSettings.agentApiConfigMode === 'hybrid'
+  const hybrid = ctx.requestSettings.agentApiConfigMode === 'hybrid' || usesNativeGeminiTextApi(ctx.activeProfile)
   const signal = ctx.controller.signal
   let committed = false
   const result = hybrid ? { batchItemId: call.item.id, ...await requestHybridImage(ctx, call) } : await callBatchImageSingle({
@@ -785,15 +786,28 @@ async function executeBatchImageCall(ctx: RoundContext, tasks: TaskManager, fc: 
   return JSON.stringify({ images })
 }
 
+const KNOWN_HYBRID_TOOLS = ['generate_image', 'generate_image_batch', 'continue_generation'] as const
+
 async function executeHybridToolCalls(ctx: RoundContext, tasks: TaskManager, items: ResponsesOutputItem[]) {
   const calls = items.filter((item) => item.type === 'function_call')
   const outputs: ResponsesOutputItem[] = []
-  for (const name of ['generate_image', 'generate_image_batch', 'continue_generation']) {
+  for (const name of KNOWN_HYBRID_TOOLS) {
     for (const fc of calls.filter((item) => item.name === name)) {
       const output = name === 'generate_image' ? await executeHybridSingleImageCall(ctx, tasks, fc)
         : name === 'generate_image_batch' ? await executeBatchImageCall(ctx, tasks, fc)
         : JSON.stringify({ status: 'continued' })
       if (output != null) outputs.push({ type: 'function_call_output', call_id: fc.call_id, output })
+    }
+  }
+  // 本步存在已知工具续写时，为同行未声明的函数调用补齐错误输出，避免续写请求出现调用与响应数量不匹配
+  if (outputs.length > 0) {
+    for (const fc of calls) {
+      if (!fc.call_id || KNOWN_HYBRID_TOOLS.includes(fc.name as typeof KNOWN_HYBRID_TOOLS[number])) continue
+      outputs.push({
+        type: 'function_call_output',
+        call_id: fc.call_id,
+        output: JSON.stringify({ error: `Unsupported tool: ${fc.name || 'unknown'}` }),
+      })
     }
   }
   return outputs
@@ -819,53 +833,64 @@ async function requestAgentTurn(ctx: RoundContext, tasks: TaskManager) {
   const signal = ctx.controller.signal
   const textBefore = ctx.accumulatedText
   let streamedOutput: ResponsesOutputItem[] = []
-  const result = await callAgentResponsesApi({
-    referenceCount: ctx.round.inputImageIds.length,
-    settings: ctx.requestSettings,
-    profile: ctx.activeProfile,
-    params: ctx.roundRequest.params,
-    prepared: ctx.roundRequest,
-    input: ctx.apiInputForTurn,
-    maskDataUrl: ctx.maskDataUrl,
-    signal,
-    ...(ctx.shouldStreamAssistantMessage && {
-      onTextDelta: (delta) => {
-        if (signal.aborted) return
-        if (ctx.pendingToolTextSeparator && delta && ctx.accumulatedText.trim()) {
-          ctx.accumulatedText += '\n\n'
-          appendAgentAssistantMessageContent(ctx.conversationId, ctx.assistantMessageId, '\n\n')
-        }
-        ctx.pendingToolTextSeparator = false
-        ctx.accumulatedText += delta
-        appendAgentAssistantMessageContent(ctx.conversationId, ctx.assistantMessageId, delta)
-      },
-      onOutputItems: (items) => {
-        if (signal.aborted) return
-        streamedOutput = canonicalizeBatchFunctionCallArguments(items)
-        const responseOutput = mergeResponseOutputItems(ctx.accumulatedOutputItems, streamedOutput)
-        updateAgentConversation(ctx.conversationId, (current) => ({
-          ...current,
-          rounds: current.rounds.map((round) => round.id === ctx.roundId ? { ...round, responseOutput } : round),
-        }))
-      },
-      onImageToolStarted: async ({ toolCallId }) => {
-        if (!signal.aborted) await tasks.ensureStreamingAgentTask(toolCallId)
-      },
-      onImagePartialImage: async ({ toolCallId, image, partialImageIndex }) => {
-        if (signal.aborted) return
-        const taskId = await tasks.ensureStreamingAgentTask(toolCallId)
-        showPartialImage(ctx, taskId, image, partialImageIndex)
-      },
-      onImageToolCompleted: async (image) => {
-        if (!signal.aborted) await tasks.completeAgentImageTask(image)
-      },
-      onImageToolFailed: async ({ toolCallId, error }) => {
-        if (signal.aborted) return
-        await tasks.ensureStreamingAgentTask(toolCallId)
-        if (!signal.aborted) tasks.failAgentImageTask(toolCallId, error)
-      },
-    }),
-  })
+  const streamCallbacks = ctx.shouldStreamAssistantMessage ? {
+    onTextDelta: (delta: string) => {
+      if (signal.aborted) return
+      if (ctx.pendingToolTextSeparator && delta && ctx.accumulatedText.trim()) {
+        ctx.accumulatedText += '\n\n'
+        appendAgentAssistantMessageContent(ctx.conversationId, ctx.assistantMessageId, '\n\n')
+      }
+      ctx.pendingToolTextSeparator = false
+      ctx.accumulatedText += delta
+      appendAgentAssistantMessageContent(ctx.conversationId, ctx.assistantMessageId, delta)
+    },
+    onOutputItems: (items: ResponsesOutputItem[]) => {
+      if (signal.aborted) return
+      streamedOutput = canonicalizeBatchFunctionCallArguments(items)
+      const responseOutput = mergeResponseOutputItems(ctx.accumulatedOutputItems, streamedOutput)
+      updateAgentConversation(ctx.conversationId, (current) => ({
+        ...current,
+        rounds: current.rounds.map((round) => round.id === ctx.roundId ? { ...round, responseOutput } : round),
+      }))
+    },
+  } : {}
+  const result = usesNativeGeminiTextApi(ctx.activeProfile)
+    ? await callGeminiAgentApi({
+        settings: ctx.requestSettings,
+        profile: ctx.activeProfile,
+        input: ctx.apiInputForTurn,
+        signal,
+        ...streamCallbacks,
+      })
+    : await callAgentResponsesApi({
+        referenceCount: ctx.round.inputImageIds.length,
+        settings: ctx.requestSettings,
+        profile: ctx.activeProfile,
+        params: ctx.roundRequest.params,
+        prepared: ctx.roundRequest,
+        input: ctx.apiInputForTurn,
+        maskDataUrl: ctx.maskDataUrl,
+        signal,
+        ...streamCallbacks,
+        ...(ctx.shouldStreamAssistantMessage && {
+          onImageToolStarted: async ({ toolCallId }) => {
+            if (!signal.aborted) await tasks.ensureStreamingAgentTask(toolCallId)
+          },
+          onImagePartialImage: async ({ toolCallId, image, partialImageIndex }) => {
+            if (signal.aborted) return
+            const taskId = await tasks.ensureStreamingAgentTask(toolCallId)
+            showPartialImage(ctx, taskId, image, partialImageIndex)
+          },
+          onImageToolCompleted: async (image) => {
+            if (!signal.aborted) await tasks.completeAgentImageTask(image)
+          },
+          onImageToolFailed: async ({ toolCallId, error }) => {
+            if (signal.aborted) return
+            await tasks.ensureStreamingAgentTask(toolCallId)
+            if (!signal.aborted) tasks.failAgentImageTask(toolCallId, error)
+          },
+        }),
+      })
   if (signal.aborted) throw createAgentAbortError()
 
   ctx.lastResponseId = result.responseId ?? ctx.lastResponseId
@@ -875,12 +900,17 @@ async function requestAgentTurn(ctx: RoundContext, tasks: TaskManager) {
   ctx.accumulatedOutputItems = mergeResponseOutputItems(ctx.accumulatedOutputItems, output)
   saveRoundOutput(ctx, ctx.accumulatedOutputItems)
   const text = result.text.trim()
+  const streamedSegment = ctx.accumulatedText.slice(textBefore.length).trim()
   if (text && ctx.accumulatedText === textBefore) {
     const delta = ctx.accumulatedText ? `\n\n${text}` : text
     ctx.accumulatedText += delta
     if (ctx.shouldStreamAssistantMessage) appendAgentAssistantMessageContent(ctx.conversationId, ctx.assistantMessageId, delta)
+  } else if (ctx.shouldStreamAssistantMessage && text && text !== streamedSegment) {
+    const prefix = textBefore.trimEnd()
+    ctx.accumulatedText = prefix ? `${prefix}\n\n${text}` : text
+    setAgentAssistantMessageContent(ctx.conversationId, ctx.assistantMessageId, ctx.accumulatedText)
   }
-  const segment = ctx.accumulatedText.slice(textBefore.length).trim()
+  const segment = text || streamedSegment
   if (segment) ctx.textSegments.push(segment)
   return { result, output }
 }
@@ -928,7 +958,7 @@ async function storeNativeImages(ctx: RoundContext, tasks: TaskManager, result: 
     tasks.attachTaskToAgentRound(task.id)
     await putTask(task)
   }
-  if (result.rawResponsePayload) {
+  if (result.rawResponsePayload && ctx.requestSettings.agentApiConfigMode !== 'hybrid') {
     for (const id of tasks.streamingTaskIds) {
       const task = useStore.getState().tasks.find((item) => item.id === id)
       if (task && !task.rawResponsePayload) updateTaskInStore(id, { rawResponsePayload: result.rawResponsePayload })
@@ -949,8 +979,8 @@ async function runAgentTurns(ctx: RoundContext, tasks: TaskManager) {
     const ids = new Set(replies.map((item) => item.call_id))
     const effective = merged.filter((item) => item.type === 'function_call_output' && item.call_id && ids.has(item.call_id))
     saveRoundOutput(ctx, merged)
+    ctx.accumulatedOutputItems = merged
     if (!effective.length) {
-      ctx.accumulatedOutputItems = merged
       return
     }
     if (ctx.toolCallsUsed >= ctx.maxToolCalls) {
@@ -970,7 +1000,6 @@ async function runAgentTurns(ctx: RoundContext, tasks: TaskManager) {
       maxToolCalls: ctx.maxToolCalls,
       loadImage: ensureImageCached,
     })
-    ctx.accumulatedOutputItems = merged
     ctx.pendingToolTextSeparator = true
   }
 }

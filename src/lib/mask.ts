@@ -33,3 +33,16 @@ export function assertUsableMaskCoverage(coverage: MaskCoverage): void {
     throw new Error('请先涂抹需要编辑的区域')
   }
 }
+
+/** 将 OpenAI 风格 alpha 遮罩（alpha < 255 为编辑区）转为无损黑白二值 RGBA 像素（白=编辑，黑=保留） */
+export function alphaMaskToBinaryMaskPixels(source: Pick<ImageData, 'data'>): Uint8ClampedArray {
+  const output = new Uint8ClampedArray(source.data.length)
+  for (let i = 0; i < source.data.length; i += 4) {
+    const value = source.data[i + 3] < 255 ? 255 : 0
+    output[i] = value
+    output[i + 1] = value
+    output[i + 2] = value
+    output[i + 3] = 255
+  }
+  return output
+}

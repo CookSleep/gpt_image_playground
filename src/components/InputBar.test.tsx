@@ -643,4 +643,333 @@ describe('参考图超限提示', () => {
     expect(container.querySelectorAll('[data-input-image-index]')).toHaveLength(24)
     expect(container.querySelectorAll('.grayscale')).toHaveLength(21)
   })
+
+  it('画廊与 Agent 模式选中不支持的模型时锁定发送按钮与回车，且未配置 API Key 时优先提示去设置', () => {
+    act(() => {
+      useStore.setState({
+        appMode: 'gallery',
+        prompt: '画一只猫',
+        inputImages: [],
+        settings: normalizeSettings({
+          enterSubmit: true,
+          activeProfileId: 'openai-bad',
+          profiles: [{ id: 'openai-bad', provider: 'openai', apiMode: 'images', apiKey: 'sk-1', model: 'dall-e-3' }],
+        }),
+      })
+    })
+    const galleryBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
+    expect(galleryBtn.disabled).toBe(true)
+    act(() => { galleryBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('DALL·E')
+
+    // 回车提交也被锁定，不创建任务
+    const editor = container.querySelector<HTMLElement>('[contenteditable="true"]')!
+    act(() => { editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+    expect(useStore.getState().tasks).toHaveLength(0)
+
+    // 未配置 API Key 时优先提示尚未完成 API 配置，且按钮保持可点击以打开设置
+    act(() => {
+      useStore.setState({
+        settings: normalizeSettings({
+          activeProfileId: 'no-key',
+          profiles: [{ id: 'no-key', provider: 'openai', apiMode: 'images', apiKey: '', model: 'dall-e-3' }],
+        }),
+      })
+    })
+    const noKeyBtn = container.querySelector<HTMLButtonElement>('button[aria-label="请先配置 API"]')!
+    expect(noKeyBtn.disabled).toBe(false)
+    act(() => { noKeyBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('尚未完成 API 配置')
+
+    // new-api Responses 模式下选中 Gemini 文本模型时在画廊同样锁定发送
+    act(() => {
+      useStore.setState({
+        settings: normalizeSettings({
+          activeProfileId: 'newapi-gemini-text',
+          profiles: [{ id: 'newapi-gemini-text', provider: 'new-api', apiMode: 'responses', baseUrl: 'https://newapi.example.com', apiKey: 'sk-1', model: 'gemini-3-pro' }],
+        }),
+      })
+    })
+    const geminiTextBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
+    expect(geminiTextBtn.disabled).toBe(true)
+    act(() => { geminiTextBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('不支持直接生成图像')
+
+    // 输出 SVG 且 svgModel 不受支持时锁定发送
+    act(() => {
+      useStore.setState({
+        params: { ...DEFAULT_PARAMS, output_format: 'svg' },
+        settings: normalizeSettings({
+          activeProfileId: 'svg-bad',
+          profiles: [{ id: 'svg-bad', provider: 'openai', apiMode: 'images', apiKey: 'sk-1', model: 'gpt-image-2.6-sunburst', svgModel: 'gpt-image-2' }],
+        }),
+      })
+    })
+    const svgBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
+    expect(svgBtn.disabled).toBe(true)
+
+    // Nano Banana 3 使用原生分层 SVG，不受隐藏的旧 svgModel 影响
+    act(() => {
+      useStore.setState({
+        params: { ...DEFAULT_PARAMS, output_format: 'svg' },
+        settings: normalizeSettings({
+          activeProfileId: 'nb3-svg',
+          profiles: [{ id: 'nb3-svg', provider: 'new-api', apiMode: 'images', baseUrl: 'https://newapi.example.com', apiKey: 'sk-1', model: 'gemini-nano-banana-3', svgModel: 'gpt-4o' }],
+        }),
+      })
+    })
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!.disabled).toBe(false)
+
+    // Agent 混合模式：文本模型不受支持时锁定发送按钮
+    act(() => {
+      useStore.setState({
+        appMode: 'agent',
+        prompt: '帮我画图',
+        params: { ...DEFAULT_PARAMS, output_format: 'png' },
+        settings: normalizeSettings({
+          activeProfileId: 'img',
+          agentApiConfigMode: 'hybrid',
+          agentTextProfileId: 'text',
+          agentImageProfileId: 'img',
+          profiles: [
+            { id: 'text', provider: 'openai', apiMode: 'responses', apiKey: 'sk-1', model: 'veo-2.0-generate-001' },
+            { id: 'img', provider: 'google', apiKey: 'AIza-1', model: 'gemini-nano-banana-2.1' },
+          ],
+        }),
+      })
+    })
+    const agentTextBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
+    expect(agentTextBtn.disabled).toBe(true)
+    act(() => { agentTextBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('不是支持的文本或图像生成模型')
+
+    // Agent 混合模式：图像模型不受支持时同样锁定发送按钮
+    act(() => {
+      useStore.setState({
+        settings: normalizeSettings({
+          activeProfileId: 'bad-img',
+          agentApiConfigMode: 'hybrid',
+          agentTextProfileId: 'good-text',
+          agentImageProfileId: 'bad-img',
+          profiles: [
+            { id: 'good-text', provider: 'openai', apiMode: 'responses', apiKey: 'sk-1', model: 'gpt-6.2-sol' },
+            { id: 'bad-img', provider: 'google', apiKey: 'AIza-1', model: 'imagen-3.0-generate-002' },
+          ],
+        }),
+      })
+    })
+    const agentImgBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
+    expect(agentImgBtn.disabled).toBe(true)
+    act(() => { agentImgBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('Imagen')
+  })
+
+  it('Agent 模式首页模型选择器禁灰当前模式不可用的模型，且 Nano Banana 3 SVG 下隐藏背景摘要并显示中文禁用标签', () => {
+    // 原生 Agent 模式：new-api Responses 列表同时含 Responses 文本模型和 Gemini 文本模型时，Gemini 文本模型禁用
+    act(() => {
+      useStore.setState({
+        appMode: 'agent',
+        prompt: '画画',
+        settings: normalizeSettings({
+          activeProfileId: 'newapi',
+          agentApiConfigMode: 'off',
+          profiles: [{
+            id: 'newapi',
+            provider: 'new-api',
+            apiMode: 'responses',
+            baseUrl: 'https://newapi.example.com',
+            apiKey: 'sk-1',
+            model: 'gpt-6.2-sol, gemini-3-pro',
+            selectedModel: 'gpt-6.2-sol',
+          }],
+        }),
+      })
+    })
+    const pickerButton = container.querySelector<HTMLButtonElement>('button[aria-label^="模型"]')!
+    act(() => pickerButton.click())
+    const geminiOption = Array.from(document.body.querySelectorAll('button')).find((el) => el.textContent?.includes('gemini-3-pro'))!
+    expect(geminiOption.getAttribute('aria-disabled')).toBe('true')
+    act(() => geminiOption.click())
+    expect(useStore.getState().settings.profiles[0].selectedModel).toBe('gpt-6.2-sol')
+    act(() => pickerButton.click())
+
+    // 原生 Agent 模式下若当前选中了 Gemini 文本模型，发送按钮锁定原因优先提示混合模式而非“不支持直接生成图像”
+    act(() => {
+      useStore.setState({
+        settings: normalizeSettings({
+          activeProfileId: 'newapi',
+          agentApiConfigMode: 'off',
+          profiles: [{
+            id: 'newapi',
+            provider: 'new-api',
+            apiMode: 'responses',
+            baseUrl: 'https://newapi.example.com',
+            apiKey: 'sk-1',
+            model: 'gemini-3-pro',
+          }],
+        }),
+      })
+    })
+    const nativeGeminiBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
+    expect(nativeGeminiBtn.disabled).toBe(true)
+    act(() => { nativeGeminiBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('原生 Agent 模式仅支持 Responses API 文本模型')
+
+    // 混合 Agent 模式：图像配置同时含文本模型和图像模型时，文本模型在图像侧禁灰
+    act(() => {
+      useStore.setState({
+        appMode: 'agent',
+        settings: normalizeSettings({
+          activeProfileId: 'newapi',
+          agentApiConfigMode: 'hybrid',
+          agentTextProfileId: 'text',
+          agentImageProfileId: 'newapi',
+          profiles: [
+            { id: 'text', provider: 'google', apiKey: 'AIza-1', model: 'gemini-3-pro' },
+            {
+              id: 'newapi',
+              provider: 'new-api',
+              apiMode: 'responses',
+              baseUrl: 'https://newapi.example.com',
+              apiKey: 'sk-1',
+              model: 'gpt-6.2-sol, gemini-nano-banana-3',
+              selectedModel: 'gemini-nano-banana-3',
+            },
+          ],
+        }),
+      })
+    })
+    const hybridPicker = container.querySelector<HTMLButtonElement>('button[aria-label^="模型"]')!
+    act(() => hybridPicker.click())
+    const textOption = Array.from(document.body.querySelectorAll('button')).find((el) => el.textContent?.includes('gpt-6.2-sol'))!
+    expect(textOption.getAttribute('aria-disabled')).toBe('true')
+    act(() => textOption.click())
+    expect(useStore.getState().settings.profiles[1].selectedModel).toBe('gemini-nano-banana-3')
+    act(() => hybridPicker.click())
+
+    // 画廊模式 Nano Banana 3 SVG 输出：「更多」摘要不显示背景，面板内背景下拉仍显示中文「自动」并禁用
+    act(() => {
+      useStore.setState({
+        appMode: 'gallery',
+        params: { ...DEFAULT_PARAMS, output_format: 'svg', background: 'auto' },
+        settings: normalizeSettings({
+          activeProfileId: 'nb3',
+          profiles: [{ id: 'nb3', provider: 'google', apiKey: 'AIza-1', model: 'gemini-nano-banana-3' }],
+        }),
+      })
+    })
+    const moreBtn = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    expect(moreBtn.textContent).toContain('SVG')
+    expect(moreBtn.textContent).not.toContain('背景')
+    act(() => moreBtn.click())
+    const bgRow = Array.from(document.body.querySelectorAll('span')).find((el) => el.textContent === '背景')?.parentElement
+    const bgTrigger = bgRow?.querySelector<HTMLDivElement>('.\\!cursor-not-allowed')
+    expect(bgTrigger).toBeTruthy()
+    expect(bgTrigger?.textContent).toContain('自动')
+    expect(bgTrigger?.textContent).not.toContain('auto')
+
+    // 画廊 Responses 多模型配置含不支持的 imageGenerationModel 时，模型选择器禁灰 Responses 文本模型但放行 Images 图像模型
+    act(() => {
+      useStore.setState({
+        appMode: 'gallery',
+        params: { ...DEFAULT_PARAMS, output_format: 'png' },
+        settings: normalizeSettings({
+          activeProfileId: 'resp-multi',
+          profiles: [{
+            id: 'resp-multi',
+            provider: 'new-api',
+            apiMode: 'responses',
+            baseUrl: 'https://newapi.example.com',
+            apiKey: 'sk-1',
+            model: 'gpt-6.2-sol, gpt-image-2.6-sunburst',
+            selectedModel: 'gpt-image-2.6-sunburst',
+            imageGenerationModel: 'gpt-image-1',
+          }],
+        }),
+      })
+    })
+    const galleryPicker = container.querySelector<HTMLButtonElement>('button[aria-label^="模型"]')!
+    act(() => galleryPicker.click())
+    const respTextOpt = Array.from(document.body.querySelectorAll('button')).find((el) => el.textContent?.includes('gpt-6.2-sol'))!
+    expect(respTextOpt.getAttribute('aria-disabled')).toBe('true')
+    act(() => galleryPicker.click())
+
+    // 原生 Agent 模式下仅含图像模型的多模型 Responses 配置同样锁定发送并指出当前为图像模型
+    act(() => {
+      useStore.setState({
+        appMode: 'agent',
+        prompt: '画画',
+        params: { ...DEFAULT_PARAMS, output_format: 'png' },
+        settings: normalizeSettings({
+          activeProfileId: 'resp-img-only',
+          agentApiConfigMode: 'off',
+          profiles: [{
+            id: 'resp-img-only',
+            provider: 'openai',
+            apiMode: 'responses',
+            apiKey: 'sk-1',
+            model: 'gpt-image-2.6-sunburst, gpt-image-2',
+            selectedModel: 'gpt-image-2',
+          }],
+        }),
+      })
+    })
+    const imgOnlySubmit = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
+    expect(imgOnlySubmit.disabled).toBe(true)
+    act(() => { imgOnlySubmit.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('图像模型')
+  })
+
+  it('fal.ai Nano Banana 在「更多」最后显示安全容忍度与说明气泡，切换非 fal 隐藏并清理', () => {
+    act(() => {
+      useStore.setState({
+        appMode: 'gallery',
+        inputImages: [],
+        params: { ...DEFAULT_PARAMS },
+        settings: normalizeSettings({
+          activeProfileId: 'fal-nb3',
+          profiles: [createDefaultFalProfile({ id: 'fal-nb3', model: 'google/nano-banana-3', apiKey: 'fal-key' })],
+        }),
+      })
+    })
+    const moreBtn = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    expect(moreBtn.textContent).toMatch(/安全容忍度 4$/)
+    act(() => moreBtn.click())
+    const panel = container.querySelector<HTMLElement>('.popover-panel')!
+    const lastRow = panel.lastElementChild as HTMLElement
+    expect(lastRow.textContent).toContain('安全容忍度')
+
+    // 悬停显示说明气泡，展开下拉菜单后隐藏气泡
+    act(() => { lastRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(lastRow.querySelector('[data-tooltip]')?.textContent).toBe('1 最严格，6 最宽松，默认为 4')
+    act(() => lastRow.querySelector<HTMLElement>('.cursor-pointer')!.click())
+    expect(lastRow.querySelector('[data-tooltip]')).toBeNull()
+    const option6 = Array.from(lastRow.querySelectorAll('span')).find((el) => el.textContent === '6')!
+    act(() => option6.click())
+    expect(useStore.getState().params.safety_tolerance).toBe('6')
+    expect(moreBtn.textContent).toMatch(/安全容忍度 6$/)
+
+    // 切到 Google 原生后隐藏安全容忍度并清理参数，切回 fal.ai Nano Banana 后恢复默认 4
+    act(() => {
+      useStore.setState({
+        settings: normalizeSettings({
+          activeProfileId: 'google-nb3',
+          profiles: [{ id: 'google-nb3', provider: 'google', apiKey: 'AIza-1', model: 'gemini-nano-banana-3' }],
+        }),
+      })
+    })
+    expect(moreBtn.textContent).not.toContain('安全容忍度')
+    expect(useStore.getState().params.safety_tolerance).toBeUndefined()
+
+    act(() => {
+      useStore.setState({
+        settings: normalizeSettings({
+          activeProfileId: 'fal-nb21',
+          profiles: [createDefaultFalProfile({ id: 'fal-nb21', model: 'google/nano-banana-2.1', apiKey: 'fal-key' })],
+        }),
+      })
+    })
+    expect(useStore.getState().params.safety_tolerance).toBe('4')
+    expect(moreBtn.textContent).toMatch(/安全容忍度 4$/)
+  })
 })

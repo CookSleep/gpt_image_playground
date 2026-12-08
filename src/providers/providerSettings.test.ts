@@ -73,6 +73,30 @@ describe('validateApiProfile', () => {
       apiProxy: true,
     }))).toBe('缺少 API URL')
   })
+
+  it('returns an unsupported model error for deprecated or mismatched models', () => {
+    expect(validateApiProfile(createDefaultOpenAIProfile({
+      apiKey: 'test-key',
+      model: 'gpt-image-1',
+    }))).toBe('仅支持 GPT Image 2 及以上图像模型')
+    expect(validateApiProfile(createDefaultOpenAIProfile({
+      provider: 'google',
+      apiKey: 'test-key',
+      model: 'imagen-3.0-generate-002',
+    }))).toBe('Google 已下线 Imagen 系列，请改用 Nano Banana')
+    expect(validateApiProfile(createDefaultOpenAIProfile({
+      apiKey: 'test-key',
+      apiMode: 'responses',
+      model: 'gpt-6.2-sol',
+      imageGenerationModel: 'gpt-image-1.5',
+    }))).toBe('仅支持 GPT Image 2 及以上图像模型')
+    expect(validateApiProfile(createDefaultOpenAIProfile({
+      apiKey: 'test-key',
+      apiMode: 'responses',
+      model: 'gpt-6.2-sol',
+      imageGenerationModel: 'gemini-4-hydrogen',
+    }))).toBe('此模型为文本模型，不支持直接生成图像')
+  })
 })
 
 describe('normalizeApiProfile', () => {
@@ -389,6 +413,26 @@ describe('model list', () => {
   it('returns the selected model for the active profile', () => {
     const profile = normalizeApiProfile({ id: 'p1', model: 'a,b', selectedModel: 'b' })
     expect(getActiveApiProfile({ profiles: [profile], activeProfileId: 'p1' }).model).toBe('b')
+  })
+
+  it('auto-selects a Gemini text model for New API images profile in hybrid Agent mode', () => {
+    const profile = normalizeApiProfile({
+      id: 'newapi-img',
+      provider: 'new-api',
+      apiMode: 'images',
+      baseUrl: 'https://example.test',
+      model: 'gpt-6.2-sol, gemini-4-hydrogen, gemini-nano-banana-3',
+      selectedModel: 'gpt-6.2-sol',
+    })
+    const hybrid = normalizeSettings({
+      profiles: [profile],
+      activeProfileId: profile.id,
+      agentApiConfigMode: 'hybrid',
+      agentTextProfileId: profile.id,
+      agentImageProfileId: profile.id,
+    })
+    expect(getAgentTextApiProfile(hybrid)?.model).toBe('gemini-4-hydrogen')
+    expect(getAgentImageApiProfile(hybrid)?.model).toBe('gemini-nano-banana-3')
   })
 })
 

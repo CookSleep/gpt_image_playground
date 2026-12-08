@@ -7,11 +7,14 @@ interface ViewportTooltipProps {
   visible: boolean
   children: ReactNode
   className?: string
+  onDismiss?: () => void
 }
 
-export default function ViewportTooltip({ visible, children, className = '' }: ViewportTooltipProps) {
+export default function ViewportTooltip({ visible, children, className = '', onDismiss }: ViewportTooltipProps) {
   const anchorRef = useRef<HTMLSpanElement>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
+  const onDismissRef = useRef(onDismiss)
+  onDismissRef.current = onDismiss
   const [position, setPosition] = useState<{
     left: number
     top: number
@@ -32,7 +35,10 @@ export default function ViewportTooltip({ visible, children, className = '' }: V
       setSuppressed(false)
       return
     }
-    return onDismissTooltips(() => setSuppressed(true))
+    return onDismissTooltips(() => {
+      setSuppressed(true)
+      onDismissRef.current?.()
+    })
   }, [visible, hasContent])
 
   const effectiveVisible = visible && hasContent && !suppressed
@@ -55,6 +61,7 @@ export default function ViewportTooltip({ visible, children, className = '' }: V
       if (!(target instanceof Node)) return
       if (anchorParent?.contains(target) || tooltipRef.current?.contains(target)) return
       setSuppressed(true)
+      onDismissRef.current?.()
     }
 
     document.addEventListener('pointerdown', hideIfOutside, true)

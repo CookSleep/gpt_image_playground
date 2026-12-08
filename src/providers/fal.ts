@@ -1,5 +1,8 @@
 import { createFalClient } from '@fal-ai/client'
 import type { CustomProviderDefinition, ApiProfile, FalApiResponse, TaskParams } from '../types'
+import { isNanoBanana3, supportsGrokQuality } from '../domain/image/modelCatalog'
+import { isSeedream55Plus } from '../domain/image/modelSupport'
+import { alphaMaskToBinaryPngDataUrl } from '../lib/canvasImage'
 import { getFalProxyUrl } from '../lib/defaultApiUrl'
 import { parseImageSearchGrounding } from '../lib/imageSearch'
 import { apiFetch } from '../lib/platform'
@@ -21,12 +24,19 @@ import {
 } from './imagePipeline'
 import { fetchPaginatedModels } from './openai'
 
-function mapFalEndpoint(model: string, isEdit: boolean): string {
+function mapFalEndpoint(model: string, isEdit: boolean, isSvg = false): string {
   const normalized = model.trim().replace(/^\/+/, '').replace(/\/+$/, '') || 'openai/gpt-image-2'
+  if (isNanoBanana3(normalized) && /(?:^|\/)(?:gemini-)?nano[-_]?banana[-_/ ]?v?3[^/]*(?:\/(?:edit|svg-layering))?$/i.test(normalized)) {
+    const base = normalized.replace(/\/(?:edit|svg-layering)$/i, '')
+    if (isSvg) return `${base}/svg-layering`
+    return isEdit ? `${base}/edit` : base
+  }
   if (/(?:nano-banana[^/]*|grok-imagine-image(?:\/quality)?)\/edit$/.test(normalized)) return isEdit ? normalized : normalized.replace(/\/edit$/, '')
   if (normalized.endsWith('/edit')) return isEdit ? normalized : normalized.replace(/\/edit$/, '/text-to-image')
   if (normalized.endsWith('/text-to-image')) return isEdit ? normalized.replace(/\/text-to-image$/, '/edit') : normalized
-  if (/gpt-image-\d+\.\d+\/|seedream\/v5\.5$|grok-imagine-image\/v2\.0$/.test(normalized)) {
+  if (/gpt-image-\d+\.\d+\//.test(normalized)
+    || (/(?:^|\/)seedream\/v\d+(?:\.\d+)?$/i.test(normalized) && isSeedream55Plus(normalized))
+    || (/(?:^|\/)grok-imagine-image\/v\d+(?:[.-]\d+)?$/i.test(normalized) && supportsGrokQuality(normalized))) {
     return `${normalized}/${isEdit ? 'edit' : 'text-to-image'}`
   }
   return isEdit ? `${normalized}/edit` : normalized
@@ -42,11 +52,22 @@ function createProfileFalClient(profile: ApiProfile) {
   })
 }
 
-function createFalRequestInput(opts: CallApiOptions, profile: ApiProfile, output: ReturnType<typeof prepareImageApiRequest>['output']): Record<string, unknown> {
+function createFalRequestInput(opts: CallApiOptions, profile: ApiProfile, output: ReturnType<typeof prepareImageApiRequest>['output'], maskDataUrl?: string): Record<string, unknown> {
   const isEdit = opts.inputImageDataUrls.length > 0
   const family = output.family
   if (family) {
     const params = opts.params
+    if (family === 'gemini' && isNanoBanana3(profile.model) && params.output_format === 'svg') {
+      const input: Record<string, unknown> = {
+        prompt: opts.prompt,
+        aspect_ratio: params.aspect_ratio,
+        ...(isEdit ? { image_urls: opts.inputImageDataUrls } : {}),
+      }
+      if (params.resolution) input.resolution = params.resolution
+      if (params.thinking_level) input.thinking_level = params.thinking_level
+      if (params.safety_tolerance) input.safety_tolerance = params.safety_tolerance
+      return input
+    }
     const input: Record<string, unknown> = {
       prompt: opts.prompt,
       num_images: opts.params.n,
@@ -64,9 +85,12 @@ function createFalRequestInput(opts: CallApiOptions, profile: ApiProfile, output
     if (params.resolution) input.resolution = family === 'grok' ? params.resolution.toLowerCase() : params.resolution === '512' ? '0.5K' : params.resolution
     if (output.choices.quality.value) input.quality = output.choices.quality.value
     if (family === 'gemini') {
+      if (output.requestBackground) input.background = output.requestBackground
+      if (isEdit && maskDataUrl) input.mask_url = maskDataUrl
       if (params.google_search !== undefined) input.enable_web_search = opts.params.google_search
       if (params.image_search !== undefined) input.enable_image_search = opts.params.image_search
       if (params.thinking_level) input.thinking_level = params.thinking_level
+      if (params.safety_tolerance) input.safety_tolerance = params.safety_tolerance
     }
     return input
   }
@@ -130,12 +154,14 @@ function readFalImageSize(value: unknown): Partial<TaskParams> | undefined {
 async function parseFalResult(payload: FalApiResponse, params: TaskParams, customBaseUrlLabel: string | null, timeout: number, signal?: AbortSignal): Promise<CallApiResult> {
   const mime = MIME_MAP[params.output_format] || 'image/png'
   const candidates: unknown[] = []
+  if (payload.svg) candidates.push(payload.svg)
   if (Array.isArray(payload.images)) candidates.push(...payload.images)
   if (payload.image) candidates.push(payload.image)
   if (payload.url) candidates.push(payload.url)
+  const previewSize = payload.svg ? readFalImageSize(payload.preview_image) : undefined
   const items = candidates.flatMap((candidate) => {
     const value = readFalImageValue(candidate, mime)
-    return value ? [{ value, actualParams: readFalImageSize(candidate) }] : []
+    return value ? [{ value, actualParams: readFalImageSize(candidate) ?? previewSize }] : []
   })
   if (!items.length) {
     const err = new Error(
@@ -208,22 +234,26 @@ export async function getFalQueuedImageResult(
 export async function callFalAiImageApi(opts: CallApiOptions, profile: ApiProfile, prepared = prepareImageApiRequest(opts.settings, profile, opts.params, opts.inputImageDataUrls.length, opts)): Promise<CallApiResult> {
   opts = { ...opts, params: prepared.params }
   try {
-    if (opts.maskDataUrl) {
+    const isEdit = opts.inputImageDataUrls.length > 0
+    const isNanoBanana3Model = prepared.output.family === 'gemini' && isNanoBanana3(profile.model)
+    const isSvg = isNanoBanana3Model && opts.params.output_format === 'svg'
+    const useHardMask = isNanoBanana3Model && !isSvg && Boolean(opts.maskDataUrl) && isEdit
+    const maskDataUrl = useHardMask ? await alphaMaskToBinaryPngDataUrl(opts.maskDataUrl!) : opts.maskDataUrl
+    if (maskDataUrl) {
       assertMaskEditFileSize('遮罩主图文件', getDataUrlDecodedByteSize(opts.inputImageDataUrls[0] ?? ''))
-      assertMaskEditFileSize('遮罩文件', getDataUrlDecodedByteSize(opts.maskDataUrl))
+      assertMaskEditFileSize('遮罩文件', getDataUrlDecodedByteSize(maskDataUrl))
     }
     assertImageInputPayloadSize(
       opts.inputImageDataUrls.reduce((sum, dataUrl) => sum + getDataUrlEncodedByteSize(dataUrl), 0) +
-        (opts.maskDataUrl ? getDataUrlEncodedByteSize(opts.maskDataUrl) : 0) +
+        (maskDataUrl ? getDataUrlEncodedByteSize(maskDataUrl) : 0) +
         (opts.markupDataUrl ? getDataUrlEncodedByteSize(opts.markupDataUrl) : 0),
     )
 
     // 使用当前配置保存的 API Key，避免 fal SDK 额外输出前端凭据警告。
     const client = createProfileFalClient(profile)
 
-    const isEdit = opts.inputImageDataUrls.length > 0
-    const endpoint = mapFalEndpoint(profile.model, isEdit)
-    const input = createFalRequestInput(opts, profile, prepared.output)
+    const endpoint = mapFalEndpoint(profile.model, isEdit, isSvg)
+    const input = createFalRequestInput(opts, profile, prepared.output, maskDataUrl)
     const result = await client.subscribe(endpoint, {
       input,
       logs: true,

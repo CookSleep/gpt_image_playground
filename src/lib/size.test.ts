@@ -79,5 +79,7 @@ describe('getActualRatioAndResolution', () => {
       expect(getActualRatioAndResolution('1770x1770', { resolution }).resolution).toBe('1.5K')
       expect(getActualRatioAndResolution('2496x1664', { resolution }).resolution).toBe('2K')
     }
+    expect(getActualRatioAndResolution('8192x8192', { aspect_ratio: '1:1', resolution: '8K' })).toEqual({ aspect_ratio: '1:1', resolution: '8K' })
+    expect(getActualRatioAndResolution('10880x6144', { aspect_ratio: '16:9', resolution: '4K' })).toEqual({ aspect_ratio: '16:9', resolution: '8K' })
   })
 })

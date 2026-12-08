@@ -870,4 +870,49 @@ describe('callAgentResponsesApi', () => {
     const body = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))
     expect(body.instructions).toContain('Current maximum tool-use rounds for this Agent turn: 50.')
   })
+
+  it('strips Gemini-only tool items and thoughtSignature fields before sending input to OpenAI Responses API', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      output: [{ type: 'message', content: [{ type: 'output_text', text: 'OK' }] }],
+    }))
+
+    await callAgentResponsesApi({
+      settings: { ...DEFAULT_SETTINGS, agentApiConfigMode: 'hybrid' },
+      profile: createDefaultOpenAIProfile({ apiKey: 'test-key', apiMode: 'responses' }),
+      params: DEFAULT_PARAMS,
+      input: [
+        { role: 'user', content: [{ type: 'input_text', text: '第一轮' }] },
+        { type: 'gemini_tool_call', call_id: 'tc_1', toolType: 'GOOGLE_SEARCH_WEB', toolArgs: { queries: ['cat'] }, thoughtSignature: 'sig-tc' },
+        { type: 'gemini_tool_response', call_id: 'tc_1', toolType: 'GOOGLE_SEARCH_WEB', toolResponse: { ok: true } },
+        {
+          role: 'assistant',
+          thoughtSignature: 'sig-msg',
+          content: [
+            { type: 'output_text', text: '已搜索完成', thoughtSignature: 'sig-text' },
+            { type: 'output_text', text: '', thoughtSignature: 'sig-tail' },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [{ type: 'output_text', text: '', thoughtSignature: 'sig-only' }],
+        },
+        { type: 'function_call', id: 'gemini_turn_1_fc_1', call_id: 'fc_1', name: 'generate_image', arguments: '{"id":"cat","prompt":"cat"}', thoughtSignature: 'sig-fc' },
+        { type: 'function_call_output', call_id: 'fc_1', output: '{"id":"cat","status":"done"}' },
+        { type: 'function_call', id: 'fc_openai_1', call_id: 'call_openai_1', name: 'continue_generation', arguments: '{"reason":"next"}' },
+        { type: 'function_call_output', call_id: 'call_openai_1', output: '{"status":"continued"}' },
+      ],
+    })
+
+    const body = JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))
+    expect(body.input).toEqual([
+      { role: 'user', content: [{ type: 'input_text', text: '第一轮' }] },
+      { role: 'assistant', content: [{ type: 'output_text', text: '已搜索完成' }] },
+      { type: 'function_call', call_id: 'fc_1', name: 'generate_image', arguments: '{"id":"cat","prompt":"cat"}' },
+      { type: 'function_call_output', call_id: 'fc_1', output: '{"id":"cat","status":"done"}' },
+      { type: 'function_call', id: 'fc_openai_1', call_id: 'call_openai_1', name: 'continue_generation', arguments: '{"reason":"next"}' },
+      { type: 'function_call_output', call_id: 'call_openai_1', output: '{"status":"continued"}' },
+    ])
+    expect(JSON.stringify(body.input)).not.toContain('thoughtSignature')
+    expect(JSON.stringify(body.input)).not.toContain('gemini_tool_')
+  })
 })

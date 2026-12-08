@@ -1,12 +1,15 @@
 import {
   DEFAULT_AGENT_MAX_TOOL_ROUNDS,
   type AgentApiConfigMode,
+  type ApiProfile,
   type AppSettings,
 } from '../../types'
+import { getEffectiveImageGenerationModel } from '../../domain/image'
 import { isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from '../../lib/devProxy'
 import { getPresetProfileIds, isPresetConfigOnlyEnabled, isPresetAgentFieldLocked } from '../../lib/presetConfig'
 import { DEFAULT_RESPONSES_MODEL, getApiProviderLabel, isAgentTextApiProfile } from '../../providers/profileConfig'
 import { findProviderAdapter } from '../../providers/registry'
+import { resolveAgentProfile } from '../../store/settingsSchema'
 import { BoundedNumberInput } from '../BoundedNumberInput'
 import Select from '../Select'
 import { Switch } from '../Switch'
@@ -34,35 +37,44 @@ export default function AgentSettingsTab({
       if (profile.baseUrl.trim() || features?.optionalBaseUrl) return true
       return apiProxyAvailable && features?.apiProxy && (apiProxyLocked || profile.apiProxy)
     })
-  const agentTextProfiles = agentProfiles.filter(isAgentTextApiProfile)
+  const getTextProfilesForMode = (mode: AgentApiConfigMode) => agentProfiles.filter((profile) => isAgentTextApiProfile(profile, mode))
+  const getEffectiveTextModel = (profile: ApiProfile, mode: AgentApiConfigMode) =>
+    resolveAgentProfile(draft, profile, 'text', mode).model || DEFAULT_RESPONSES_MODEL
+  const getEffectiveImageModel = (profile: ApiProfile) => {
+    const resolved = resolveAgentProfile(draft, profile, 'image', 'hybrid')
+    return getEffectiveImageGenerationModel(resolved) || resolved.model
+  }
+  const agentTextProfiles = getTextProfilesForMode(draft.agentApiConfigMode)
   const selectedAgentTextProfile = agentTextProfiles.find((profile) => profile.id === draft.agentTextProfileId)
     ?? null
   const selectedAgentImageProfile = agentProfiles.find((profile) => profile.id === draft.agentImageProfileId)
     ?? null
   const agentTextProfileOptions = agentTextProfiles.map((profile) => ({
-    label: `${profile.name} · ${profile.model || DEFAULT_RESPONSES_MODEL}`,
+    label: `${profile.name} · ${getApiProviderLabel(draft, profile.provider)} · ${getEffectiveTextModel(profile, draft.agentApiConfigMode)}`,
     value: profile.id,
   }))
   const agentImageProfileOptions = agentProfiles.map((profile) => ({
-    label: `${profile.name} · ${getApiProviderLabel(draft, profile.provider)} · ${profile.model}`,
+    label: `${profile.name} · ${getApiProviderLabel(draft, profile.provider)} · ${getEffectiveImageModel(profile)}`,
     value: profile.id,
   }))
 
   const updateAgentApiConfigMode = (mode: AgentApiConfigMode) => {
+    const nextTextProfiles = getTextProfilesForMode(mode)
+    const currentTextProfile = nextTextProfiles.find((profile) => profile.id === draft.agentTextProfileId)
     commitSettings({
       ...draft,
       agentApiConfigMode: mode,
       agentTextProfileId: mode !== 'off'
-        ? selectedAgentTextProfile?.id
-          ?? agentTextProfiles.find((profile) => profile.id === draft.activeProfileId)?.id
-          ?? agentTextProfiles[0]?.id
-          ?? draft.agentTextProfileId
+        ? currentTextProfile?.id
+          ?? nextTextProfiles.find((profile) => profile.id === draft.activeProfileId)?.id
+          ?? nextTextProfiles[0]?.id
+          ?? null
         : draft.agentTextProfileId,
       agentImageProfileId: mode === 'hybrid'
         ? selectedAgentImageProfile?.id
           ?? agentProfiles.find((profile) => profile.id === draft.activeProfileId)?.id
           ?? agentProfiles[0]?.id
-          ?? draft.agentImageProfileId
+          ?? null
         : draft.agentImageProfileId,
     })
   }
@@ -91,8 +103,9 @@ export default function AgentSettingsTab({
             {(['apiConfigMode', 'textProfileId', 'imageProfileId'] as const).some(isPresetAgentFieldLocked) && (
               <div>部分选项由部署配置锁定。</div>
             )}
-            <div>原生：使用原生的 Responses API 配置，由模型调用 <code className="inline-code text-[10px]">image_generation</code> 工具生成图片。</div>
-            <div>混合：使用非原生的混合 API 配置，由文本模型调用自定义工具，请求图像模型生成图像，解决部分服务商/模型不支持 <code className="inline-code text-[10px]">image_generation</code> 工具的问题。</div>
+            <div>当前配置不支持原生 Agent 时，可切换为「混合」模式，由文本模型驱动任意图像模型。</div>
+            <div>原生：使用 Responses API 配置，通过 <code className="inline-code text-[10px]">image_generation</code> 工具生成图片。</div>
+            <div>混合：文本模型与图像模型分开配置，文本模型通过自定义工具调用任意图像模型。</div>
           </div>
         )}
       />
@@ -119,7 +132,9 @@ export default function AgentSettingsTab({
                 )}
               </div>
             )}
-            description="用于对话和调用工具，仅支持 Responses API 配置。"
+            description={draft.agentApiConfigMode === 'hybrid'
+              ? '用于对话和调用工具，支持 Responses API、Google 或 New API 的文本模型配置。'
+              : '用于对话和调用工具，仅支持 Responses API 配置。'}
           />
 
           {draft.agentApiConfigMode === 'hybrid' && (
@@ -176,11 +191,7 @@ export default function AgentSettingsTab({
             label="网络搜索"
           />
         )}
-        description={(
-          <>
-            启用 Responses API 的 <code className="inline-code text-[10px]">web_search</code> 工具。模型每次调用此工具会产生少量固定价格的额外计费。
-          </>
-        )}
+        description="允许 Agent 搜索互联网或读取网页内容（需所用模型和接口支持）；可能产生额外计费。"
       />
     </div>
   )

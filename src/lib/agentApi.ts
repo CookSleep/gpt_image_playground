@@ -17,6 +17,7 @@ import {
   MIME_MAP,
   normalizeBase64Image,
   PROMPT_REWRITE_GUARD_PREFIX,
+  rethrowTimeoutOrAbortError,
 } from '../providers/imagePipeline'
 import { executeResponsesImageSingle } from '../providers/openai'
 import {
@@ -29,6 +30,7 @@ import {
 } from '../providers/responsesShared'
 import { apiFetch } from './platform'
 import { isEventStreamResponse, readJsonServerSentEvents, throwIfAborted } from './serverSentEvents'
+import { applyUrlCitations } from './responsesOutputState'
 
 export type AgentApiResultImage = ({ dataUrl: string; sourceUrl?: string } | { url: string; downloadError?: string }) & {
   searchGrounding?: ImageSearchGrounding[]
@@ -96,7 +98,7 @@ const AGENT_MATH_FORMATTING_INSTRUCTIONS = [
   '- Do not use LaTeX delimiters like `\\(...\\)` or `\\[...\\]` in visible assistant text.',
 ].join('\n')
 
-function createAgentInstructions(settings: AppSettings, codexCliSize?: string) {
+export function createAgentInstructions(settings: AppSettings, codexCliSize?: string) {
   const maxToolRounds = normalizeAgentMaxToolRounds(settings.agentMaxToolRounds)
   const imageToolInstruction = settings.agentApiConfigMode === 'hybrid'
     ? 'Use generate_image for single-image requests and generate_image_batch for concurrent multi-image requests. The built-in image_generation tool is not available in this session.'
@@ -111,7 +113,7 @@ function createAgentInstructions(settings: AppSettings, codexCliSize?: string) {
     `- Current maximum tool-use rounds for this Agent turn: ${maxToolRounds}.`,
     `- ${imageToolInstruction}`,
     '- Call continue_generation ONLY when you have generated a prerequisite image and need another round to generate dependent images. Do NOT call it when the task is complete.',
-    '- When web_search is available, use it only when current external information would improve the answer or the user asks for research/news/facts.',
+    '- When web search or webpage reading tools are available, use them only when current external information or page content would improve the answer or the user asks for research/news/facts.',
     '- When the requested task is complete, stop calling tools and provide the final response.',
   ]
 
@@ -124,7 +126,7 @@ function createAgentInstructions(settings: AppSettings, codexCliSize?: string) {
   return instructions.join('\n')
 }
 
-const AGENT_TITLE_INSTRUCTIONS = [
+export const AGENT_TITLE_INSTRUCTIONS = [
   'Generate a concise conversation title from the first user message.',
   'Output exactly one XML element in this form: <title>short title</title>',
   'Do not output markdown, code fences, explanations, attributes, or additional XML elements.',
@@ -132,7 +134,15 @@ const AGENT_TITLE_INSTRUCTIONS = [
   'Escape XML special characters when necessary.',
 ].join('\n')
 
+export const AGENT_TITLE_USER_PROMPT_PREFIX = 'The following is the first message the user sent in a conversation. Generate a title for this conversation.\n\n'
+
 const AGENT_TITLE_MAX_LENGTH = 28
+
+export interface AgentFunctionToolDefinition {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+}
 
 function createHeaders(profile: ApiProfile): Record<string, string> {
   return {
@@ -141,9 +151,8 @@ function createHeaders(profile: ApiProfile): Record<string, string> {
   }
 }
 
-function createGenerateImageFunctionTool() {
+function createGenerateImageToolDefinition(): AgentFunctionToolDefinition {
   return {
-    type: 'function',
     name: 'generate_image',
     description: [
       'Generate one image through the app image API. Use this for single-image requests or prerequisite/base images that later images must reference.',
@@ -165,122 +174,99 @@ function createGenerateImageFunctionTool() {
       required: ['id', 'prompt'],
       additionalProperties: false,
     },
+  }
+}
+
+function createSharedAgentFunctionToolDefinitions(hybrid: boolean): AgentFunctionToolDefinition[] {
+  const singleImageToolInstruction = hybrid
+    ? 'For single images or prerequisite/base images, use the generate_image tool instead.'
+    : 'For single images or prerequisite/base images, use the built-in image_generation tool instead.'
+
+  return [
+    {
+      name: 'generate_image_batch',
+      description: [
+        'Generate multiple images concurrently. Use this ONLY when:',
+        '1. There are 2+ remaining images whose prerequisites (base references) are ALL already generated.',
+        '2. These images are independent of each other (none references another image in this same batch).',
+        singleImageToolInstruction,
+        'Each image prompt must be self-contained and include full visual style descriptions.',
+        'If an image needs to match a previously generated image, include the corresponding XML tag (e.g. <ref id="round-1-image-1" />) inside that image prompt so the app can attach the reference image automatically.',
+      ].join(' '),
+      parameters: {
+        type: 'object',
+        properties: {
+          images: {
+            type: 'array',
+            description: 'Array of images to generate concurrently.',
+            items: {
+              type: 'object',
+              properties: {
+                id: {
+                  type: 'string',
+                  description: 'Short stable identifier for this image, e.g. "slide_2_problem", "scene_3".',
+                },
+                prompt: {
+                  type: 'string',
+                  description: 'Complete image generation prompt with all visual details. If it refers to a previous image, include the matching XML tag, e.g. <ref id="round-1-image-1" />.',
+                },
+              },
+              required: ['id', 'prompt'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['images'],
+        additionalProperties: false,
+      },
+    },
+    {
+      name: 'continue_generation',
+      description: [
+        'Request another round to continue generating images.',
+        'Call this ONLY when you have just generated a prerequisite/base image and still need to generate dependent images that reference it.',
+        'Do NOT call this when the task is already complete.',
+      ].join(' '),
+      parameters: {
+        type: 'object',
+        properties: {
+          reason: {
+            type: 'string',
+            description: 'Brief explanation of why another round is needed and what will be generated next.',
+          },
+        },
+        required: ['reason'],
+        additionalProperties: false,
+      },
+    },
+  ]
+}
+
+export function createHybridAgentFunctionTools(): AgentFunctionToolDefinition[] {
+  return [
+    createGenerateImageToolDefinition(),
+    ...createSharedAgentFunctionToolDefinitions(true),
+  ]
+}
+
+function toResponsesFunctionTool(definition: AgentFunctionToolDefinition): Record<string, unknown> {
+  return {
+    type: 'function',
+    ...definition,
     strict: true,
   }
 }
 
 function createAgentTools(settings: AppSettings, imageTool: Record<string, unknown>): Array<Record<string, unknown>> {
-  const tools = [imageTool]
-  const singleImageToolInstruction = settings.agentApiConfigMode === 'hybrid'
-    ? 'For single images or prerequisite/base images, use the generate_image tool instead.'
-    : 'For single images or prerequisite/base images, use the built-in image_generation tool instead.'
-
-  // generate_image_batch: custom function tool for concurrent multi-image generation
-  tools.push({
-    type: 'function',
-    name: 'generate_image_batch',
-    description: [
-      'Generate multiple images concurrently. Use this ONLY when:',
-      '1. There are 2+ remaining images whose prerequisites (base references) are ALL already generated.',
-      '2. These images are independent of each other (none references another image in this same batch).',
-      singleImageToolInstruction,
-      'Each image prompt must be self-contained and include full visual style descriptions.',
-      'If an image needs to match a previously generated image, include the corresponding XML tag (e.g. <ref id="round-1-image-1" />) inside that image prompt so the app can attach the reference image automatically.',
-    ].join(' '),
-    parameters: {
-      type: 'object',
-      properties: {
-        images: {
-          type: 'array',
-          description: 'Array of images to generate concurrently.',
-          items: {
-            type: 'object',
-            properties: {
-              id: {
-                type: 'string',
-                description: 'Short stable identifier for this image, e.g. "slide_2_problem", "scene_3".',
-              },
-              prompt: {
-                type: 'string',
-                description: 'Complete image generation prompt with all visual details. If it refers to a previous image, include the matching XML tag, e.g. <ref id="round-1-image-1" />.',
-              },
-            },
-            required: ['id', 'prompt'],
-            additionalProperties: false,
-          },
-        },
-      },
-      required: ['images'],
-      additionalProperties: false,
-    },
-    strict: true,
-  })
-
-  // continue_generation: model calls this to request another round (e.g. after generating a prerequisite image)
-  tools.push({
-    type: 'function',
-    name: 'continue_generation',
-    description: [
-      'Request another round to continue generating images.',
-      'Call this ONLY when you have just generated a prerequisite/base image and still need to generate dependent images that reference it.',
-      'Do NOT call this when the task is already complete.',
-    ].join(' '),
-    parameters: {
-      type: 'object',
-      properties: {
-        reason: {
-          type: 'string',
-          description: 'Brief explanation of why another round is needed and what will be generated next.',
-        },
-      },
-      required: ['reason'],
-      additionalProperties: false,
-    },
-    strict: true,
-  })
+  const tools = [
+    imageTool,
+    ...createSharedAgentFunctionToolDefinitions(settings.agentApiConfigMode === 'hybrid').map(toResponsesFunctionTool),
+  ]
 
   if (settings.agentWebSearch) {
     tools.push({ type: 'web_search' })
   }
   return tools
-}
-
-function escapeMarkdownLinkLabel(text: string) {
-  return text.replace(/\\/g, '\\\\').replace(/\]/g, '\\]')
-}
-
-type ResponseTextAnnotation = NonNullable<NonNullable<ResponsesOutputItem['content']>[number]['annotations']>[number]
-
-function applyUrlCitations(text: string, annotations: ResponseTextAnnotation[] | undefined) {
-  const citations = (annotations ?? [])
-    .filter((annotation) =>
-      annotation.type === 'url_citation' &&
-      typeof annotation.url === 'string' &&
-      annotation.url.trim() &&
-      typeof annotation.start_index === 'number' &&
-      typeof annotation.end_index === 'number' &&
-      annotation.start_index >= 0 &&
-      annotation.end_index > annotation.start_index &&
-      annotation.end_index <= text.length,
-    )
-    .sort((a, b) => (a.start_index ?? 0) - (b.start_index ?? 0))
-
-  if (citations.length === 0) return text
-
-  let cursor = 0
-  let output = ''
-  for (const citation of citations) {
-    const start = citation.start_index ?? 0
-    const end = citation.end_index ?? start
-    if (start < cursor) continue
-
-    output += text.slice(cursor, start)
-    const label = text.slice(start, end) || citation.title || citation.url || 'source'
-    output += `[${escapeMarkdownLinkLabel(label)}](${citation.url})`
-    cursor = end
-  }
-  output += text.slice(cursor)
-  return output
 }
 
 function getErrorMessageFromValue(value: unknown): string | null {
@@ -343,7 +329,7 @@ function decodeXmlText(text: string) {
   })
 }
 
-function parseAgentConversationTitleXml(text: string) {
+export function parseAgentConversationTitleXml(text: string) {
   const match = text.match(/<title>([\s\S]*?)<\/title>/i)
   const title = match ? decodeXmlText(match[1]).trim() : ''
   const chars = Array.from(title)
@@ -565,6 +551,57 @@ async function parseAgentStreamResponse(
   }
 }
 
+function stripThoughtSignature(record: Record<string, unknown>) {
+  if (!('thoughtSignature' in record) && !('thought_signature' in record)) return record
+  const { thoughtSignature: _ts, thought_signature: _tsSnake, ...rest } = record
+  return rest
+}
+
+/** 跨供应商切回 OpenAI Responses API 时剔除 Gemini 专属工具项与思维签名字段 */
+export function sanitizeInputForResponsesApi(input: unknown): unknown {
+  if (!Array.isArray(input)) return input
+
+  const sanitized: unknown[] = []
+  for (const item of input) {
+    if (!isRecord(item)) {
+      sanitized.push(item)
+      continue
+    }
+    if (item.type === 'gemini_tool_call' || item.type === 'gemini_tool_response') continue
+
+    const cleanedItem = stripThoughtSignature(item)
+    if (cleanedItem.type === 'function_call' && typeof cleanedItem.id === 'string' && !cleanedItem.id.startsWith('fc')) {
+      const { id: _id, ...withoutId } = cleanedItem
+      sanitized.push(withoutId)
+      continue
+    }
+    if (Array.isArray(cleanedItem.content)) {
+      const nextContent: unknown[] = []
+      for (const part of cleanedItem.content) {
+        if (!isRecord(part)) {
+          nextContent.push(part)
+          continue
+        }
+        const hadSignature = 'thoughtSignature' in part || 'thought_signature' in part
+        const cleanedPart = stripThoughtSignature(part)
+        if (hadSignature && (cleanedPart.type === 'output_text' || cleanedPart.type === 'text') && cleanedPart.text === '') {
+          continue
+        }
+        nextContent.push(cleanedPart)
+      }
+      if (nextContent.length === 0 && (cleanedItem.role === 'assistant' || cleanedItem.type === 'message')) {
+        continue
+      }
+      sanitized.push({ ...cleanedItem, content: nextContent })
+      continue
+    }
+
+    sanitized.push(cleanedItem)
+  }
+
+  return sanitized
+}
+
 export async function callAgentResponsesApi(opts: {
   settings: AppSettings
   profile: ApiProfile
@@ -584,7 +621,7 @@ export async function callAgentResponsesApi(opts: {
   const { settings, profile, params, input, maskDataUrl, signal, onTextDelta, onOutputItems, onImageToolStarted, onImagePartialImage, onImageToolCompleted, onImageToolFailed } = opts
   const prepared = settings.agentApiConfigMode === 'hybrid' ? undefined
     : prepareImageApiRequest(settings, profile, params, opts.referenceCount ?? 0, { agent: true, maskDataUrl, prepared: opts.prepared })
-  const tool = prepared ? createResponsesImageTool(prepared.params, profile, prepared.output, 'auto', maskDataUrl) : createGenerateImageFunctionTool()
+  const tool = prepared ? createResponsesImageTool(prepared.params, profile, prepared.output, 'auto', maskDataUrl) : toResponsesFunctionTool(createGenerateImageToolDefinition())
   const mime = MIME_MAP[prepared?.params.output_format ?? params.output_format] || 'image/png'
   const proxyConfig = readClientDevProxyConfig()
   const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
@@ -594,7 +631,7 @@ export async function callAgentResponsesApi(opts: {
     const body: Record<string, unknown> = {
       model: profile.model,
       instructions: createAgentInstructions(settings, prepared?.output.promptSize),
-      input,
+      input: sanitizeInputForResponsesApi(input),
       tools: createAgentTools(settings, tool),
     }
     if (profile.reasoningEffort) body.reasoning = { effort: profile.reasoningEffort }
@@ -633,11 +670,7 @@ export async function callAgentResponsesApi(opts: {
       rawResponsePayload: JSON.stringify(payload, null, 2),
     }
   } catch (err) {
-    if (signal?.aborted) throwIfAborted(signal)
-    if (err instanceof Error && err.name === 'AbortError' && controller.signal.aborted && controller.signal.reason instanceof Error) {
-      throw controller.signal.reason
-    }
-    throw err
+    rethrowTimeoutOrAbortError(err, controller, signal)
   } finally {
     dispose()
   }
@@ -657,7 +690,7 @@ export async function callAgentConversationTitleApi(opts: {
 
   try {
     const content: Array<Record<string, string>> = [
-      { type: 'input_text', text: `The following is the first message the user sent in a conversation. Generate a title for this conversation.\n\n${prompt}` },
+      { type: 'input_text', text: `${AGENT_TITLE_USER_PROMPT_PREFIX}${prompt}` },
     ]
     for (const dataUrl of imageDataUrls ?? []) {
       content.push({ type: 'input_image', image_url: dataUrl })
@@ -685,6 +718,8 @@ export async function callAgentConversationTitleApi(opts: {
     const payload = normalizeResponsesPayload(await response.json())
     if (!payload) throw new Error('Agent 标题接口返回格式无效')
     return parseAgentConversationTitleXml(extractText(payload))
+  } catch (err) {
+    rethrowTimeoutOrAbortError(err, controller, signal)
   } finally {
     dispose()
   }

@@ -11,11 +11,12 @@ import {
   LEGACY_ACTIVE_PROFILE_SETTING_KEYS,
   normalizeSettings,
 } from './settingsSchema'
-import { isAgentTextApiProfile, validateApiProfile } from '../providers/profileConfig'
+import { getCustomProviderDefinition, resolveApiProfileModel, validateApiProfile } from '../providers/profileConfig'
 import { enforcePresetConfigPolicy, isPresetProviderDeletionPrevented } from '../lib/presetConfig'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { remapImageMentionsForOrder } from '../lib/promptImageMentions'
-import { getInputImageProfile, getImageEditSupport, isAgentTextModel, supportsResponsesApi } from '../domain/image'
+import { getInputImageProfile, getImageEditSupport, isAgentTextModel, isGeminiTextModel, supportsResponsesApi, usesNativeGeminiTextApi } from '../domain/image'
+import { getAgentTextModelIssue, getImageProfileUnsupportedReason } from '../lib/modelSupportHelpers'
 import { isEmptyAgentConversation, selectAgentBranch } from '../lib/agentConversationState'
 import { agentDraftKey, getAgentDraftOwner, clearInputDraftState, restoreAgentInputDraftState, restoreGalleryInputDraftState, saveActiveAgentInputDrafts, saveGalleryInputDraft, syncActiveInputDraft, updateInputDraftImages } from '../lib/inputDraftState'
 import { deleteImage } from '../lib/db'
@@ -85,18 +86,44 @@ export function countSuccessfulOutputImages(tasks: TaskRecord[]) {
 }
 
 export function getAgentProfileValidationError(settings: AppSettings, textProfile = getAgentTextApiProfile(settings), imageProfile = getAgentImageApiProfile(settings)): { profile: ApiProfile | null; message: string } | null {
-  if (textProfile && !isAgentTextModel(textProfile.model) && settings.profiles.some((item) => item.id === textProfile.id && isAgentTextApiProfile(item))) {
-    return { profile: textProfile, message: `「${textProfile.name}」当前使用图像模型。请选择文本模型，或在「设置 → API 配置」中添加文本模型。` }
+  const mode = settings.agentApiConfigMode
+  if (!textProfile) {
+    return {
+      profile: null,
+      message: mode === 'hybrid'
+        ? '混合 Agent 模式需要选择支持 Responses API、Google 或 New API 的文本模型配置。'
+        : '原生 Agent 模式需要使用支持 Responses API 的文本模型配置，或在「设置 → Agent 配置」中切换为「混合」模式。',
+    }
   }
-  if (!textProfile || !isAgentTextApiProfile(textProfile)) {
-    return { profile: textProfile, message: 'Agent 模式需要使用支持 Responses API 的文本模型配置。' }
+  // resolveApiProfileModel 会将多模型 Responses 配置中选中的图像模型降级为 images，图像模型提示需保留原配置的 apiMode
+  const rawTextProfile = !isAgentTextModel(textProfile.model)
+    ? settings.profiles.find((item) => item.id === textProfile.id && item.provider === textProfile.provider)
+    : undefined
+  const textCustomProvider = getCustomProviderDefinition(settings, textProfile.provider)
+  const textIssue = getAgentTextModelIssue(rawTextProfile ?? textProfile, textProfile.model, mode, textCustomProvider)
+  if (textIssue) {
+    if (textIssue.kind === 'image-model') {
+      return { profile: textProfile, message: `「${textProfile.name}」当前使用图像模型。请选择文本模型，或在「设置 → API 配置」中添加文本模型。` }
+    }
+    const message = textIssue.kind === 'unsupported-model'
+      ? `文本模型不受支持：${textIssue.reason}`
+      : `${textIssue.reason}。`
+    return { profile: textProfile, message }
   }
-  const textProfileError = validateApiProfile(textProfile)
+  const textProfileError = validateApiProfile(textProfile, textCustomProvider, { checkImageGenerationModel: mode !== 'hybrid' })
   if (textProfileError) return { profile: textProfile, message: `文本模型 API 配置不完整：${textProfileError}` }
 
-  if (settings.agentApiConfigMode === 'hybrid') {
+  if (mode === 'hybrid') {
     if (!imageProfile) return { profile: null, message: '图像模型 API 配置不存在，请在「设置 → Agent 配置」中选择可用的图像模型配置。' }
-    const imageProfileError = validateApiProfile(imageProfile)
+    const imageCustomProvider = getCustomProviderDefinition(settings, imageProfile.provider)
+    const unsupportedImage = getImageProfileUnsupportedReason(imageProfile, { customProvider: imageCustomProvider })
+    if (unsupportedImage) {
+      if (usesNativeGeminiTextApi(imageProfile) && isGeminiTextModel(imageProfile.model)) {
+        return { profile: imageProfile, message: `「${imageProfile.name}」当前使用文本模型，无法用于生成图像。请选择图像模型，或在「设置 → API 配置」中添加图像模型。` }
+      }
+      return { profile: imageProfile, message: `图像模型不受支持：${unsupportedImage}` }
+    }
+    const imageProfileError = validateApiProfile(imageProfile, imageCustomProvider)
     if (imageProfileError) return { profile: imageProfile, message: `图像模型 API 配置不完整：${imageProfileError}` }
   }
 
@@ -461,14 +488,30 @@ export const useStore = create<AppState>()(
           return
         }
 
-        if (settings.agentApiConfigMode === 'off' && supportsResponsesApi(activeProfile.provider) && activeProfile.apiMode !== 'responses') {
+        const activeCustomProvider = getCustomProviderDefinition(settings, activeProfile.provider)
+        const resolvedActiveProfile = resolveApiProfileModel(activeProfile, undefined, activeCustomProvider)
+        const activeTextIssue = settings.agentApiConfigMode === 'off'
+          ? getAgentTextModelIssue(activeProfile, resolvedActiveProfile.model, 'off', activeCustomProvider)
+          : null
+        if (activeTextIssue?.kind === 'unsupported-profile' || activeTextIssue?.kind === 'native-gemini-text') {
+          const isUnsupportedNativeText = activeTextIssue.kind === 'native-gemini-text'
+          const reasonLine = isUnsupportedNativeText
+            ? `当前配置「${activeProfile.name}」选中的文本模型不支持原生 Agent 模式。`
+            : supportsResponsesApi(activeProfile.provider)
+              ? `当前配置「${activeProfile.name}」使用的是 Images API，仅支持生成图片，不支持原生 Agent 模式。`
+              : `当前配置「${activeProfile.name}」所属的服务商不支持原生 Agent 模式。`
+          const nativeOption = isUnsupportedNativeText
+            ? '2. 或在「设置 → API 配置」中切换为支持 Responses API 的文本模型。'
+            : supportsResponsesApi(activeProfile.provider)
+              ? '2. 或在「设置 → API 配置」中将当前配置调整为 Responses API，或切换/新建支持 Responses API 的配置。'
+              : '2. 或在「设置 → API 配置」中切换/新建一个支持原生 Agent 的 Responses API 配置。'
           state.setConfirmDialog({
-            title: '需要 Responses API 配置',
-            message: `当前配置「${activeProfile.name}」使用的是 Images API，仅支持生成图片，无 Agent 模式需要的对话能力。\n\n请在「设置 → API 配置」中将当前配置调整为 Responses API，或切换/新建一个支持 Responses API 的配置。`,
-            confirmText: '去设置',
+            title: '当前配置不支持原生 Agent 模式',
+            message: `${reasonLine}\n\n你可以任选以下方式使用 Agent：\n1. 前往「设置 → Agent 配置」，将「使用独立的 API 配置」切换为「混合」模式，用一个文本模型配置驱动当前图像模型；\n${nativeOption}`,
+            confirmText: '前往 Agent 配置',
             cancelText: '取消',
             action: () => {
-              useStore.getState().setShowSettings(true, 'api')
+              useStore.getState().setShowSettings(true, 'agent')
             },
           })
           return
@@ -477,7 +520,7 @@ export const useStore = create<AppState>()(
         if (settings.agentApiConfigMode !== 'off') {
           state.setConfirmDialog({
             title: 'Agent API 配置不完整',
-            message: `${agentValidationError.message}\n\n请在「设置 → Agent 配置」中选择或新建可用配置。`,
+            message: `${agentValidationError.message}\n\n请在「设置 → Agent 配置」中选择或调整可用配置。`,
             confirmText: '去设置',
             cancelText: '取消',
             action: () => {
@@ -488,8 +531,8 @@ export const useStore = create<AppState>()(
         }
 
         state.setConfirmDialog({
-          title: supportsResponsesApi(activeProfile.provider) ? 'Agent API 配置不完整' : '配置不支持 Agent 模式',
-          message: supportsResponsesApi(activeProfile.provider) ? agentValidationError.message : `当前配置「${activeProfile.name}」所属的服务商暂不支持 Agent 模式。Agent 模式需要使用支持 Responses API 的文本模型配置。\n\n请在「设置 → API 配置」中切换或新建一个支持 Responses API 的配置。`,
+          title: 'Agent API 配置不完整',
+          message: `${agentValidationError.message}\n\n你也可以前往「设置 → Agent 配置」将「使用独立的 API 配置」切换为「混合」模式，用一个文本模型配置驱动当前图像模型。`,
           confirmText: '去设置',
           cancelText: '取消',
           action: () => {
@@ -1027,7 +1070,7 @@ export const useStore = create<AppState>()(
       name: PERSIST_STORAGE_KEY,
       // 网页版通过包装的 localStorage 在跨标签页同步时抑制回写；客户端改用预加载到内存的 SQLite kv
       storage: createJSONStorage(() => isTauri ? tauriStorage : webLocalStorage),
-      version: 2,
+      version: 3,
       migrate: migratePersistedState,
       partialize: getPersistedState,
       merge: mergePersistedState,

@@ -60,8 +60,8 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
               <section>
                 <div className="space-y-4">
                   <ul className="list-disc pl-4 space-y-2">
-                    <li>需要使用 Responses API 配置。</li>
-                    <li>如需 Agent 搜索互联网或读取 URL 内容，可在<strong className="font-semibold">「设置 → Agent 配置」</strong>中开启“网络搜索”。</li>
+                    <li>原生模式使用 Responses API 配置；其他图像接口可在<strong className="font-semibold">「设置 → Agent 配置」</strong>中将“使用独立的 API 配置”切换为<strong className="font-semibold">「混合」</strong>模式，由文本模型驱动任意图像模型。</li>
+                    <li>如需 Agent 搜索互联网或读取网页内容，可在<strong className="font-semibold">「设置 → Agent 配置」</strong>中开启“网络搜索”（需所用模型和接口支持）。</li>
                     <li>输入 <strong className="text-tone-blue font-medium">@</strong> 可引用参考图或前面轮次生成的图片；Agent 也会自行参考上下文中的图片。</li>
                     <li>重新发送或编辑用户消息后，可在用户卡片上切换分支。重新生成回复后，可在模型卡片上切换同一条消息的不同回复。</li>
                     <li>生成的图片会同步到画廊；删除对话默认不会删除画廊中的任务。</li>

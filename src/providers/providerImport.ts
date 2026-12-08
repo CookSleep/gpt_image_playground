@@ -1,8 +1,8 @@
 import type { AgentApiConfigMode, ApiProfile, CustomProviderDefinition, PresetAgentConfig, PresetConfig } from '../types'
-import { isAgentTextModel } from '../domain/image/modelCatalog'
 import { isRecord } from '../lib/isRecord'
-import { getCustomProviderIds, normalizeCustomProviderDefinition, normalizeCustomProviderDefinitions, validateCustomProviderIds, validateCustomProviderTaskMappings } from './customProviderSchema'
-import { BUILT_IN_PROVIDER_IDS, createImportedProfileId, createPresetProfileId, isAgentTextApiProfile, normalizeApiProfile, splitModelList } from './profileConfig'
+import { getProfileUnsupportedModelWarnings, hasSupportedAgentTextModel } from '../lib/modelSupportHelpers'
+import { getCustomProviderIds, normalizeCustomProviderDefinition, normalizeCustomProviderDefinitions, SUB2API_PROVIDER, validateCustomProviderIds, validateCustomProviderTaskMappings } from './customProviderSchema'
+import { BUILT_IN_PROVIDER_IDS, createImportedProfileId, createPresetProfileId, normalizeApiProfile } from './profileConfig'
 
 export function validateDeploymentProviderIds(input: unknown) {
   validateCustomProviderIds(input)
@@ -67,8 +67,14 @@ export function normalizePresetAgent(value: unknown, profiles: ApiProfile[]): Pr
   if (value.apiConfigMode !== undefined && value.apiConfigMode !== 'off' && value.apiConfigMode !== 'native' && value.apiConfigMode !== 'hybrid') {
     throw new Error('agent.apiConfigMode 必须是 off、native 或 hybrid')
   }
-  if (value.textProfileId !== undefined && !profiles.some((p) => p.id === value.textProfileId && isAgentTextApiProfile(p) && splitModelList(p.model).some(isAgentTextModel))) {
-    throw new Error(`agent.textProfileId「${value.textProfileId}」必须引用包含文本模型的 Responses API 配置`)
+  const mode = value.apiConfigMode as AgentApiConfigMode | undefined
+  if (value.textProfileId !== undefined) {
+    const textProfile = profiles.find((p) => p.id === value.textProfileId)
+    if (!textProfile || !hasSupportedAgentTextModel(textProfile, mode)) {
+      throw new Error(mode === 'hybrid'
+        ? `agent.textProfileId「${value.textProfileId}」必须引用包含文本模型的 Responses API、Google 或 New API 配置`
+        : `agent.textProfileId「${value.textProfileId}」必须引用包含文本模型的 Responses API 配置`)
+    }
   }
   if (value.imageProfileId !== undefined && !profiles.some((p) => p.id === value.imageProfileId)) {
     throw new Error(`agent.imageProfileId「${value.imageProfileId}」引用的配置不存在`)
@@ -78,6 +84,19 @@ export function normalizePresetAgent(value: unknown, profiles: ApiProfile[]): Pr
     ...(value.textProfileId !== undefined ? { textProfileId: value.textProfileId as string } : {}),
     ...(value.imageProfileId !== undefined ? { imageProfileId: value.imageProfileId as string } : {}),
   }
+}
+
+function validateImportedProfileModels(profile: ApiProfile, customProvider: CustomProviderDefinition | null) {
+  const warnings = getProfileUnsupportedModelWarnings(profile, customProvider)
+  if (!warnings.length) return
+  const label = profile.name.trim() ? `「${profile.name.trim()}」` : ''
+  const firstField = warnings[0].field
+  const fieldName = firstField === 'imageGenerationModel' ? '图像模型' : firstField === 'svgModel' ? 'SVG 编写模型' : '模型'
+  const detail = warnings
+    .filter((item) => item.field === firstField)
+    .map((item) => `${item.model}（${item.reason}）`)
+    .join('、')
+  throw new Error(`API 配置${label}包含不支持的${fieldName}：${detail}`)
 }
 
 function stripMarkdownCodeFence(text: string): string {
@@ -114,6 +133,12 @@ export function importCustomProviderSettingsFromJson(
     const { customProviderIds, nativeTransparentProviderIds } = getCustomProviderIds(customProviders)
     const profileEntries = normalizeDeploymentProfileEntries(record.profiles, customProviderIds, nativeTransparentProviderIds, options.deploymentConfig)
     const profiles = profileEntries.map((entry) => entry.profile)
+    for (const profile of profiles) {
+      const customProvider = profile.provider === 'sb2api-async'
+        ? SUB2API_PROVIDER
+        : customProviders.find((item) => item.id === profile.provider) ?? null
+      validateImportedProfileModels(profile, customProvider)
+    }
     if (!options.deploymentConfig) return { customProviders, profiles }
 
     const agent = normalizePresetAgent(record.agent, profiles)

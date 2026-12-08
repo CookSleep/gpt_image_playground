@@ -78,8 +78,10 @@ export function parseProfileQuery(params: URLSearchParams, provider: string): Pa
   const method = params.get('transparentBackgroundMethod')
   if (method === 'api' || method === 'local') patch.transparentBackgroundMethod = method
 
-  const svgModel = params.get('svgModel')
-  if (svgModel !== null) patch.svgModel = svgModel.trim() || undefined
+  if (options.supportsSvgModel) {
+    const svgModel = params.get('svgModel')
+    if (svgModel !== null) patch.svgModel = svgModel.trim() || undefined
+  }
   if (options.supportsSvgOptions) {
     const effort = params.get('svgReasoningEffort')
     const normalized = normalizeReasoningEffort(effort)
@@ -94,12 +96,16 @@ export function parseProfileQuery(params: URLSearchParams, provider: string): Pa
   if (options.apiModes.includes('responses')) {
     const mode = params.get('apiMode')
     if (mode === 'images' || mode === 'responses') patch.apiMode = mode
-    if (params.has('reasoningEffort')) patch.reasoningEffort = normalizeReasoningEffort(params.get('reasoningEffort'))
     if (params.has('imageGenerationModel')) patch.imageGenerationModel = params.get('imageGenerationModel')!.trim()
   }
-  if (options.streaming) {
-    if (params.has('streamImages')) patch.streamImages = params.get('streamImages')!.trim().toLowerCase() === 'true'
-    if (params.has('streamPartialImages')) patch.streamPartialImages = normalizeStreamPartialImages(params.get('streamPartialImages'))
+  if (options.reasoningEffort && params.has('reasoningEffort')) {
+    patch.reasoningEffort = normalizeReasoningEffort(params.get('reasoningEffort'))
+  }
+  if (options.streaming && params.has('streamImages')) {
+    patch.streamImages = params.get('streamImages')!.trim().toLowerCase() === 'true'
+  }
+  if (options.streamPartialImages && params.has('streamPartialImages')) {
+    patch.streamPartialImages = normalizeStreamPartialImages(params.get('streamPartialImages'))
   }
   return patch
 }

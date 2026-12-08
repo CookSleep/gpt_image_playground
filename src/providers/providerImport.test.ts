@@ -10,7 +10,7 @@ import {
   getCustomProviderDefinition,
   switchApiProfileProvider,
 } from './profileConfig'
-import { importCustomProviderSettingsFromJson } from './providerImport'
+import { importCustomProviderSettingsFromJson, normalizePresetAgent } from './providerImport'
 
 describe('providerImport', () => {
   it('generates profile IDs when creating settings from ordinary JSON', () => {
@@ -54,6 +54,56 @@ describe('providerImport', () => {
       ],
       profiles: [],
     }), [], { deploymentConfig: true })).toThrow('自定义服务商的 id「provider-a」重复')
+  })
+
+  it('rejects imported profiles containing unsupported models', () => {
+    expect(() => importCustomProviderSettingsFromJson(JSON.stringify({
+      profiles: [{ name: '旧模型', provider: 'openai', model: 'dall-e-3' }],
+    }))).toThrow('API 配置「旧模型」包含不支持的模型：dall-e-3')
+
+    expect(() => importCustomProviderSettingsFromJson(JSON.stringify({
+      profiles: [{ name: 'Google Imagen', provider: 'google', model: 'imagen-3.0-generate-002' }],
+    }))).toThrow('API 配置「Google Imagen」包含不支持的模型：imagen-3.0-generate-002')
+  })
+
+  it('validates preset agent textProfileId with unified Agent text model rules', () => {
+    const newApiImagesNonGemini = createDefaultOpenAIProfile({
+      id: 'newapi-img-gpt',
+      provider: 'new-api',
+      apiMode: 'images',
+      baseUrl: 'https://newapi.example.com',
+      model: 'gpt-6.2-sol',
+    })
+    const newApiImagesGemini = createDefaultOpenAIProfile({
+      id: 'newapi-img-gemini',
+      provider: 'new-api',
+      apiMode: 'images',
+      baseUrl: 'https://newapi.example.com',
+      model: 'gemini-4-hydrogen',
+    })
+    const respImageOnly = createDefaultOpenAIProfile({
+      id: 'resp-img-only',
+      provider: 'openai',
+      apiMode: 'responses',
+      model: 'gpt-image-2.6-sunburst',
+    })
+    const respLegacyText = createDefaultOpenAIProfile({
+      id: 'resp-legacy',
+      provider: 'openai',
+      apiMode: 'responses',
+      model: 'gpt-4o',
+    })
+    const profiles = [newApiImagesNonGemini, newApiImagesGemini, respImageOnly, respLegacyText]
+
+    expect(normalizePresetAgent({ apiConfigMode: 'hybrid', textProfileId: 'newapi-img-gemini' }, profiles)).toEqual({
+      apiConfigMode: 'hybrid',
+      textProfileId: 'newapi-img-gemini',
+    })
+    expect(() => normalizePresetAgent({ apiConfigMode: 'hybrid', textProfileId: 'newapi-img-gpt' }, profiles)).toThrow('agent.textProfileId')
+    expect(() => normalizePresetAgent({ apiConfigMode: 'native', textProfileId: 'newapi-img-gemini' }, profiles)).toThrow('agent.textProfileId')
+    expect(() => normalizePresetAgent({ apiConfigMode: 'hybrid', textProfileId: 'resp-img-only' }, profiles)).toThrow('agent.textProfileId')
+    expect(() => normalizePresetAgent({ apiConfigMode: 'native', textProfileId: 'resp-img-only' }, profiles)).toThrow('agent.textProfileId')
+    expect(() => normalizePresetAgent({ apiConfigMode: 'native', textProfileId: 'resp-legacy' }, profiles)).toThrow('agent.textProfileId')
   })
 })
 

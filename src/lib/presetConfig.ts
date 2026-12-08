@@ -49,7 +49,7 @@ export function enforcePresetConfigPolicy(
     ? defaultPresetProfileId ?? presetProfiles[0]?.id ?? settings.activeProfileId
     : settings.activeProfileId
   const agentTextProfileId = presetConfigOnly && (!settings.agentTextProfileId || !profileIds.has(settings.agentTextProfileId))
-    ? presetProfiles.find(isAgentTextApiProfile)?.id ?? null
+    ? presetProfiles.find((profile) => isAgentTextApiProfile(profile, settings.agentApiConfigMode))?.id ?? null
     : settings.agentTextProfileId
   const agentImageProfileId = presetConfigOnly && (!settings.agentImageProfileId || !profileIds.has(settings.agentImageProfileId))
     ? defaultPresetProfileId ?? presetProfiles[0]?.id ?? null

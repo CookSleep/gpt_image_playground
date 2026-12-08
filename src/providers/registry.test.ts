@@ -32,7 +32,7 @@ describe('内置服务商', () => {
     expect(typeof defaultModel === 'function' ? defaultModel('images') : defaultModel).toBe(model)
     expect(adapter.features).toMatchObject({
       modelList: true, codexCli, apiProxy, asyncRecovery, openAICompatible: codexCli,
-      streaming: id === 'openai' || id === 'new-api', responseFormatB64Json: b64, apiModes: id === 'openai' || id === 'new-api' ? ['images', 'responses'] : ['images'],
+      streaming: id === 'openai' || id === 'new-api' || id === 'google', responseFormatB64Json: b64, apiModes: id === 'openai' || id === 'new-api' ? ['images', 'responses'] : ['images'],
     })
     expect(Boolean(adapter.pollAsyncJob)).toBe(asyncRecovery)
   })
@@ -43,6 +43,16 @@ describe('内置服务商', () => {
     expect(typeof adapter.defaults.defaultModel === 'function' && adapter.defaults.defaultModel('responses')).toBe(DEFAULT_RESPONSES_MODEL)
     expect(adapter.features.nativeTransparent('gemini-example-image', 'images')).toBe(false)
     expect(adapter.features.nativeTransparent('gemini-example-image', 'responses')).toBe(true)
+    expect(getProviderAdapter(settings, 'google').features.nativeTransparent('gemini-nano-banana-3', 'images')).toBe(true)
+    expect(getProviderAdapter(settings, 'google').features.nativeTransparent('gemini-3.1-flash-image', 'images')).toBe(false)
+    expect(getProviderAdapter(settings, 'new-api').features.nativeTransparent('gemini-nano-banana-3', 'images')).toBe(true)
+    expect(getProviderAdapter(settings, 'new-api').features.nativeTransparent('gemini-3.1-flash-image', 'images')).toBe(false)
+    expect(getProviderAdapter(settings, 'bytedance').features.nativeTransparent('doubao-seedream-5-5-261028', 'images')).toBe(true)
+    expect(getProviderAdapter(settings, 'xai').features.nativeTransparent('grok-imagine-image-2.1', 'images')).toBe(false)
+    expect(getProviderAdapter(settings, 'fal').features.nativeTransparent('google/nano-banana-3', 'images')).toBe(true)
+    expect(getProviderAdapter(settings, 'fal').features.nativeTransparent('google/nano-banana-2.1', 'images')).toBe(false)
+    expect(getProviderAdapter(settings, 'fal').features.nativeTransparent('bytedance/seedream/v6.0/text-to-image', 'images')).toBe(true)
+    expect(getProviderAdapter(settings, 'fal').features.nativeTransparent('xai/grok-imagine-image/v2.1/text-to-image', 'images')).toBe(false)
   })
 
   it.each([
@@ -103,5 +113,19 @@ describe('自定义服务商', () => {
   it('内置名称优先于导入的同名定义，未知名称明确报错', () => {
     expect(getProviderAdapter({ customProviders: [{ ...definition, id: SUB2API_PROVIDER.id }] }, SUB2API_PROVIDER.id).customProvider).toBe(SUB2API_PROVIDER)
     expect(() => getProviderAdapter(settings, 'constructor')).toThrow('找不到服务商')
+  })
+
+  it('自定义服务商按模板映射和模型家族判定原生透明背景', () => {
+    const withBg: CustomProviderDefinition = {
+      id: 'custom-bg', name: 'With BG', submit: { path: 'image', body: { background: '$params.background' } },
+    }
+    const withoutBg: CustomProviderDefinition = { id: 'custom-nobg', name: 'No BG', submit: { path: 'image' } }
+    const adapterWithBg = getProviderAdapter({ customProviders: [withBg] }, withBg.id)
+    const adapterWithoutBg = getProviderAdapter({ customProviders: [withoutBg] }, withoutBg.id)
+    expect(adapterWithBg.features.nativeTransparent('gemini-nano-banana-3', 'images')).toBe(true)
+    expect(adapterWithBg.features.nativeTransparent('seedream-6.0', 'images')).toBe(true)
+    expect(adapterWithBg.features.nativeTransparent('grok-imagine-image-2.1', 'images')).toBe(false)
+    expect(adapterWithoutBg.features.nativeTransparent('gemini-nano-banana-3', 'images')).toBe(false)
+    expect(adapterWithoutBg.features.nativeTransparent('gpt-image-2.6-sunburst', 'images')).toBe(false)
   })
 })

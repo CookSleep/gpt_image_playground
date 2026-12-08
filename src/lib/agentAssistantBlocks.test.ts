@@ -149,6 +149,26 @@ describe('agent assistant blocks', () => {
     expect(getAgentAssistantBlocks(currentRound, [], [], true).map((block) => block.key)).toEqual(keys)
   })
 
+  it('keeps consecutive Gemini web search and url context calls grouped across gemini_tool and empty signature message items', () => {
+    const currentRound = round({
+      responseOutput: [
+        { type: 'web_search_call', id: 'ws-1', status: 'completed', action: { type: 'search' } },
+        { type: 'gemini_tool_call', id: 'gtc-1', call_id: 'tc-1', toolType: 'GOOGLE_SEARCH_WEB' },
+        { type: 'gemini_tool_response', id: 'gtr-1', call_id: 'tc-1', toolType: 'GOOGLE_SEARCH_WEB' },
+        { type: 'message', id: 'msg-sig-only', content: [{ type: 'output_text', text: '', thoughtSignature: 'sig-only' }] },
+        { type: 'web_search_call', id: 'ws-2', status: 'completed', action: { type: 'open_page' } },
+        { type: 'gemini_tool_call', id: 'gtc-2', call_id: 'tc-2', toolType: 'URL_CONTEXT' },
+        { type: 'gemini_tool_response', id: 'gtr-2', call_id: 'tc-2', toolType: 'URL_CONTEXT' },
+        { type: 'message', id: 'msg-1', content: [{ type: 'output_text', text: '汇总结果' }] },
+      ],
+    })
+
+    const blocks = getAgentAssistantBlocks(currentRound, [], [], true)
+
+    expect(blocks.map((block) => block.type)).toEqual(['web-search', 'text'])
+    expect(blocks[0]).toMatchObject({ type: 'web-search', status: { text: '完成搜索', completed: true } })
+  })
+
   it('appends unmatched tasks and de-duplicates repeated calls and task slots', () => {
     const matchedTask = task('task-matched', { agentToolCallId: 'image-call-1' })
     const unmatchedTask = task('task-unmatched', { agentToolCallId: 'missing-call' })
@@ -279,6 +299,8 @@ describe('agent assistant blocks', () => {
 
     expect(runningBlocks[0]).toMatchObject({ type: 'web-search', status: { text: '正在搜索网页', completed: false } })
     expect(stoppedBlocks[0]).toMatchObject({ type: 'web-search', status: { text: '已停止搜索网页', completed: true } })
+    const erroredBlocks = getAgentAssistantBlocks(round({ status: 'error', error: '网络超时', responseOutput: output }), [], [], false)
+    expect(erroredBlocks[0]).toMatchObject({ type: 'web-search', status: { text: '已中断搜索网页', completed: true } })
   })
 
   it('shows interrupted batch parameter collection as stopped', () => {
@@ -303,5 +325,20 @@ describe('agent assistant blocks', () => {
 
     expect(getAgentAssistantCopyContent('回退文本', mixedBlocks)).toBe('第一段\n\n第二段')
     expect(getAgentAssistantCopyContent('保留原始格式', [{ type: 'text', key: 'text:fallback' }])).toBe('保留原始格式')
+  })
+
+  it('joins mid-message thoughtSignature-split output_text parts without inserting newlines', () => {
+    const currentRound = round({
+      responseOutput: [{
+        type: 'message',
+        content: [
+          { type: 'output_text', text: '这是一句', thoughtSignature: 'sig-mid' },
+          { type: 'output_text', text: '完整的话。' },
+        ],
+      }],
+    })
+    expect(getAgentAssistantBlocks(currentRound, [], [], true)).toEqual([
+      { type: 'text', key: 'text:0:0', content: '这是一句完整的话。' },
+    ])
   })
 })

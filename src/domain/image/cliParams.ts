@@ -2,7 +2,7 @@ import type { ApiProfile, AppSettings, TaskParams } from '../../types'
 import { getCustomProviderDefinition } from '../../providers/profileConfig'
 import { normalizeSeedreamImageSize, SEEDREAM_RESOLUTIONS } from '../../lib/size'
 import { getCustomRequestCapabilities } from './customCapabilities'
-import { getImageModelFamily, getImageModelFields } from './modelCatalog'
+import { getImageModelFamily, getImageModelFieldsForProfile } from './modelCatalog'
 import { getImageParameterPatch, parseCliParameterPatch } from './parameterSchema'
 import { getImageSizeMode, resolveImageSpec, type ImageParameterContext } from './resolveImageSpec'
 
@@ -55,7 +55,7 @@ export function resolveCliParams(
   } else if (sizeMode === 'seedream' && patch.resolution !== undefined && draft.aspect_ratio === 'custom' && patch.aspect_ratio === undefined) {
     patch.aspect_ratio = 'auto'
   }
-  if (args.transparent_output !== undefined && args.background === undefined && getImageModelFields(family).background && !context.agent) {
+  if (args.transparent_output !== undefined && args.background === undefined && getImageModelFieldsForProfile(profile).background && !context.agent) {
     patch.background = patch.transparent_output ? 'transparent' : 'opaque'
   }
 

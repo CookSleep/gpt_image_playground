@@ -6,6 +6,7 @@ import { apiFetch, isTauri } from '../lib/platform'
 import { prependCodexCliSizePrompt } from '../lib/size'
 import { composeMarkupDataUrl, toApiInputImageDataUrl } from '../lib/canvasImage'
 import { isRecord } from '../lib/isRecord'
+import { throwIfAborted } from '../lib/serverSentEvents'
 
 export { IMAGE_MIME_BY_EXTENSION as MIME_MAP } from '../lib/dataUrl'
 
@@ -197,6 +198,14 @@ export function createTimedImageRequest(timeoutSeconds: number, signal?: AbortSi
     signal?.removeEventListener('abort', abort)
   }
   return { controller, timer, dispose }
+}
+
+export function rethrowTimeoutOrAbortError(err: unknown, controller: AbortController, callerSignal?: AbortSignal): never {
+  if (callerSignal?.aborted) throwIfAborted(callerSignal)
+  if (err instanceof Error && err.name === 'AbortError' && controller.signal.aborted && controller.signal.reason instanceof Error) {
+    throw controller.signal.reason
+  }
+  throw err
 }
 
 /** 排除明确与流式无关的状态码后追加提示 */

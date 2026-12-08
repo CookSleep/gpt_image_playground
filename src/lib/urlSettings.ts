@@ -1,7 +1,7 @@
 import type { ApiProfile, AppSettings } from '../types'
 import { supportsResponsesApi } from '../domain/image/modelCatalog'
 import { normalizeCustomProviderDefinitions, validateCustomProviderIds } from '../providers/customProviderSchema'
-import { isBuiltInProvider } from '../providers/providerOptions'
+import { getProfileOptions, isBuiltInProvider } from '../providers/providerOptions'
 import { hasSameProfileTarget, normalizeProfileBaseUrl, normalizeReasoningEffort, normalizeStreamPartialImages, parseProfileQuery } from './defaultApiUrl'
 import {
   DEFAULT_IMAGES_MODEL,
@@ -162,12 +162,15 @@ function buildPresetConfigOnlySettingsFromUrlParams(settings: AppSettings, searc
   if (matched) {
     if (typeof matched.apiKey === 'string') patch.apiKey = matched.apiKey
     if (!apiKeyOnly) {
+      const options = getProfileOptions(targetProfile.provider)
       if (typeof matched.name === 'string' && matched.name.trim()) patch.name = matched.name.trim()
       if (typeof matched.baseUrl === 'string') patch.baseUrl = matched.baseUrl
       if (typeof matched.model === 'string' && matched.model.trim()) patch.model = matched.model.trim()
       if (typeof matched.imageGenerationModel === 'string') patch.imageGenerationModel = matched.imageGenerationModel.trim()
-      if (typeof matched.svgModel === 'string') patch.svgModel = matched.svgModel.trim() || undefined
-      if (matched.svgReasoningEffort !== undefined) patch.svgReasoningEffort = normalizeReasoningEffort(matched.svgReasoningEffort)
+      if (options.supportsSvgModel && typeof matched.svgModel === 'string') patch.svgModel = matched.svgModel.trim() || undefined
+      if (options.supportsSvgOptions && matched.svgReasoningEffort !== undefined) {
+        patch.svgReasoningEffort = normalizeReasoningEffort(matched.svgReasoningEffort)
+      }
       if (typeof matched.showInModelList === 'boolean') patch.showInModelList = matched.showInModelList
       if (typeof matched.timeout === 'number' && Number.isFinite(matched.timeout)) patch.timeout = matched.timeout
       if (typeof matched.apiProxy === 'boolean') patch.apiProxy = matched.apiProxy
@@ -178,9 +181,15 @@ function buildPresetConfigOnlySettingsFromUrlParams(settings: AppSettings, searc
       if (targetProfile.provider !== 'fal' && typeof matched.codexCli === 'boolean') patch.codexCli = matched.codexCli
       if (supportsResponses) {
         if (matched.apiMode === 'images' || matched.apiMode === 'responses') patch.apiMode = matched.apiMode
-        if (matched.reasoningEffort !== undefined) patch.reasoningEffort = normalizeReasoningEffort(matched.reasoningEffort)
-        if (typeof matched.streamImages === 'boolean') patch.streamImages = matched.streamImages
-        if (matched.streamPartialImages !== undefined) patch.streamPartialImages = normalizeStreamPartialImages(matched.streamPartialImages)
+      }
+      if (options.reasoningEffort && matched.reasoningEffort !== undefined) {
+        patch.reasoningEffort = normalizeReasoningEffort(matched.reasoningEffort)
+      }
+      if (options.streaming && typeof matched.streamImages === 'boolean') {
+        patch.streamImages = matched.streamImages
+      }
+      if (options.streamPartialImages && matched.streamPartialImages !== undefined) {
+        patch.streamPartialImages = normalizeStreamPartialImages(matched.streamPartialImages)
       }
     }
   }
@@ -295,6 +304,8 @@ function buildRegularSettingsFromUrlParams(current: AppSettings, searchParams: U
   if (target) return updateProfile(target.id, { ...normalizeApiProfile(profile), isDefault: target.isDefault })
   return mergeUrlSettings(settings, ensureUrlSettingsProfileIds({ profiles: [profile] }, settings, patch), patch)
 }
+
+export { getProfileUnsupportedModelWarnings, type UnsupportedProfileModelWarning } from './modelSupportHelpers'
 
 export function buildSettingsFromUrlParams(currentSettings: Partial<AppSettings> | unknown, searchParams: URLSearchParams): Partial<AppSettings> {
   const current = normalizeSettings(currentSettings)

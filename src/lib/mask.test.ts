@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  alphaMaskToBinaryMaskPixels,
   assertUsableMaskCoverage,
   classifyMaskAlpha,
   orderInputImagesForMask,
@@ -73,5 +74,17 @@ describe('assertUsableMaskCoverage', () => {
 
   it('allows full masks so the UI can confirm before submit', () => {
     expect(() => assertUsableMaskCoverage('full')).not.toThrow()
+  })
+})
+
+describe('alphaMaskToBinaryMaskPixels', () => {
+  it('converts alpha < 255 to opaque white and alpha === 255 to opaque black', () => {
+    const pixels = alphaMaskToBinaryMaskPixels(alphaImageData([255, 0, 128, 254]))
+    expect(Array.from(pixels)).toEqual([
+      0, 0, 0, 255,
+      255, 255, 255, 255,
+      255, 255, 255, 255,
+      255, 255, 255, 255,
+    ])
   })
 })

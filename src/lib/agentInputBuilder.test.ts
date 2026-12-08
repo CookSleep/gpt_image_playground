@@ -477,4 +477,32 @@ describe('agent input builder', () => {
     expect(input[input.length - 2]).toEqual(functionOutput)
     expect(JSON.stringify(input[input.length - 1])).toContain('Tool-call budget: 2/2 used.')
   })
+
+  it('appends an assistant transition message after a completed round ending with function_call_output', async () => {
+    const first = round('round-1', 1, {
+      outputTaskIds: ['task-1'],
+      responseOutput: [
+        { type: 'function_call', name: 'generate_image', call_id: 'call-1', arguments: '{"id":"cat","prompt":"cat"}' },
+        { type: 'function_call_output', call_id: 'call-1', output: '{"id":"cat","status":"done"}' },
+      ],
+    })
+    const second = round('round-2', 2, { parentRoundId: first.id, status: 'running', finishedAt: null })
+    const input = await buildAgentApiInput({
+      conversation: conversation([first, second], [
+        message(first, '画猫'),
+        message(second, '再画狗'),
+      ]),
+      currentRound: second,
+      tasks: [task('task-1', { prompt: 'cat', outputImages: ['img-1'] })],
+      loadImage: async (id) => `data:${id}`,
+    })
+    expect(input[input.length - 2]).toEqual({
+      role: 'assistant',
+      content: [{ type: 'output_text', text: '已完成当前工具调用。' }],
+    })
+    expect(input[input.length - 1]).toEqual({
+      role: 'user',
+      content: [{ type: 'input_text', text: '再画狗' }],
+    })
+  })
 })

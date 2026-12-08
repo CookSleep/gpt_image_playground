@@ -3,7 +3,13 @@ import { listen } from '@tauri-apps/api/event'
 import type { ApiProfile, AppSettings, InputImage, TaskParams, TaskRecord } from '../types'
 import { isRecord } from './isRecord'
 import { useSettingsDataTransfer } from './dataProgress'
-import { parseCliParameterPatch, getInputImageProfile, resolveCliParams } from '../domain/image'
+import { getUnsupportedModelReason, parseCliParameterPatch, getInputImageProfile, partitionSupportedModels, resolveCliParams } from '../domain/image'
+import {
+  getImageProfileUnsupportedReason,
+  getProfileModelListCheckRole,
+  getProfileUnsupportedModelWarnings,
+  type UnsupportedProfileModelWarning,
+} from './modelSupportHelpers'
 import {
   createDefaultOpenAIProfile,
   getCustomProviderDefinition,
@@ -148,8 +154,11 @@ async function generateImage(requestId: number, args: Record<string, unknown>): 
   const state = useStore.getState()
   const settings = normalizeSettings(state.settings)
   const profile = getActiveApiProfile(settings)
-  const profileError = validateApiProfile(profile)
+  const customProvider = getCustomProviderDefinition(settings, profile.provider)
+  const profileError = validateApiProfile(profile, customProvider)
   if (profileError) throw new Error(`应用启用的 API 配置不完整：${profileError}`)
+  const unsupportedReason = getImageProfileUnsupportedReason(profile, { customProvider })
+  if (unsupportedReason) throw new Error(unsupportedReason)
   if (state.batchProgress) throw new Error('应用正在批量提交任务，请等它完成后再试')
 
   const references = Array.isArray(args.reference_images) ? args.reference_images : []
@@ -289,13 +298,14 @@ function describeParameters(args: Record<string, unknown>) {
         models: (models as string[]).map((model) => {
           const resolved = resolveApiProfileModel(profile, model, provider)
           const result = resolveCliParams(args, settings, resolved, draft, context, patch)
+          const unavailableReason = result.error
           const spec = result.spec
           const keys = Object.keys(spec.controls) as Array<keyof TaskParams>
           const maskReason = spec.output.maskDisabledReason
           const urlPositions = [...spec.output.urlSlots ?? []].filter((idx) => idx < spec.output.inputImageLimit).map((idx) => idx + 1)
           return {
             model, size_mode: spec.sizePolicy.mode,
-            ...(result.error ? { unavailable_reason: result.error } : {}),
+            ...(unavailableReason ? { unavailable_reason: unavailableReason } : {}),
             parameters: Object.fromEntries(keys.map((key) => {
               const control = spec.controls[key]
               const value = result.explicitError && args[key] !== undefined ? result.patch[key] : spec.params[key]
@@ -386,7 +396,8 @@ async function fetchProfileModels(args: Record<string, unknown>) {
   const append = args.append === true
   if (append && isPresetProfileLocked(profile.id)) throw new Error('这个预置的 API 配置已锁定，无法追加模型')
 
-  const mapping = getCustomProviderDefinition(settings, profile.provider)?.modelList
+  const customProvider = getCustomProviderDefinition(settings, profile.provider)
+  const mapping = customProvider?.modelList
   let catalog: string[]
   try {
     catalog = await fetchProviderModels(profile, shouldUseApiProxy(profile.apiProxy), AbortSignal.timeout(profile.timeout * 1000), mapping)
@@ -394,24 +405,48 @@ async function fetchProfileModels(args: Record<string, unknown>) {
     console.warn('获取模型列表失败', err)
     throw err
   }
-  let models = catalog
+  const { supported, unsupported } = partitionSupportedModels(profile, catalog, { role: getProfileModelListCheckRole(profile), customProvider })
+  let models = supported
   if (append) {
     if (useSettingsDataTransfer.getState().mode) {
       throw new Error('应用正在同步或导入导出数据，请稍后再试')
     }
     const latest = getSettings()
-    const currentMapping = getCustomProviderDefinition(latest, profile.provider)?.modelList
+    const currentCustomProvider = getCustomProviderDefinition(latest, profile.provider)
+    const currentMapping = currentCustomProvider?.modelList
     const current = latest.profiles.find((item) => item.id === id)
     if (!current || !isSameModelListConnection({ ...profile, modelList: mapping }, { ...current, modelList: currentMapping })) {
       throw new Error('API 配置已更改，请重新获取模型列表')
     }
-    const selected = args.models ?? catalog
+    const selected = args.models ?? supported
     const available = new Set(catalog)
-    if (!Array.isArray(selected) || selected.some((model) => !available.has(model))) throw new Error('指定的模型不在供应商返回的列表中')
-    models = splitModelList([current.model, ...selected].join(','))
+    if (!Array.isArray(selected) || selected.some((model) => typeof model !== 'string' || !available.has(model))) {
+      throw new Error('指定的模型不在供应商返回的列表中')
+    }
+    const currentRole = getProfileModelListCheckRole(current)
+    const checked = partitionSupportedModels(current, selected as string[], { role: currentRole, customProvider: currentCustomProvider })
+    if (checked.unsupported.length) {
+      const detail = checked.unsupported.map((item) => `${item.model}（${item.reason}）`).join('、')
+      throw new Error(`指定的模型不受支持：${detail}`)
+    }
+    const existingSupported = partitionSupportedModels(current, splitModelList(current.model), { role: currentRole, customProvider: currentCustomProvider }).supported
+    models = splitModelList([...existingSupported, ...checked.supported].join(','))
+    if (!checked.supported.length || !models.length) {
+      throw new Error('没有可追加的受支持模型')
+    }
     saveApiProfile({ id, profile: { model: models.join(', ') } })
   }
-  return { text: models.join('\n'), data: { profile_id: id, models } }
+  const lines = [
+    ...models,
+    ...(unsupported.length
+      ? [
+          ...(models.length ? [''] : []),
+          '以下不支持的模型已过滤：',
+          ...unsupported.map((item) => `${item.model}（${item.reason}）`),
+        ]
+      : []),
+  ]
+  return { text: lines.join('\n'), data: { profile_id: id, models, unsupported_models: unsupported } }
 }
 
 function saveApiProfile(args: Record<string, unknown>) {
@@ -435,8 +470,42 @@ function saveApiProfile(args: Record<string, unknown>) {
   if (!builtinAdapters.has(provider) && !customProvider) throw new Error(`没有这个服务商：${provider}`)
   const switched = provider === base.provider ? base : switchApiProfileProvider(base, provider, customProvider ?? undefined)
   const profile = { ...switched, ...fields, provider } as ApiProfile
-  if (fields.selectedModel !== undefined && !splitModelList(profile.model).includes(String(fields.selectedModel))) {
-    throw new Error(`selectedModel 必须是这个配置的模型之一：${splitModelList(profile.model).join('、')}`)
+  const changedTarget = fields.provider !== undefined || fields.apiMode !== undefined
+  if ((fields.model !== undefined || changedTarget) && typeof profile.model !== 'string') {
+    throw new Error('model 必须是字符串')
+  }
+  const checkedFields = new Set<UnsupportedProfileModelWarning['field']>([
+    ...(fields.model !== undefined || changedTarget ? ['model' as const] : []),
+    ...(fields.imageGenerationModel !== undefined || (changedTarget && profile.apiMode === 'responses') ? ['imageGenerationModel' as const] : []),
+    ...(fields.svgModel !== undefined || changedTarget ? ['svgModel' as const] : []),
+  ])
+  if (checkedFields.size) {
+    const profileToCheck: ApiProfile = {
+      ...profile,
+      model: typeof profile.model === 'string' ? profile.model : '',
+      imageGenerationModel: typeof profile.imageGenerationModel === 'string' ? profile.imageGenerationModel : '',
+      svgModel: typeof profile.svgModel === 'string' ? profile.svgModel : undefined,
+    }
+    const warnings = getProfileUnsupportedModelWarnings(profileToCheck, customProvider, {
+      checkImageGenerationModel: fields.imageGenerationModel !== undefined || profile.apiMode === 'responses',
+    }).filter((item) => checkedFields.has(item.field))
+    if (warnings.length) {
+      const firstField = warnings[0].field
+      const detail = warnings
+        .filter((item) => item.field === firstField)
+        .map((item) => `${item.model}（${item.reason}）`)
+        .join('、')
+      throw new Error(firstField === 'model' ? `model 包含不支持的模型：${detail}` : `${firstField} 不受支持：${detail}`)
+    }
+  }
+  if (fields.selectedModel !== undefined) {
+    const selected = String(fields.selectedModel)
+    const models = splitModelList(profile.model)
+    if (!models.includes(selected)) {
+      throw new Error(`selectedModel 必须是这个配置的模型之一：${models.join('、')}`)
+    }
+    const selectedReason = getUnsupportedModelReason(profile, selected, { role: getProfileModelListCheckRole(profile), customProvider })
+    if (selectedReason) throw new Error(`selectedModel 不受支持：${selected}（${selectedReason}）`)
   }
 
   const activate = args.activate === true || (!existing && args.activate !== false)

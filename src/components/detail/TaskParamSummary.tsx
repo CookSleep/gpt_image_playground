@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { TaskParams, TaskRecord } from '../../types'
-import { IMAGE_PARAMETER_SCHEMA as schema, formatParameterOptionLabel, getImageModelFamily, getImageModelFields, supportsOutputCompression } from '../../domain/image'
+import { IMAGE_PARAMETER_SCHEMA as schema, formatParameterOptionLabel, getImageModelFieldsForProfile, supportsOutputCompression } from '../../domain/image'
 import { getImageActualParams } from '../../lib/imageActualParams'
 import { DetailParamValue, supportsTaskParam } from '../../lib/paramDisplay'
 import type { getTaskOutputSlots } from '../../lib/taskState'
@@ -24,8 +24,7 @@ interface ParamCard {
 export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }: TaskParamSummaryProps) {
   const settings = useStore((s) => s.settings)
   const params = task.params
-  const family = getImageModelFamily({ provider: task.apiProvider ?? 'openai', apiMode: task.apiMode ?? 'images', model: task.apiModel ?? '' })
-  const fields = getImageModelFields(family)
+  const fields = getImageModelFieldsForProfile({ provider: task.apiProvider ?? 'openai', apiMode: task.apiMode ?? 'images', model: task.apiModel ?? '' })
   const snapshot = slot?.imageId ? task.actualParamsByImage?.[slot.imageId] ?? task.actualParams
     : slot?.remoteOutput ? slot.remoteOutput.actualParams ?? {} : task.actualParams
   const actual = getImageActualParams(task, imageSize, snapshot)
@@ -94,6 +93,11 @@ export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }:
     {
       label: '审核', visible: fields.moderation && task.apiProvider !== 'fal' && (supportsTaskParam(task, 'moderation') || actual.moderation !== undefined),
       value: responseValue('moderation'),
+    },
+    {
+      label: schema.safety_tolerance.label,
+      visible: Boolean(fields.safety_tolerance) && supportsTaskParam(task, 'safety_tolerance') && Boolean(params.safety_tolerance),
+      value: textValue(params.safety_tolerance),
     },
     {
       label: schema.n.label, visible: !isAgentTask,

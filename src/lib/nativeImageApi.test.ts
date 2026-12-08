@@ -9,6 +9,7 @@ import {
   normalizeParamsForSettings,
 } from '../domain/image'
 import { isProfileApiProxyEligible, prepareSettingsForCommit } from './settingsActions'
+import * as canvasImage from './canvasImage'
 
 const EXAMPLE_PROVIDER: CustomProviderDefinition = {
   id: 'custom-example',
@@ -149,11 +150,14 @@ describe('图像模型配置和参数', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it.each(['google', 'xai'])('官方服务商 %s 可以切换、导出和恢复', (provider) => {
+  it.each([
+    ['google', 'api', true],
+    ['xai', 'local', false],
+  ] as const)('官方服务商 %s 可以切换、导出和恢复', (provider, transparentBackgroundMethod, streamImages) => {
     const profile = switchApiProfileProvider(createDefaultOpenAIProfile(), provider)
     const config = prepareSettingsForCommit(settings(profile))
     const restored = importCustomProviderSettingsFromJson(JSON.stringify({ profiles: config.profiles, customProviders: [] }))
-    expect(restored.profiles[0]).toMatchObject({ provider, model: profile.model, baseUrl: profile.baseUrl, transparentBackgroundMethod: 'local', apiMode: 'images' })
+    expect(restored.profiles[0]).toMatchObject({ provider, model: profile.model, baseUrl: profile.baseUrl, transparentBackgroundMethod, streamImages, apiMode: 'images' })
   })
 
   it.each([
@@ -208,13 +212,13 @@ describe('New API 混合模型配置', () => {
     expect(result.images).toHaveLength(2)
     expect(fetch).toHaveBeenCalledTimes(2)
     for (const [url, init] of fetch.mock.calls) {
-      expect(url).toBe('https://example.com/gateway/v1beta/models/gemini-3.1-flash-image:generateContent')
+      expect(url).toBe('https://example.com/gateway/v1beta/models/gemini-3.1-flash-image:streamGenerateContent?alt=sse')
       expect(init?.headers).toMatchObject({ 'x-goog-api-key': 'test-key' })
       const body = JSON.parse(String(init?.body))
       const text = imagePromptHints ? '生成图像：\n画猫\n请使用 google:search 搜索相关信息。\n请使用 google:image_search 搜索图片，作为生成图像的参考。' : '画猫'
       expect(body.contents[0].parts[0]).toEqual({ text })
       expect(body.contents[0].parts.slice(1)).toEqual(Array(14).fill({ inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' } }))
-      expect(body.generationConfig).toEqual({ imageConfig: { imageSize: '512', aspectRatio: '16:9' }, responseModalities: ['IMAGE'], thinkingConfig: { thinkingLevel: 'HIGH' } })
+      expect(body.generationConfig).toEqual({ imageConfig: { imageSize: '512', aspectRatio: '16:9' }, responseModalities: ['IMAGE'], thinkingConfig: { thinkingLevel: 'HIGH', includeThoughts: true } })
       expect(body.tools).toEqual([{ googleSearch: { searchTypes: { webSearch: {}, imageSearch: {} } } }])
       expect(body).not.toHaveProperty('response_format')
     }
@@ -269,16 +273,101 @@ describe('Google 单次生成', () => {
     expect(result.images).toEqual(['data:image/jpeg;base64,aW1hZ2U='])
   })
 
-  it('Gemini 2.5 不发送 imageSize，自动比例不传 aspectRatio', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ candidates: [{ content: { parts: [{ inline_data: { mime_type: 'image/png', data: 'aW1hZ2U=' } }] } }] }))
-    const result = await callImageApi({ settings: settings({ provider: 'google', model: 'gemini-2.5-flash-image' }), prompt: '猫', params: { ...DEFAULT_PARAMS, resolution: '1K' }, inputImageDataUrls: [] })
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).generationConfig.imageConfig).toEqual({})
-    expect(result.actualParamsList?.[0]).not.toHaveProperty('resolution')
+  it('拒绝过旧的 Gemini 2.5 图像模型', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+    await expect(callImageApi({ settings: settings({ provider: 'google', model: 'gemini-2.5-flash-image' }), prompt: '猫', params: DEFAULT_PARAMS, inputImageDataUrls: [] })).rejects.toThrow('仅支持 Gemini 3（Nano Banana Pro / 2 / 3）及以上图像模型')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('Nano Banana 3 支持原生透明背景、硬遮罩编辑、原生分层 SVG 与流式思考草图预览', async () => {
+    const binaryMask = 'data:image/png;base64,YmluYXJ5bWFzaw=='
+    const maskSpy = vi.spyOn(canvasImage, 'alphaMaskToBinaryPngDataUrl').mockResolvedValue(binaryMask)
+    const sseChunks = [
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, inlineData: { mimeType: 'image/png', data: 'ZHJhZnQx' } }] } }] })}\n\n`,
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'ZmluYWw=' } }] }, groundingMetadata: { groundingChunks: [{ web: { uri: 'https://example.com', title: 'Example' } }] } }] })}\n\n`,
+    ]
+    const sseResponse = new Response(new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder()
+        for (const chunk of sseChunks) controller.enqueue(encoder.encode(chunk))
+        controller.close()
+      },
+    }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+    const svgResponse = json({
+      candidates: [{ content: { parts: [
+        { inlineData: { mimeType: 'image/png', data: 'cHJldmlldw==' } },
+        { inlineData: { mimeType: 'image/svg+xml', data: 'PHN2Zz48L3N2Zz4=' } },
+      ] } }],
+    })
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(sseResponse)
+      .mockResolvedValueOnce(svgResponse)
+
+    const partials: Array<{ image: string; partialImageIndex?: number; requestIndex?: number }> = []
+    const streamResult = await callImageApi({
+      settings: settings({ provider: 'google', model: 'gemini-nano-banana-3', streamImages: true, transparentBackgroundMethod: 'api', baseUrl: 'https://generativelanguage.googleapis.com/v1beta' }),
+      prompt: '局部重绘',
+      params: { ...DEFAULT_PARAMS, background: 'transparent', resolution: '8K', aspect_ratio: '16:9' },
+      inputImageDataUrls: [PNG, 'data:image/jpeg;base64,/9j/cmVmMg=='],
+      maskDataUrl: 'data:image/png;base64,YWxwaGFtYXNr',
+      onPartialImage: (partial) => partials.push(partial),
+    })
+
+    expect(maskSpy).toHaveBeenCalledWith('data:image/png;base64,YWxwaGFtYXNr')
+    expect(fetchMock.mock.calls[0][0]).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:streamGenerateContent?alt=sse')
+    const streamBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body))
+    expect(streamBody.generationConfig).toEqual({
+      responseModalities: ['IMAGE'],
+      imageConfig: { aspectRatio: '16:9', imageSize: '8K', background: 'TRANSPARENT' },
+      thinkingConfig: { includeThoughts: true },
+    })
+    expect(streamBody.contents[0].parts).toEqual([
+      { text: '生成图像：\n局部重绘' },
+      { inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' }, imageMetadata: { referenceType: 'BASE_IMAGE' } },
+      { inlineData: { mimeType: 'image/png', data: 'YmluYXJ5bWFzaw==' }, imageMetadata: { referenceType: 'MASK' } },
+      { inlineData: { mimeType: 'image/jpeg', data: '/9j/cmVmMg==' } },
+    ])
+    expect(partials).toEqual([{ image: 'data:image/png;base64,ZHJhZnQx', partialImageIndex: 0, requestIndex: 0 }])
+    expect(streamResult.images).toEqual(['data:image/png;base64,ZmluYWw='])
+    expect(streamResult.searchGrounding).toEqual([{ sources: [{ uri: 'https://example.com', title: 'Example' }] }])
+
+    const svgResult = await callImageApi({
+      settings: settings({ provider: 'google', model: 'gemini-nano-banana-3', streamImages: true, transparentBackgroundMethod: 'api', baseUrl: 'https://generativelanguage.googleapis.com/v1beta' }),
+      prompt: '图标',
+      params: { ...DEFAULT_PARAMS, output_format: 'svg', background: 'transparent', google_search: true, image_search: true },
+      inputImageDataUrls: [],
+    })
+    expect(fetchMock.mock.calls[1][0]).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent')
+    const svgBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body))
+    expect(svgBody.tools).toBeUndefined()
+    expect(svgBody.generationConfig).toEqual({
+      responseModalities: ['IMAGE'],
+      imageConfig: { imageSize: '1K', task: 'SVG_LAYERING' },
+    })
+    expect(svgResult.images).toEqual(['data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='])
+    expect(svgResult.actualParamsList?.[0]).toMatchObject({ output_format: 'svg' })
+  })
+
+  it('Nano Banana 3 并发多图使用硬遮罩时只转换一次二值遮罩', async () => {
+    const maskSpy = vi.spyOn(canvasImage, 'alphaMaskToBinaryPngDataUrl').mockResolvedValue('data:image/png;base64,YmluYXJ5')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({
+      candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'ZmluYWw=' } }] } }],
+    }))
+    const result = await callImageApi({
+      settings: settings({ provider: 'google', model: 'gemini-nano-banana-3', streamImages: false }),
+      prompt: '重绘',
+      params: { ...DEFAULT_PARAMS, n: 2 },
+      inputImageDataUrls: [PNG],
+      maskDataUrl: 'data:image/png;base64,YWxwaGE=',
+    })
+    expect(maskSpy).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(result.images).toHaveLength(2)
   })
 
   it('没有图片时保留拦截原因和原始响应', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ promptFeedback: { blockReason: 'SAFETY' } }))
-    await expect(callImageApi({ settings: settings({ provider: 'google' }), prompt: '猫', params: DEFAULT_PARAMS, inputImageDataUrls: [] })).rejects.toMatchObject({ message: '接口未返回图片：SAFETY', rawResponsePayload: expect.stringContaining('SAFETY') })
+    await expect(callImageApi({ settings: settings({ provider: 'google', model: 'gemini-nano-banana-3' }), prompt: '猫', params: DEFAULT_PARAMS, inputImageDataUrls: [] })).rejects.toMatchObject({ message: '接口未返回图片：SAFETY', rawResponsePayload: expect.stringContaining('SAFETY') })
   })
 
   it('多张拆分独立请求，保留全部返回图片和部分失败信息', async () => {
@@ -408,9 +497,13 @@ describe('OpenAI Images 模型适配', () => {
     expect(body.image).toEqual({ type: 'image_url', url: PNG })
   })
 
-  it.each(['google', 'xai', 'openai'])('%s 拒绝不支持的遮罩编辑', async (provider) => {
+  it.each([
+    ['google', 'gemini-3.1-flash-image'],
+    ['xai', 'grok-imagine-image-2.0'],
+    ['openai', 'gemini-3.1-flash-image'],
+  ])('%s 拒绝不支持的遮罩编辑', async (provider, model) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
-    await expect(callImageApi({ settings: settings({ provider, model: 'gemini-3.1-flash-image' }), prompt: '猫', params: DEFAULT_PARAMS, inputImageDataUrls: [PNG], maskDataUrl: PNG })).rejects.toThrow('不支持遮罩编辑')
+    await expect(callImageApi({ settings: settings({ provider, model }), prompt: '猫', params: DEFAULT_PARAMS, inputImageDataUrls: [PNG], maskDataUrl: PNG })).rejects.toThrow('不支持遮罩编辑')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
@@ -477,7 +570,7 @@ describe('异步任务和自定义多模型映射', () => {
 
   it.each([
     ['openai', 'gemini-nano-banana-example', 'v1'],
-    ['bytedance', 'doubao-seedream-4-0', 'v3'],
+    ['bytedance', 'doubao-seedream-5-5-261028', 'v3'],
   ])('%s 提交、轮询和恢复使用同一 API 版本', async (provider, model, version) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(json({ data: [{ task_id: 'task/1', status: 'submitted' }] }))
@@ -523,5 +616,108 @@ describe('异步任务和自定义多模型映射', () => {
       .mockResolvedValueOnce(json({ data: [{ task_id: 'failed-task' }] }))
       .mockResolvedValueOnce(json({ data: { status: 'failed', error: { message: '额度不足' } } }))
     await expect(callImageApi({ settings: settings({ model: 'gemini-nano-banana-example' }), prompt: '猫', params: DEFAULT_PARAMS, inputImageDataUrls: [] })).rejects.toThrow('额度不足')
+  })
+
+  it('Google 流式响应不被早期 FINISH_REASON_UNSPECIFIED 锁死，且非流式未出图会剥离思考图 Base64', async () => {
+    const sse = new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder()
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({
+          candidates: [{ finishReason: 'FINISH_REASON_UNSPECIFIED', content: { parts: [{ thought: true, inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' } }] } }],
+        })}\n\n`))
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({
+          candidates: [{ finish_reason: 'IMAGE_SAFETY' }],
+        })}\n\n`))
+        controller.close()
+      },
+    })
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
+      .mockResolvedValueOnce(json({
+        prompt_feedback: { block_reason: 'SAFETY' },
+        candidates: [{
+          finish_reason: 'SAFETY',
+          content: { parts: [{ thought: true, inline_data: { mime_type: 'image/png', data: 'VERY_LARGE_BASE64_PAYLOAD' } }] },
+        }],
+      }))
+
+    await expect(callImageApi({
+      settings: settings({ provider: 'google', model: 'gemini-nano-banana-3', streamImages: true }),
+      prompt: '猫',
+      params: DEFAULT_PARAMS,
+      inputImageDataUrls: [],
+    })).rejects.toThrow('接口未返回图片：IMAGE_SAFETY')
+
+    let caught: (Error & { rawResponsePayload?: string }) | undefined
+    try {
+      await callImageApi({
+        settings: settings({ provider: 'google', model: 'gemini-nano-banana-3', streamImages: false }),
+        prompt: '猫',
+        params: DEFAULT_PARAMS,
+        inputImageDataUrls: [],
+      })
+    } catch (err) {
+      caught = err as Error & { rawResponsePayload?: string }
+    }
+    expect(caught?.message).toBe('接口未返回图片：SAFETY')
+    expect(caught?.rawResponsePayload).not.toContain('VERY_LARGE_BASE64_PAYLOAD')
+    expect(caught?.rawResponsePayload).toContain('"omitted": true')
+  })
+
+  it('Google 流式生图合并去重多 chunk 的 groundingMetadata 并兼容 status 错误事件', async () => {
+    const makeSse = (chunks: unknown[]) => new Response(new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder()
+        for (const chunk of chunks) {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`))
+        }
+        controller.close()
+      },
+    }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(makeSse([
+        {
+          candidates: [{
+            groundingMetadata: {
+              searchEntryPoint: { renderedContent: '<div>suggestion</div>' },
+              groundingChunks: [{ web: { uri: 'https://a.example.com', title: 'A' } }],
+            },
+            content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' } }] },
+          }],
+        },
+        {
+          candidates: [{
+            finishReason: 'STOP',
+            groundingMetadata: {
+              searchEntryPoint: { renderedContent: '<div>suggestion</div>' },
+              groundingChunks: [
+                { web: { uri: 'https://a.example.com', title: 'A' } },
+                { web: { uri: 'https://b.example.com', title: 'B' } },
+              ],
+            },
+          }],
+        },
+      ]))
+      .mockResolvedValueOnce(makeSse([{ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: '' } }]))
+
+    const ok = await callImageApi({
+      settings: settings({ provider: 'google', model: 'gemini-nano-banana-3', streamImages: true }),
+      prompt: '猫',
+      params: { ...DEFAULT_PARAMS, google_search: true },
+      inputImageDataUrls: [],
+    })
+    expect(ok.searchGrounding).toHaveLength(1)
+    expect(ok.searchGrounding?.[0].sources.map((s) => s.uri)).toEqual([
+      'https://a.example.com',
+      'https://b.example.com',
+    ])
+
+    await expect(callImageApi({
+      settings: settings({ provider: 'google', model: 'gemini-nano-banana-3', streamImages: true }),
+      prompt: '猫',
+      params: DEFAULT_PARAMS,
+      inputImageDataUrls: [],
+    })).rejects.toThrow('RESOURCE_EXHAUSTED')
   })
 })

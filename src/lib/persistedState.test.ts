@@ -163,6 +163,38 @@ describe('persisted state codec', () => {
     expect(migratePersistedState('invalid', 1)).toBe('invalid')
   })
 
+  it('migrates Google streamImages and transparentBackgroundMethod defaults only for persisted versions < 3', () => {
+    const raw = {
+      settings: {
+        profiles: [
+          { id: 'g', provider: 'google', streamImages: false, transparentBackgroundMethod: 'local' },
+          {
+            id: 'o',
+            provider: 'openai',
+            streamImages: false,
+            transparentBackgroundMethod: 'local',
+            providerDrafts: { google: { streamImages: false, transparentBackgroundMethod: 'local' } },
+          },
+        ],
+      },
+      previousPresetConfig: {
+        profiles: [
+          { id: 'g', provider: 'google', streamImages: false, transparentBackgroundMethod: 'local' },
+        ],
+      },
+    }
+    const migrated = migratePersistedState(raw, 2) as typeof raw
+    expect(migrated.settings.profiles[0]).toMatchObject({ streamImages: true, transparentBackgroundMethod: 'api' })
+    expect(migrated.settings.profiles[1]).toMatchObject({ streamImages: false, transparentBackgroundMethod: 'local' })
+    expect(migrated.settings.profiles[1].providerDrafts?.google).toMatchObject({ streamImages: true, transparentBackgroundMethod: 'api' })
+    expect(migrated.previousPresetConfig.profiles[0]).toMatchObject({ streamImages: true, transparentBackgroundMethod: 'api' })
+
+    const current = migratePersistedState(raw, 3) as typeof raw
+    expect(current.settings.profiles[0]).toMatchObject({ streamImages: false, transparentBackgroundMethod: 'local' })
+    expect(current.settings.profiles[1].providerDrafts?.google).toMatchObject({ streamImages: false, transparentBackgroundMethod: 'local' })
+    expect(current.previousPresetConfig.profiles[0]).toMatchObject({ streamImages: false, transparentBackgroundMethod: 'local' })
+  })
+
   it('normalizes legacy conversations, active ID, and top-level Agent draft fallback', () => {
     const result = normalizePersistedState({
       settings: DEFAULT_SETTINGS,

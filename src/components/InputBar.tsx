@@ -1,8 +1,9 @@
 import { useRef, useEffect, useCallback, useState, useMemo, useLayoutEffect } from 'react'
 import { useStore, submitTask, submitAgentMessage, stopAgentResponse } from '../store'
-import { getInputImageProfile, resolveImageSpec } from '../domain/image'
-import { createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile } from '../store/settingsSchema'
-import { getApiProfileModelGroups } from '../providers/profileConfig'
+import { getInputImageProfile, isAgentTextModel, resolveImageSpec } from '../domain/image'
+import { createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile } from '../store/settingsSchema'
+import { getApiProfileModelGroups, getCustomProviderDefinition, resolveApiProfileModel } from '../providers/profileConfig'
+import { getAgentTextModelUnsupportedReason, getHybridPreferredImageModel, getImageProfileUnsupportedReason } from '../lib/modelSupportHelpers'
 import { getInputImageUrls } from '../lib/inputImages'
 import { splitBatchPrompts } from '../lib/batchPrompts'
 import { suppressGlobalClicks } from '../lib/clickSuppression'
@@ -128,6 +129,22 @@ export default function InputBar() {
   const visibleModelGroups = useMemo(() => (
     getApiProfileModelGroups(settings, activeProfile.id, canSwitchProfile)
   ), [settings, activeProfile.id, canSwitchProfile])
+  const getModelUnsupportedReason = useCallback((profileId: string, model: string) => {
+    const profile = settings.profiles.find((item) => item.id === profileId)
+    if (!profile) return null
+    const customProvider = getCustomProviderDefinition(settings, profile.provider)
+    if (appMode === 'agent' && settings.agentApiConfigMode !== 'hybrid') {
+      return getAgentTextModelUnsupportedReason(profile, model, settings.agentApiConfigMode, customProvider)
+    }
+    const resolved = resolveApiProfileModel(profile, model, customProvider)
+    const reason = getImageProfileUnsupportedReason(resolved, { customProvider })
+    if (reason) return reason
+    if (appMode === 'agent' && settings.agentApiConfigMode === 'hybrid'
+      && isAgentTextModel(model) && getHybridPreferredImageModel(profile, customProvider)) {
+      return '当前配置已包含图像模型，混合模式将优先使用图像模型'
+    }
+    return null
+  }, [settings, appMode])
   const handleModelChange = useCallback((model: string) => {
     // 临时复用其他配置时只切换本次复用的模型，不改动该配置记住的选择
     if (isTemporarilyReusedProfile) {
@@ -164,6 +181,26 @@ export default function InputBar() {
   const imageSpec = useMemo(() => resolveImageSpec(effectiveSettings, activeProfile, params, {
     inputImageCount: inputImages.length, inputImageUrls: appMode === 'gallery' ? getInputImageUrls(inputImages, imageSourceUrls) : undefined, hasMask, agent: appMode === 'agent', formatPolicy: 'draft',
   }), [effectiveSettings, activeProfile, params, inputImages, imageSourceUrls, hasMask, appMode])
+  const unsupportedModelReason = useMemo(() => {
+    if (appMode !== 'agent') return null
+    const textProfile = getAgentTextApiProfile(settings)
+    if (textProfile) {
+      // resolveApiProfileModel 会将多模型 Responses 配置中选中的图像模型降级为 images，校验文本能力需保留原配置的 apiMode
+      const rawTextProfile = !isAgentTextModel(textProfile.model)
+        ? settings.profiles.find((item) => item.id === textProfile.id && item.provider === textProfile.provider)
+        : undefined
+      const textCustomProvider = getCustomProviderDefinition(settings, textProfile.provider)
+      const textReason = getAgentTextModelUnsupportedReason(rawTextProfile ?? textProfile, textProfile.model, settings.agentApiConfigMode, textCustomProvider)
+      if (textReason) return textReason
+    }
+    const imageProfile = getAgentImageApiProfile(settings)
+    if (imageProfile) {
+      const imageCustomProvider = getCustomProviderDefinition(settings, imageProfile.provider)
+      const imageReason = getImageProfileUnsupportedReason(imageProfile, { customProvider: imageCustomProvider })
+      if (imageReason) return imageReason
+    }
+    return null
+  }, [appMode, settings])
   const maskDisabledReason = maskDraft ? imageSpec.output.maskDisabledReason : undefined
   const loadingImages = inputImages.some((img) => !img.dataUrl)
   const inputImageLimit = imageSpec.output.inputImageLimit
@@ -179,8 +216,8 @@ export default function InputBar() {
     : hasSubmitApiConfig
     ? maskDraft ? '遮罩编辑' : batchEnabled ? `批量生成 ${batchPromptCount} 条` : '生成图像'
     : '请先配置 API'
-  const submitDisabledReason = imageSpec.error ?? (!hasSubmitApiConfig ? '尚未完成 API 配置，请在右上角设置中进行'
-    : loadingImages ? '正在读取参考图'
+  const submitDisabledReason = !hasSubmitApiConfig ? '尚未完成 API 配置，请在右上角设置中进行'
+    : unsupportedModelReason ?? imageSpec.error ?? (loadingImages ? '正在读取参考图'
     : !batchRunning ? ''
     : appMode === 'agent' ? '画廊批量任务进行中，请等待完成或回到画廊停止后再提交' : '批量任务进行中，请等待完成或停止后再提交')
   const canSubmit = Boolean(prompt.trim() && !activeAgentIsRunning && !submitDisabledReason)
@@ -420,6 +457,7 @@ export default function InputBar() {
                   spec={imageSpec}
                   activeProfile={activeProfile}
                   modelGroups={visibleModelGroups}
+                  getModelUnsupportedReason={getModelUnsupportedReason}
                   canSwitchProfile={canSwitchProfile}
                   onModelChange={handleModelPick}
                   onOpenSettings={openApiSettings}
