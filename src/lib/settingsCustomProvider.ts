@@ -126,7 +126,7 @@ body 与提交 query 可用的模板变量：
 - $params.output_format、$params.output_compression、$params.moderation：用户选择的输出格式、压缩质量与审核等级。
 - $params.n：用户选择的生成数量。
 - $params.complexity、$params.frame_count、$params.frame_duration_ms、$params.svg：GPT Image 2.6 参数，只在模型 ID 为 GPT Image 2.6 及以上时可用；复杂度选 auto 时省略 complexity，帧参数只在输出 GIF 时传入，svg 只在输出 SVG 时传入，值为 {"model":"SVG 编写模型 ID"}；配置了 SVG 推理强度时另含 "reasoning":{"effort":"推理强度"}。
-- $params.background：GPT Image 和 Seedream 5.5 支持 auto、transparent 或 opaque。本地处理透明背景时优先传 opaque，接口不接受 opaque 时可传 auto。
+- $params.background：GPT Image、Seedream 5.5 和 Nano Banana 3 支持 auto、transparent 或 opaque。本地处理透明背景时优先传 opaque，接口不接受 opaque 时可传 auto。
 - $inputImages.dataUrls：参考图 data URL 数组；没有参考图时会自动省略该字段。
 - $inputImages.base64：参考图 base64 数组，不含 \`data:image/png;base64,\` 前缀；没有参考图时会自动省略该字段。
 - $inputImages.urls：参考图链接数组，只包含在输入框「+ → 添加链接」中添加的参考图；没有时会自动省略该字段。配置只用它传参考图时，如果有参考图不是通过链接添加的，提交会报错。
@@ -174,7 +174,7 @@ ${CUSTOM_PROVIDER_MANIFEST_SPEC}
 - baseUrl：API 基础地址。若文档明确给出则填入完整地址；若接口不在 /v1 路径下必须以 / 结尾（如 https://api.example.com/ 配合 path=api/image-tasks）；否则留空字符串 ""。
 - apiProxy：可选。仅同步自定义服务商可以设为 true，用于配合部署端 API 代理隐藏真实上游地址；包含 taskIdPath 或 poll 的异步任务配置不要开启，应用不支持异步自定义服务商走代理。
 - apiMode：固定为 "images"。
-- model：模型 ID。如果 API 文档明确了默认模型，填入该值；否则使用 "gpt-image-2.6-sunburst"。
+- model：模型 ID。如果 API 文档明确了默认模型，填入该值；否则使用 "gpt-image-2.6-sunburst"。若未覆盖 imageSize 而沿用内置模型判断，不再支持的旧代模型会被拒绝。
 - transparentBackgroundMethod：可选，\`"api"\`（默认）或 \`"local"\`。接口不支持原生透明背景时填写 \`"local"\`。
 
 部署开关边界：LOCK_PRESET_CONFIG_PARAMS 锁定预置 profile 除 API Key 外的参数，禁止编辑预置 provider Manifest；provider 被当前锁定预置 profile 引用时不可删除，解除引用后可删除。PREVENT_PRESET_CONFIG_DELETION 禁止删除预置 profile 和 provider；SHOW_PRESET_CONFIG_ONLY 只允许使用当前部署的预置 profile，并禁止创建、复制、删除、拖动、切换 provider 和管理自定义 provider。API Key 始终可编辑。

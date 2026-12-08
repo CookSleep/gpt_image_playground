@@ -13,7 +13,7 @@ gpt-image-playground parameters [--profile <配置 ID>] [--model <模型 ID>] [-
 
 查询与应用参数面板共用的选项。默认查询 `generate` 使用的当前配置和模型；`--profile` 查询指定配置，`--model` 查询该配置中的指定模型（省略时查询已选中的模型），`--all` 列出全部配置及其全部模型。`--all` 不与 `--profile`、`--model` 同用。
 
-可用参数、可选值和数量上限会随配置、模型、是否带参考图、输出格式、比例和分辨率变化。例如，fal.ai 的参考图编辑不能选择 SVG，JPEG 输出不能开启透明背景。
+可用参数、可选值和数量上限会随配置、模型、是否带参考图、输出格式、比例和分辨率变化。例如，fal.ai 的 GPT Image 参考图编辑不能选择 SVG，JPEG 输出不能开启透明背景。
 
 默认按无参考图和已保存的生图参数查询。用 `--input-count` 指定参考图数量，或用 `--with-images` 查询单张参考图编辑。可组合使用 `generate` 的尺寸、质量、格式等生图参数。
 
@@ -167,9 +167,9 @@ gpt-image-playground profile save <JSON> [--id <配置 ID>] [--activate | --no-a
 gpt-image-playground profile delete <配置 ID> [--json]
 ```
 
-`profile fetch-models` 从当前启用配置的供应商拉取完整模型列表，每行输出一个模型 ID。自定义供应商需先配置模型列表映射；使用游标分页的接口还需填写下一页游标路径和请求参数名，见[自定义服务商](custom-provider.md)。用 `--id` 指定其他配置，用 `--json` 获取含 `profile_id` 和 `models` 的对象。
+`profile fetch-models` 从当前启用配置的供应商拉取完整模型列表，自动过滤不支持的旧代或非适用模型；每行输出一个受支持的模型 ID，若存在被过滤的模型，会在末尾列出这些模型及其原因。自定义供应商需先配置模型列表映射；使用游标分页的接口还需填写下一页游标路径和请求参数名，见[自定义服务商](custom-provider.md)。用 `--id` 指定其他配置，用 `--json` 获取含 `profile_id`、`models` 和 `unsupported_models` 的对象。
 
-`--append` 将全部拉取结果去重后追加到原列表末尾，也可以指定要追加的模型，如 `profile fetch-models --append example-a example-b`。追加时输出保存后的完整列表。
+`--append` 将受支持的拉取结果去重后追加到原列表末尾，也可以指定要追加的模型，如 `profile fetch-models --append example-a example-b`（指定不支持的模型时返回错误）。追加时输出保存后的完整列表。
 
 - `use` 切换启用的 API 配置，并使用该配置已选中的模型。
 - `save` 不带 `--id` 时新建，新配置默认启用（`--no-activate` 不启用）；带 `--id` 时只改给出的字段，`--activate` 同时启用它。字段见 [settings.md](settings.md)，另可写 `apiKey`。

@@ -21,8 +21,9 @@
 | `frame_count`、`frame_duration_ms` | GIF 的帧数（2–16，默认 9）和每帧毫秒数（20–2000，默认 200） |
 | `output_compression` | 0–100，jpeg、webp 的压缩质量；`null` 为不指定 |
 | `moderation` | `auto`、`low` |
+| `safety_tolerance` | fal.ai Nano Banana 系列的安全容忍度，`1`–`6`（`1` 最严格，`6` 最宽松，默认 `4`） |
 | `n` | 每个任务生成的张数，上限取决于当前配置 |
-| `background` | GPT Image 和 Seedream 的背景选项，可选值见 `parameters.background.options` |
+| `background` | GPT Image、Seedream 5.5 和 Nano Banana 3 的背景选项，可选值见 `parameters.background.options` |
 | `watermark` | Seedream 的水印开关，布尔值，默认 `false` |
 | `transparent_output` | 透明背景，不支持 jpeg；自定义供应商未映射 `$params.background` 时 svg、gif 也不支持 |
 
@@ -65,9 +66,9 @@
 | `colorMode` | `system`、`light`、`dark` |
 | `uiFont`、`monoFont` | 界面、代码字体：`default`、`builtin`、`system`、`custom`；`custom` 时字体名写在 `uiFontName`、`monoFontName` |
 | `providerOrder` | 服务商下拉列表的顺序（服务商 id 数组） |
-| `agentApiConfigMode` | 应用内 Agent 对话使用的 API 配置：`off` 用当前配置、`native` 用独立的 Responses API 配置、`hybrid` 文本模型与图像模型分开 |
+| `agentApiConfigMode` | 应用内 Agent 对话使用的 API 配置：`off` 用当前配置、`native` 用独立的 Responses API 配置、`hybrid` 文本模型与图像模型分开（文本模型支持 Responses API、Google 或 New API 文本模型配置） |
 | `agentTextProfileId`、`agentImageProfileId` | Agent 对话的文本模型、图像模型所用的 API 配置 id |
-| `agentWebSearch` | Agent 对话允许网络搜索 |
+| `agentWebSearch` | Agent 对话允许网络搜索（需模型和接口支持） |
 | `agentMaxToolRounds` | Agent 对话每轮最多调用工具的次数 |
 | `agentMathFormattingPrompt` | Agent 对话附带公式输出提示 |
 | `agentScrollToBottomAfterSubmit` | Agent 对话发送后滚动到底部 |
@@ -87,11 +88,11 @@
 | `model` | 模型 ID 列表，多个以 `, ` 分隔 |
 | `selectedModel` | 该配置当前选中的模型，启用配置后用于生成，值须在 `model` 列表中 |
 | `showInModelList` | 在首页输入框的模型列表中展示此配置及其模型，默认 `false`；当前启用的配置始终可见 |
-| `reasoningEffort` | Responses API 的推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
+| `reasoningEffort` | 文本模型推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
 | `imageGenerationModel` | Responses API 下 `image_generation` 工具使用的图像模型；留空时使用接口默认值 |
-| `svgModel` | SVG 编写模型；Images API 留空使用 `gpt-6.2-sol`，Responses API 留空由接口使用外层 Responses 模型或默认编写模型 |
+| `svgModel` | SVG 编写模型；Images API 留空使用 `gpt-6.2-sol`，Responses API 留空由接口使用外层 Responses 模型或默认编写模型；原生支持 SVG 的模型无需填写 |
 | `svgReasoningEffort` | SVG 编写模型的独立推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；省略时使用编写模型自身默认值 |
-| `streamImages`、`streamPartialImages` | 流式传输，及请求的中间步骤图数（0–3），仅 OpenAI 兼容接口和 New API 的 GPT Image 请求；Responses API 的 GIF 可流式返回任务状态和最终结果，不请求中间图 |
+| `streamImages`、`streamPartialImages` | 流式传输（适用于 OpenAI 兼容、New API 与 Google；Google 及 Responses 模式默认开启），及请求的中间步骤图数（0–3，仅 OpenAI 兼容和 New API 的 GPT Image 请求）；Responses API 的 GIF 可流式返回任务状态和最终结果，不请求中间图 |
 | `transparentBackgroundMethod` | 透明背景：`api` 接口原生、`local` 本地后处理 |
 | `responseFormatB64Json` | 要求接口返回 Base64 图片数据；未设置时，客户端默认关闭，网页版仅对 `x.ai`、`volces.com`、`bytepluses.com` 及其子域名默认开启；明确设置后不随地址变化 |
 | `codexCli` | Codex CLI 兼容模式 |

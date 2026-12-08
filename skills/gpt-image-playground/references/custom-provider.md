@@ -6,7 +6,7 @@
 
 1. 获取用户提供的 API 文档链接或完整文档，读取其中的接口说明。
 2. 按下面的格式写出 Manifest，用 `provider save -` 从标准输入保存（新建时不带 `--id`；Manifest 中的 `id` 可以省略，应用会生成不重复的 id），记下结果中的服务商 id。
-3. 用 `profile save` 新建配置：`provider` 为该服务商 id，填 `baseUrl`，用户给了 API Key 时填 `apiKey`，再填 `apiMode: "images"` 和 `model`（文档没写默认模型时用 `gpt-image-2.6-sunburst`）。
+3. 用 `profile save` 新建配置：`provider` 为该服务商 id，填 `baseUrl`，用户给了 API Key 时填 `apiKey`，再填 `apiMode: "images"` 和 `model`（文档没写默认模型时用 `gpt-image-2.6-sunburst`；若未在 Manifest 中覆盖 `imageSize` 而沿用内置模型判断，不再支持的旧代模型会被拒绝）。
 4. 按该接口文档选择可用参数，用单张 `generate` 验证。失败时按错误调整 Manifest，用 `provider save - --id <服务商 id>` 整体替换。
 
 修改已有服务商时先用 `settings --json` 取出 `custom_providers` 中的原内容，改好后整体替换。
@@ -86,7 +86,7 @@ body 与提交 query 可用的模板变量：
 - $params.output_format、$params.output_compression、$params.moderation：用户选择的输出格式、压缩质量与审核等级。
 - $params.n：用户选择的生成数量。
 - $params.complexity、$params.frame_count、$params.frame_duration_ms、$params.svg：GPT Image 2.6 参数，只在模型 ID 为 GPT Image 2.6 及以上时可用；复杂度选 auto 时省略 complexity，帧参数只在输出 GIF 时传入，svg 只在输出 SVG 时传入，值为 {"model":"SVG 编写模型 ID"}；配置了 SVG 推理强度时另含 "reasoning":{"effort":"推理强度"}。
-- $params.background：GPT Image 和 Seedream 5.5 支持 auto、transparent 或 opaque。本地处理透明背景时优先传 opaque，接口不接受 opaque 时可传 auto。
+- $params.background：GPT Image、Seedream 5.5 和 Nano Banana 3 支持 auto、transparent 或 opaque。本地处理透明背景时优先传 opaque，接口不接受 opaque 时可传 auto。
 - $inputImages.dataUrls：参考图 data URL 数组；没有参考图时会自动省略该字段。
 - $inputImages.base64：参考图 base64 数组，不含 `data:image/png;base64,` 前缀；没有参考图时会自动省略该字段。
 - $inputImages.urls：参考图链接数组，只包含在输入框「+ → 添加链接」中添加的参考图；没有时会自动省略该字段。配置只用它传参考图时，如果有参考图不是通过链接添加的，提交会报错。
