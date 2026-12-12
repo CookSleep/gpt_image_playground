@@ -3,6 +3,7 @@ import { useStore } from '../store'
 import { hasInterruptibleOperations } from '../lib/dataOperations'
 import { isTauri } from '../lib/platform'
 import { setTauriCloseGuard } from '../lib/tauriStorage'
+import { t } from '../lib/i18n'
 
 // AppState 未导出，从 store 推导确认框类型
 type ConfirmDialogState = NonNullable<ReturnType<typeof useStore.getState>['confirmDialog']>
@@ -24,9 +25,9 @@ export function useCloseConfirm() {
 
       let confirmed = false
       const dialog: ConfirmDialogState = {
-        title: '关闭客户端',
-        message: '当前有任务或数据操作正在进行，关闭后会被中断。确定要关闭吗？',
-        confirmText: '关闭',
+        title: t('closeConfirm.closeTheApp'),
+        message: t('closeConfirm.closingTheAppInterruptsRunningTasksAnd'),
+        confirmText: t('common.close'),
         tone: 'warning',
         action: () => { confirmed = true },
       }

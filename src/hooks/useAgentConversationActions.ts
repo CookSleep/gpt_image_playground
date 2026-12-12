@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type
 import { deleteAgentConversation, useStore } from '../store'
 import { getAgentConversationTaskIds, getConversationSearchText } from '../lib/agentConversationState'
 import { useVisibleAgentConversations } from './usePrivacyMode'
+import { t } from '../lib/i18n'
 
 interface UseAgentConversationActionsOptions {
   toastWhenGeneratingTitle?: boolean
@@ -43,7 +44,7 @@ export function useAgentConversationActions(opts: UseAgentConversationActionsOpt
   const startRename = (e: MouseEvent | TouchEvent, id: string, currentTitle: string) => {
     e.stopPropagation()
     if (agentGeneratingTitleIds[id]) {
-      if (opts.toastWhenGeneratingTitle) showToast('标题生成中，暂不能修改标题', 'info')
+      if (opts.toastWhenGeneratingTitle) showToast(t('agentConversationActions.waitForTitleGenerationToFinishBefore'), 'info')
       return
     }
     setEditingId(id)
@@ -80,13 +81,14 @@ export function useAgentConversationActions(opts: UseAgentConversationActionsOpt
     const previousCount = conversations.length
 
     setConfirmDialog({
-      title: '删除对话',
-      message: '确定要删除这个 Agent 对话吗？',
+      title: t('agentConversationActions.deleteChat'),
+      message: t('agentConversationActions.deleteThisAgentChat'),
+      tone: 'danger',
       checkbox: relatedTaskIds.length > 0
         ? {
             label: generatedImageCount > 0
-              ? `同时删除对话中生成的图片（${generatedImageCount} 张）和关联任务`
-              : `同时删除对话关联任务（${relatedTaskIds.length} 个）`,
+              ? t('agentConversationActions.alsoDeleteRelatedTasksAndGeneratedImages', { generatedImageCount })
+              : t('agentConversationActions.alsoDeleteRelatedTasks', { relatedTaskIdsCount: relatedTaskIds.length }),
             tone: 'danger',
           }
         : undefined,

@@ -4,6 +4,7 @@ import { normalizeStoredTaskParams, getImageSearchPreferences } from '../domain/
 import { getAgentRoundResponseOutput } from './agentResponseState'
 import { stripImageMentionMarkers } from './promptImageMentions'
 import { normalizeResponsesOutputItems } from './responsesOutputState'
+import { t } from '../i18n'
 
 const AGENT_ROUND_IMAGE_MENTION_RE = /@(?:第)?(\d+)轮图(\d+)/g
 
@@ -115,6 +116,16 @@ function normalizeAgentMessage(value: unknown): AgentMessage | null {
 
 export function isEmptyAgentConversation(conversation: AgentConversation) {
   return conversation.rounds.length === 0 && conversation.messages.length === 0 && !conversation.activeRoundId
+}
+
+export function getAgentConversationDisplayTitle(conversation: AgentConversation) {
+  if (conversation.title !== '新对话') return conversation.title
+  const isNew = isEmptyAgentConversation(conversation) && conversation.updatedAt === conversation.createdAt
+  const firstRound = conversation.rounds[0]
+  const resetAfterFailure = conversation.rounds.length === 1 && firstRound.status === 'error'
+    && firstRound.finishedAt !== null && conversation.updatedAt <= firstRound.finishedAt
+    && getAgentAssistantMessage(conversation, firstRound)?.content.startsWith('请求失败：')
+  return isNew || resetAfterFailure ? t('common.newChat') : conversation.title
 }
 
 export function normalizeAgentConversations(value: unknown): AgentConversation[] {

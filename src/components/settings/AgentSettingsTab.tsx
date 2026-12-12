@@ -7,13 +7,16 @@ import {
 import { getEffectiveImageGenerationModel } from '../../domain/image'
 import { isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from '../../lib/devProxy'
 import { getPresetProfileIds, isPresetConfigOnlyEnabled, isPresetAgentFieldLocked } from '../../lib/presetConfig'
-import { DEFAULT_RESPONSES_MODEL, getApiProviderLabel, isAgentTextApiProfile } from '../../providers/profileConfig'
+import { getApiProfileDisplayName } from '../../lib/profileDisplay'
+import { getApiProviderDisplayLabel } from '../../lib/providerDisplay'
+import { DEFAULT_RESPONSES_MODEL, isAgentTextApiProfile } from '../../providers/profileConfig'
 import { findProviderAdapter } from '../../providers/registry'
 import { resolveAgentProfile } from '../../store/settingsSchema'
 import { BoundedNumberInput } from '../BoundedNumberInput'
 import Select from '../Select'
 import { Switch } from '../Switch'
 import { SETTING_NUMBER_SM_CLASS, SETTING_SELECT_SM_CLASS, SettingRow } from './settingFields'
+import { t } from '../../lib/i18n'
 
 interface AgentSettingsTabProps {
   draft: AppSettings
@@ -50,11 +53,11 @@ export default function AgentSettingsTab({
   const selectedAgentImageProfile = agentProfiles.find((profile) => profile.id === draft.agentImageProfileId)
     ?? null
   const agentTextProfileOptions = agentTextProfiles.map((profile) => ({
-    label: `${profile.name} · ${getApiProviderLabel(draft, profile.provider)} · ${getEffectiveTextModel(profile, draft.agentApiConfigMode)}`,
+    label: `${getApiProfileDisplayName(profile)} · ${getApiProviderDisplayLabel(draft, profile.provider)} · ${getEffectiveTextModel(profile, draft.agentApiConfigMode)}`,
     value: profile.id,
   }))
   const agentImageProfileOptions = agentProfiles.map((profile) => ({
-    label: `${profile.name} · ${getApiProviderLabel(draft, profile.provider)} · ${getEffectiveImageModel(profile)}`,
+    label: `${getApiProfileDisplayName(profile)} · ${getApiProviderDisplayLabel(draft, profile.provider)} · ${getEffectiveImageModel(profile)}`,
     value: profile.id,
   }))
 
@@ -82,7 +85,7 @@ export default function AgentSettingsTab({
   return (
     <div className="space-y-4">
       <SettingRow
-        label="使用独立的 API 配置"
+        label={t('agentSettingsTab.useSeparateApiConfigurations')}
         control={(
           <div className="w-20 shrink-0">
             <Select
@@ -90,9 +93,9 @@ export default function AgentSettingsTab({
               disabled={isPresetAgentFieldLocked('apiConfigMode')}
               onChange={(value) => updateAgentApiConfigMode(value as AgentApiConfigMode)}
               options={[
-                { label: '关闭', value: 'off' },
-                { label: '原生', value: 'native' },
-                { label: '混合', value: 'hybrid' },
+                { label: t('common.off'), value: 'off' },
+                { label: t('agentSettingsTab.native'), value: 'native' },
+                { label: t('agentSettingsTab.hybrid'), value: 'hybrid' },
               ]}
               className={SETTING_SELECT_SM_CLASS}
             />
@@ -101,11 +104,11 @@ export default function AgentSettingsTab({
         description={(
           <div className="space-y-1">
             {(['apiConfigMode', 'textProfileId', 'imageProfileId'] as const).some(isPresetAgentFieldLocked) && (
-              <div>部分选项由部署配置锁定。</div>
+              <div>{t('agentSettingsTab.someOptionsAreLockedByTheDeployment')}</div>
             )}
-            <div>当前配置不支持原生 Agent 时，可切换为「混合」模式，由文本模型驱动任意图像模型。</div>
-            <div>原生：使用 Responses API 配置，通过 <code className="inline-code text-[10px]">image_generation</code> 工具生成图片。</div>
-            <div>混合：文本模型与图像模型分开配置，文本模型通过自定义工具调用任意图像模型。</div>
+            <div>{t('agentSettingsTab.ifYourConfigurationDoesnTSupportNative')}</div>
+            <div>{t('agentSettingsTab.nativeUsesAResponsesApiConfigurationAnd')}<code className="inline-code text-[10px]">image_generation</code> {t('agentSettingsTab.toolToGenerateImages')}</div>
+            <div>{t('agentSettingsTab.hybridConfigureTheTextAndImageModels')}</div>
           </div>
         )}
       />
@@ -113,12 +116,12 @@ export default function AgentSettingsTab({
       {draft.agentApiConfigMode !== 'off' && (
         <>
           <SettingRow
-            label="文本模型 API 配置"
+            label={t('agentSettingsTab.textModelApiConfiguration')}
             control={(
               <div className="w-40 shrink-0">
                 {agentTextProfileOptions.length > 0 ? (
                   <Select
-                    value={selectedAgentTextProfile?.id ?? '请选择配置'}
+                    value={selectedAgentTextProfile?.id ?? t('agentSettingsTab.selectAConfiguration')}
                     disabled={isPresetAgentFieldLocked('textProfileId')}
                     onChange={(value) => commitSettings({ ...draft, agentTextProfileId: String(value) })}
                     options={agentTextProfileOptions}
@@ -127,24 +130,24 @@ export default function AgentSettingsTab({
                   />
                 ) : (
                   <div className="w-full rounded-xl border border-transparent bg-fill px-3 py-1.5 text-center text-xs text-fg-body transition-all duration-200">
-                    没有可用配置
+                    {t('agentSettingsTab.noConfigurationsAvailable')}
                   </div>
                 )}
               </div>
             )}
             description={draft.agentApiConfigMode === 'hybrid'
-              ? '用于对话和调用工具，支持 Responses API、Google 或 New API 的文本模型配置。'
-              : '用于对话和调用工具，仅支持 Responses API 配置。'}
+              ? t('agentSettingsTab.forChatAndToolCallsSupportsText')
+              : t('agentSettingsTab.forChatAndToolCallsRequiresA')}
           />
 
           {draft.agentApiConfigMode === 'hybrid' && (
             <SettingRow
-              label="图像模型 API 配置"
+              label={t('agentSettingsTab.imageModelApiConfiguration')}
               control={(
                 <div className="w-40 shrink-0">
                   {agentImageProfileOptions.length > 0 ? (
                     <Select
-                      value={selectedAgentImageProfile?.id ?? '请选择配置'}
+                      value={selectedAgentImageProfile?.id ?? t('agentSettingsTab.selectAConfiguration')}
                       disabled={isPresetAgentFieldLocked('imageProfileId')}
                       onChange={(value) => commitSettings({ ...draft, agentImageProfileId: String(value) })}
                       options={agentImageProfileOptions}
@@ -153,23 +156,23 @@ export default function AgentSettingsTab({
                     />
                   ) : (
                     <div className="w-full rounded-xl border border-transparent bg-fill px-3 py-1.5 text-center text-xs text-fg-body transition-all duration-200">
-                      没有可用配置
+                      {t('agentSettingsTab.noConfigurationsAvailable')}
                     </div>
                   )}
                 </div>
               )}
-              description="用于生成图像，支持所有类型的 API 配置。"
+              description={t('agentSettingsTab.forImageGenerationSupportsAllApiConfiguration')}
             />
           )}
         </>
       )}
 
       <SettingRow
-        label="最大工具调用轮数"
+        label={t('agentSettingsTab.maxToolCallRounds')}
         control={(
           <div className="w-20 shrink-0">
             <BoundedNumberInput
-              label="最大工具调用轮数"
+              label={t('agentSettingsTab.maxToolCallRounds')}
               value={draft.agentMaxToolRounds}
               min={1}
               max={50}
@@ -179,19 +182,19 @@ export default function AgentSettingsTab({
             />
           </div>
         )}
-        description={`默认 ${DEFAULT_AGENT_MAX_TOOL_ROUNDS}。用于限制 Agent 连续调用工具时的最大轮数，防止无限循环。`}
+        description={t('agentSettingsTab.defaultLimitsConsecutiveToolCallsByThe', { value: DEFAULT_AGENT_MAX_TOOL_ROUNDS })}
       />
 
       <SettingRow
-        label="网络搜索"
+        label={t('agentSettingsTab.webSearch')}
         control={(
           <Switch
             checked={draft.agentWebSearch}
             onChange={(checked) => commitSettings({ ...draft, agentWebSearch: checked })}
-            label="网络搜索"
+            label={t('agentSettingsTab.webSearch')}
           />
         )}
-        description="允许 Agent 搜索互联网或读取网页内容（需所用模型和接口支持）；可能产生额外计费。"
+        description={t('agentSettingsTab.letsTheAgentSearchTheWebOr')}
       />
     </div>
   )

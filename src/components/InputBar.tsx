@@ -1,4 +1,5 @@
 import { useRef, useEffect, useCallback, useState, useMemo, useLayoutEffect } from 'react'
+import { t, translateMessage } from '../lib/i18n'
 import { useStore, submitTask, submitAgentMessage, stopAgentResponse } from '../store'
 import { getInputImageProfile, isAgentTextModel, resolveImageSpec } from '../domain/image'
 import { createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile } from '../store/settingsSchema'
@@ -205,27 +206,28 @@ export default function InputBar() {
   const loadingImages = inputImages.some((img) => !img.dataUrl)
   const inputImageLimit = imageSpec.output.inputImageLimit
   const inputLimitHint = inputImageLimit === 0
-    ? `${params.output_format.toUpperCase()} 输出不支持参考图，请移除参考图或切换格式`
-    : `超出当前模型的 ${inputImageLimit} 张参考图上限，请移除超限图片或切换模型后提交`
+    ? t('inputBar.outputDoesNotSupportReferenceImagesRemove', { value: params.output_format.toUpperCase() })
+    : t('inputBar.thisModelAcceptsUpToReferenceImages', { inputImageLimit })
   const batchEnabled = appMode === 'gallery' && settings.showBatchPrompt && settings.batchPromptEnabled
   // 批量进行中始终在画廊显示入口，以便查看进度和停止
   const showBatch = appMode === 'gallery' && (settings.showBatchPrompt || batchRunning)
   const batchPromptCount = useMemo(() => batchEnabled ? splitBatchPrompts(prompt).length : 0, [batchEnabled, prompt])
   const submitButtonAriaLabel = activeAgentIsRunning
-    ? '停止生成'
+    ? t('inputBar.stopGeneration')
     : hasSubmitApiConfig
-    ? maskDraft ? '遮罩编辑' : batchEnabled ? `批量生成 ${batchPromptCount} 条` : '生成图像'
-    : '请先配置 API'
-  const submitDisabledReason = !hasSubmitApiConfig ? '尚未完成 API 配置，请在右上角设置中进行'
-    : unsupportedModelReason ?? imageSpec.error ?? (loadingImages ? '正在读取参考图'
+    ? maskDraft ? t('inputBar.editWithMask') : batchEnabled ? t('inputBar.generateBatch', { batchPromptCount }) : t('inputBar.generateImage')
+    : t('inputBar.configureApiFirst')
+  const submitValidationError = unsupportedModelReason ?? imageSpec.error
+  const submitDisabledReason = !hasSubmitApiConfig ? t('inputBar.openSettingsInTheUpperRightCorner')
+    : submitValidationError != null ? translateMessage(submitValidationError) : (loadingImages ? t('inputBar.loadingReferenceImages')
     : !batchRunning ? ''
-    : appMode === 'agent' ? '画廊批量任务进行中，请等待完成或回到画廊停止后再提交' : '批量任务进行中，请等待完成或停止后再提交')
+    : appMode === 'agent' ? t('inputBar.aGalleryBatchIsRunningWaitFor') : t('inputBar.aBatchIsRunningWaitForIt'))
   const canSubmit = Boolean(prompt.trim() && !activeAgentIsRunning && !submitDisabledReason)
-  const submitTooltipText = activeAgentIsRunning ? '停止生成' : submitDisabledReason
+  const submitTooltipText = activeAgentIsRunning ? t('inputBar.stopGeneration') : submitDisabledReason
   const showSubmitTooltip = submitHover && Boolean(submitTooltipText)
   const promptPlaceholder = batchEnabled
-    ? '每条提示词之间空两行分隔，可输入 @ 来指定参考图...'
-    : '描述你想生成的图片，可输入 @ 来指定参考图...'
+    ? t('inputBar.leaveTwoBlankLinesBetweenPromptsEnter')
+    : t('inputBar.describeTheImageYouWantToGenerate')
   const submitCurrentMode = useCallback(() => {
     if (appMode === 'agent') {
       void submitAgentMessage()
@@ -240,7 +242,7 @@ export default function InputBar() {
   const autoSizeReason = imageSpec.sizePolicy.mode === 'seedream' && sizeOptions?.slice(1).some((option) => !option.disabledReason)
     ? undefined : sizeOptions?.[0]?.disabledReason
 
-  const uploadImageTooltipText = '添加图片'
+  const uploadImageTooltipText = t('inputBar.addImage')
   useEffect(() => {
     if (Object.keys(imageSpec.draftChanges).length) setParams(imageSpec.draftChanges)
   }, [imageSpec.draftChanges, setParams])
@@ -344,7 +346,7 @@ export default function InputBar() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
-              拍照
+              {t('inputBar.takePhoto')}
             </button>
           )}
           <button
@@ -355,7 +357,7 @@ export default function InputBar() {
             }}
           >
             <ImportIcon className="w-4 h-4" />
-            上传图片
+            {t('inputBar.uploadImage')}
           </button>
           <button
             className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
@@ -365,7 +367,7 @@ export default function InputBar() {
             }}
           >
             <LinkIcon className="w-4 h-4" />
-            添加链接
+            {t('common.addLinks')}
           </button>
           <button
             className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
@@ -375,7 +377,7 @@ export default function InputBar() {
             }}
           >
             <SketchIcon className="w-4 h-4" />
-            画板
+            {t('common.sketchBoard')}
           </button>
         </div>
       )}
@@ -499,7 +501,7 @@ export default function InputBar() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
                     </svg>
                   )}
-                  <span className="sm:hidden">{activeAgentIsRunning ? '停止生成' : maskDraft ? '遮罩编辑' : batchEnabled ? `批量生成 ${batchPromptCount} 条` : '生成图像'}</span>
+                  <span className="sm:hidden">{activeAgentIsRunning ? t('inputBar.stopGeneration') : maskDraft ? t('inputBar.editWithMask') : batchEnabled ? t('inputBar.generateBatch', { batchPromptCount }) : t('inputBar.generateImage')}</span>
                 </button>
               </div>
             </div>

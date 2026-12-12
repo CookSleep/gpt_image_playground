@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom'
 import { useStore } from '../store'
 import { useDialogLayer } from '../hooks/useDialogLayer'
 import { CloseIcon, HeartIcon } from './icons'
+import { t } from '../lib/i18n'
 
 export default function SupportPromptModal() {
   const supportPromptOpen = useStore((s) => s.supportPromptOpen)
@@ -41,7 +42,7 @@ export default function SupportPromptModal() {
             type="button"
             onClick={dismissSupportPrompt}
             className="modal-close p-2"
-            aria-label="关闭"
+            aria-label={t('common.close')}
           >
             <CloseIcon className="h-5 w-5" />
           </button>
@@ -54,13 +55,13 @@ export default function SupportPromptModal() {
         </div>
 
         <h3 className="mb-3 text-center text-lg font-bold text-fg">
-          感谢使用 🎉
+          {t('supportPromptModal.thanksForUsingPlayground')}
         </h3>
 
         <p className="mb-8 px-2 text-center text-[15px] leading-relaxed text-fg-muted">
-          你已经成功生成了超过 <strong className="font-semibold text-fg">50</strong> 张图片！<br />
-          如果这个工具对你有所帮助，<br />
-          欢迎赞助作者，或反馈分享你的建议。
+          {t('supportPromptModal.youVeGeneratedOver')} <strong className="font-semibold text-fg">50</strong> {t('supportPromptModal.images')}<br />
+          {t('supportPromptModal.ifYouFindPlaygroundUseful')}<br />
+          {t('supportPromptModal.considerSponsoringTheAuthorOrSharingYour')}
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
@@ -72,7 +73,7 @@ export default function SupportPromptModal() {
             className="flex w-full sm:w-auto flex-1 items-center justify-center gap-2 rounded-2xl bg-[#946ce6] px-5 py-3.5 text-[15px] font-semibold text-white transition-all hover:bg-[#8358dc] active:scale-[0.98] dark:bg-[#946ce6] dark:hover:bg-[#a885ee]"
           >
             <HeartIcon filled className="h-4 w-4" />
-            赞助作者
+            {t('supportPromptModal.sponsor')}
           </a>
           <a
             href="https://github.com/CookSleep/gpt_image_playground/issues"
@@ -84,7 +85,7 @@ export default function SupportPromptModal() {
             <svg className="h-[18px] w-[18px] opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
             </svg>
-            反馈问题
+            {t('common.reportAnIssue')}
           </a>
         </div>
       </div>

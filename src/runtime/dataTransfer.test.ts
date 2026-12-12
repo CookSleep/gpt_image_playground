@@ -6,9 +6,12 @@ import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { getSelectedImageMentionLabel } from '../lib/promptImageMentions'
 import { hasActiveDataOperations, hasInterruptibleOperations, runExclusiveDataOperation, trackDataTransfer } from '../lib/dataOperations'
 import { cancelDataProgress, useDataProgress, useSettingsDataTransfer } from '../lib/dataProgress'
+import * as exportImages from '../lib/exportImages'
+import { setLanguage } from '../lib/i18n'
 import { agentDraftKey } from '../lib/inputDraftState'
 import { normalizePersistedState } from '../lib/persistedState'
 import { setPresetConfig } from '../lib/presetConfig'
+import * as save from '../lib/saveFile'
 
 vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMock)
 vi.mock('../providers/registry', async (importOriginal) => ({
@@ -31,8 +34,43 @@ vi.mock('../lib/browserNotification', async (importOriginal) => ({
 
 import { clearAgentConversations, clearImages, clearTasks, commitTaskDeletion, deleteImage as deleteDbImage, getAllAgentConversations, getAllImageIds, getAllTasks, getImage, getStoredImageThumbnail, putAgentConversation, putImage, putImageThumbnail, putTask as putDbTask, updateAgentConversations } from '../lib/db'
 import { getFalQueuedImageResult } from '../providers/fal'
-import { clearData, deleteAgentConversation, deleteAgentRound, editAgentRoundMessage, getPersistedState, getTaskApiProfile, importData, initStore, setPresetImportedSettings, useStore } from '../store'
+import { clearData, deleteAgentConversation, deleteAgentRound, editAgentRoundMessage, exportData, getPersistedState, getTaskApiProfile, importData, initStore, setPresetImportedSettings, useStore } from '../store'
 import { agentConversation, deferred, imageA, imageB, importFile, resetStoreTestState, task } from '../test/storeTestHarness'
+
+it('emits localized stage labels throughout a multipart export', async () => {
+  await resetStoreTestState({ showToast: vi.fn() })
+  const sizes = vi.spyOn(exportImages, 'getExportImageSizes').mockResolvedValue([
+    { id: 'image-a', bytes: 200_000_000 },
+    { id: 'image-b', bytes: 200_000_000 },
+  ])
+  const read = vi.spyOn(exportImages, 'readExportImages').mockImplementation(async (ids, onProgress) => {
+    onProgress?.(ids.length)
+    return { images: [], thumbnailsByImageId: new Map() }
+  })
+  const saveFile = vi.spyOn(save, 'saveFile').mockImplementation(async (_data, path, opts) => {
+    opts?.onProgress?.(500, 500)
+    return path
+  })
+  const stages: string[] = []
+  const unsubscribe = useDataProgress.subscribe(({ progress }, previous) => {
+    if (typeof progress?.stage === 'function' && progress.stage !== previous.progress?.stage) stages.push(progress.stage())
+  })
+  try {
+    setLanguage('en')
+    await exportData({ exportConfig: false, exportTasks: true })
+    expect(stages).toEqual([
+      'Reading images (part 1 / 2)', 'Packaging (part 1 / 2)', 'Saving files (part 1 / 2)',
+      'Reading images (part 2 / 2)', 'Packaging (part 2 / 2)', 'Saving files (part 2 / 2)',
+    ])
+    expect(saveFile).toHaveBeenCalledTimes(2)
+  } finally {
+    unsubscribe()
+    sizes.mockRestore()
+    read.mockRestore()
+    saveFile.mockRestore()
+    setLanguage('zh-CN')
+  }
+})
 
 describe('data operation locking', () => {
   it('detects running and recoverable work before import or export', () => {
@@ -979,12 +1017,22 @@ describe('data import', () => {
       'images/image-b.png': new Uint8Array([3, 4]),
     })
 
-    const imported = await importData([backupA, backupB], { importConfig: false, importTasks: true })
+    const readStages: string[] = []
+    const unsubscribe = useDataProgress.subscribe(({ progress }, previous) => {
+      if (typeof progress?.stage === 'function' && progress.stage !== previous.progress?.stage) readStages.push(progress.stage())
+    })
+    try {
+      setLanguage('en')
+      expect(await importData([backupA, backupB], { importConfig: false, importTasks: true })).toBe(true)
+      expect(readStages).toEqual(['Reading backup (file 1 / 2)', 'Reading backup (file 2 / 2)'])
+    } finally {
+      unsubscribe()
+      setLanguage('zh-CN')
+    }
 
     const state = useStore.getState()
     const taskIds = (await getAllTasks()).map((item) => item.id)
     const collectionIds = state.favoriteCollections.map((collection) => collection.id)
-    expect(imported).toBe(true)
     expect(taskIds).toEqual(expect.arrayContaining(['regular-task-shared', 'regular-task-a', 'regular-task-b']))
     expect(taskIds.filter((id) => id === sharedTask.id)).toHaveLength(1)
     expect(await getImage('regular-image-shared')).toMatchObject({ dataUrl: 'data:image/png;base64,BQY=' })

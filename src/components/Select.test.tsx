@@ -22,6 +22,21 @@ describe('Select', () => {
     vi.unstubAllGlobals()
   })
 
+  it('renders and invokes a text action without an icon kind', () => {
+    const onChange = vi.fn()
+    const onClick = vi.fn()
+    act(() => root.render(<Select value="example" onChange={onChange} options={[
+      { value: 'example', label: 'Example', actions: [{ label: 'Run', onClick }] },
+    ]} />))
+
+    act(() => container.querySelector<HTMLElement>('.cursor-pointer')!.click())
+    const action = container.querySelector<HTMLButtonElement>('button[aria-label="Run"]')!
+    expect(action.textContent).toBe('Run')
+    act(() => action.click())
+    expect(onClick).toHaveBeenCalledOnce()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
   it('未开启 showValueTooltips 时，带 disabledReason 的禁用项支持长按查看原因，且外部点关后可再次弹出', () => {
     vi.useFakeTimers()
     const onChange = vi.fn()

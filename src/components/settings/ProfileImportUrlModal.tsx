@@ -5,10 +5,12 @@ import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import { getProfileImportBaseUrl, handledImportLinks } from '../../lib/importLink'
 import { isTauri } from '../../lib/platform'
+import { getApiProfileDisplayName } from '../../lib/profileDisplay'
 import { createProfileImportUrl } from '../../lib/profileImportUrl'
 import { useStore } from '../../store'
 import { Checkbox } from '../Checkbox'
 import { CloseIcon, CopyIcon } from '../icons'
+import { t } from '../../lib/i18n'
 
 interface CopyImportUrlOptions {
   useNewApiAddress: boolean
@@ -70,11 +72,11 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
       await copyTextToClipboard(url)
       // 客户端切回窗口时会检查剪贴板，本机刚复制的链接不再提示导入
       handledImportLinks.add(url)
-      const message = includeApiKey ? '导入 URL 已复制（包含 API Key）' : '导入 URL 已复制'
-      showToast(isTauri ? `${message}，在其他设备的客户端中复制此链接后切回客户端即可导入` : message, 'success')
+      const message = includeApiKey ? t('profileImportUrlModal.importUrlCopiedWithApiKey') : t('profileImportUrlModal.importUrlCopied')
+      showToast(isTauri ? t('profileImportUrlModal.toImportOnAnotherDeviceCopyThis', { message }) : message, 'success')
       onClose()
     } catch (err) {
-      showToast(getClipboardFailureMessage('复制导入 URL 失败', err), 'error')
+      showToast(getClipboardFailureMessage(t('profileImportUrlModal.couldNotCopyImportUrl'), err), 'error')
     }
   }
 
@@ -94,36 +96,36 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
           type="button"
           onClick={onClose}
           className="modal-close absolute right-4 top-4 shrink-0 p-1.5"
-          aria-label="关闭"
+          aria-label={t('common.close')}
         >
           <CloseIcon className="h-5 w-5" />
         </button>
 
         <h3 className="mb-3 pr-8 flex items-start gap-2.5 text-base font-bold text-fg leading-snug">
           <CopyIcon className="h-5 w-5 shrink-0 text-blue-500 mt-0.5" />
-          <span>复制导入配置「{profile.name}」的 URL</span>
+          <span>{t('profileImportUrlModal.copyImportUrlFor')}{getApiProfileDisplayName(profile)}{t('profileImportUrlModal.url')}</span>
         </h3>
         <div className="text-sm text-fg-muted mb-5 leading-relaxed">
-          是否包含 API Key？如果选择「不包含」，可额外配置是否使用 New API 变量。
+          {t('profileImportUrlModal.includeTheApiKeyIfYouExclude')}
         </div>
 
         <div className="mb-6 rounded-2xl bg-fill-subtle p-4 ring-1 ring-edge">
-          <div className="text-sm font-medium text-fg mb-3.5">New API 变量配置</div>
+          <div className="text-sm font-medium text-fg mb-3.5">{t('profileImportUrlModal.newApiVariables')}</div>
           <div className="space-y-3">
             <Checkbox
               checked={options.useNewApiAddress}
               onChange={(checked) => onOptionsChange({ useNewApiAddress: checked })}
-              label={<>使用 <code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{address}'}</code> (不含 /v1)</>}
+              label={<>{t('profileImportUrlModal.use')}<code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{address}'}</code> {t('profileImportUrlModal.withoutV1')}</>}
             />
             <Checkbox
               checked={options.useNewApiKey}
               onChange={(checked) => onOptionsChange({ useNewApiKey: checked })}
-              label={<>使用 <code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{key}'}</code></>}
+              label={<>{t('profileImportUrlModal.use')}<code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{key}'}</code></>}
             />
             <Checkbox
               checked={options.useNewApiModel}
               onChange={(checked) => onOptionsChange({ useNewApiModel: checked })}
-              label={<>使用 <code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{model}'}</code></>}
+              label={<>{t('profileImportUrlModal.use')}<code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{model}'}</code></>}
             />
           </div>
         </div>
@@ -133,13 +135,13 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
             onClick={() => onCopy(false)}
             className="btn-secondary flex-1 py-2 rounded-xl text-sm"
           >
-            不包含
+            {t('profileImportUrlModal.excludeApiKey')}
           </button>
           <button
             onClick={() => onCopy(true)}
             className="flex-1 py-2 rounded-xl btn-primary text-sm font-medium transition shadow-sm shadow-blue-500/20"
           >
-            包含 API Key
+            {t('profileImportUrlModal.includeApiKey')}
           </button>
         </div>
       </div>

@@ -1,6 +1,8 @@
 import { memo, useEffect, useState, type ComponentProps } from 'react'
-import type { Components, ExtraProps, MathPlugin, StreamdownTranslations } from 'streamdown'
+import type { Components, ExtraProps, MathPlugin } from 'streamdown'
 import type { Components as ReactMarkdownComponents } from 'react-markdown'
+import { useTranslation } from 'react-i18next'
+import { t } from '../lib/i18n'
 
 type MarkdownRendererProps = {
   content: string
@@ -30,7 +32,7 @@ const allowedUrlProtocols = new Set(['http:', 'https:', 'mailto:', 'tel:'])
 function MarkdownImage({ node: _node, src, onError, ...props }: ComponentProps<'img'> & ExtraProps) {
   const [failedSrc, setFailedSrc] = useState<typeof src>()
   if (!src) return null
-  if (failedSrc === src) return <span className="text-muted-foreground text-xs italic">图片不可用</span>
+  if (failedSrc === src) return <span className="text-muted-foreground text-xs italic">{t('markdownRenderer.imageUnavailable')}</span>
   return (
     <img
       {...props}
@@ -84,29 +86,6 @@ const legacyMarkdownComponents: ReactMarkdownComponents = {
       </a>
     )
   },
-}
-
-const translations: Partial<StreamdownTranslations> = {
-  copied: '已复制',
-  copyCode: '复制代码',
-  copyLink: '复制链接',
-  copyTable: '复制表格',
-  copyTableAsCsv: '复制为 CSV',
-  copyTableAsMarkdown: '复制为 Markdown',
-  copyTableAsTsv: '复制为 TSV',
-  downloadFile: '下载文件',
-  downloadImage: '下载图片',
-  downloadTable: '下载表格',
-  downloadTableAsCsv: '下载为 CSV',
-  downloadTableAsMarkdown: '下载为 Markdown',
-  externalLinkWarning: '即将打开外部链接',
-  imageNotAvailable: '图片不可用',
-  openExternalLink: '打开外部链接',
-  openLink: '打开链接',
-  tableFormatCsv: 'CSV',
-  tableFormatMarkdown: 'Markdown',
-  tableFormatTsv: 'TSV',
-  viewFullscreen: '全屏查看',
 }
 
 const canLoadStreamdown = (() => {
@@ -189,6 +168,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
   streaming = false,
   className = '',
 }: MarkdownRendererProps) {
+  const { t } = useTranslation()
   const [renderer, setRenderer] = useState<MarkdownRendererState>(() => loadedRenderer ?? { type: 'loading' })
   const [showRawText, setShowRawText] = useState(false)
 
@@ -246,7 +226,25 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
       mode={streaming ? 'streaming' : 'static'}
       parseIncompleteMarkdown={streaming}
       plugins={{ math: renderer.math.math }}
-      translations={translations}
+      translations={{
+        copied: t('markdownRenderer.copied'),
+        copyCode: t('markdownRenderer.copyCode'),
+        copyLink: t('markdownRenderer.copyLink'),
+        copyTable: t('markdownRenderer.copyTable'),
+        copyTableAsCsv: t('markdownRenderer.copyTableAsCsv'),
+        copyTableAsMarkdown: t('markdownRenderer.copyTableAsMarkdown'),
+        copyTableAsTsv: t('markdownRenderer.copyTableAsTsv'),
+        downloadFile: t('markdownRenderer.downloadFile'),
+        downloadImage: t('common.downloadImage'),
+        downloadTable: t('markdownRenderer.downloadTable'),
+        downloadTableAsCsv: t('markdownRenderer.downloadTableAsCsv'),
+        downloadTableAsMarkdown: t('markdownRenderer.downloadTableAsMarkdown'),
+        externalLinkWarning: t('markdownRenderer.externalLinkWarning'),
+        imageNotAvailable: t('markdownRenderer.imageNotAvailable'),
+        openExternalLink: t('markdownRenderer.openExternalLink'),
+        openLink: t('markdownRenderer.openLink'),
+        viewFullscreen: t('markdownRenderer.viewFullscreen'),
+      }}
       urlTransform={safeUrl}
     >
       {content}

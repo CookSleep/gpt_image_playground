@@ -9,6 +9,7 @@ import { useStore } from '../store'
 import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { normalizeParamsForSettings, prepareImageRequest } from '../domain/image'
+import { setLanguage } from '../lib/i18n'
 import { callImageApi } from '../providers/registry'
 import DetailModal from './DetailModal'
 import TaskCard from './TaskCard'
@@ -75,6 +76,18 @@ describe('任务详情参数', () => {
     expect(html).toContain('生成图像：\nexample\n请使用 google:search 搜索相关信息。')
     renderTask({})
     expect(renderToStaticMarkup(<DetailModal />)).not.toContain('生成图像：')
+  })
+
+  it('localizes the built-in provider while showing the saved profile name verbatim', () => {
+    try {
+      setLanguage('en')
+      renderTask({ apiProvider: 'bytedance', apiProfileName: '我的配置' })
+      const html = renderToStaticMarkup(<DetailModal />)
+      expect(html).toContain('ByteDance')
+      expect(html).toContain('我的配置')
+    } finally {
+      setLanguage('zh-CN')
+    }
   })
 
   it.each(['example', '生成图像：\nexample\n请使用 google:search 搜索相关信息。'])('附加提示词不导致原文被标记为 API 改写：%s', (revisedPrompt) => {

@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { useStore } from '../store'
 import { useAnnouncements } from '../hooks/useAnnouncements'
@@ -9,6 +10,7 @@ import MarkdownRenderer from './MarkdownRenderer'
 import { CloseIcon } from './icons'
 
 export default function AnnouncementModal({ ready }: { ready: boolean }) {
+  const { t } = useTranslation()
   const { pending, dismiss } = useAnnouncements(ready)
   const announcement = pending[0]
   // 启动时可能同时出现导入确认、存储错误等弹窗，公告让位于其他弹窗，关闭后再显示；隐私模式中暂不显示，不记为已读
@@ -50,7 +52,7 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
           type="button"
           onClick={close}
           className="absolute right-3 top-3 z-10 rounded-full bg-white/70 p-1 text-fg-faint backdrop-blur transition hover:bg-gray-100 hover:text-fg-secondary dark:bg-gray-900/60 dark:hover:bg-gray-800/80"
-          aria-label="关闭"
+          aria-label={t('common.close')}
         >
           <CloseIcon className="h-5 w-5" />
         </button>
@@ -90,7 +92,7 @@ export default function AnnouncementModal({ ready }: { ready: boolean }) {
             onClick={next}
             className="btn-secondary whitespace-nowrap rounded-xl px-4 py-2 text-sm"
           >
-            {pending.length > 1 ? '下一条' : '知道了'}
+            {pending.length > 1 ? t('announcementModal.next') : t('announcementModal.gotIt')}
           </button>
           {announcement.action && (
             <a

@@ -7,6 +7,7 @@ import { DatabaseIcon, ExternalLinkIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
 import { PathBox } from './saveDirMigration'
 import { SETTING_BLOCK_BUTTON_CLASS, SETTING_CARD_CLASS } from './settingFields'
+import { t } from '../../lib/i18n'
 
 /** 仅客户端：显示本地数据目录与占用空间，可更改数据目录 */
 export default function StorageInfoSection() {
@@ -29,7 +30,7 @@ export default function StorageInfoSection() {
       await openStorageDir()
     } catch (err) {
       console.error('打开数据目录失败：', err)
-      showToast(err instanceof Error ? err.message : '打开数据目录失败', 'error')
+      showToast(err instanceof Error ? err.message : t('storageInfoSection.couldNotOpenTheDataFolder'), 'error')
     }
   }
 
@@ -37,9 +38,9 @@ export default function StorageInfoSection() {
     const change = await pickDataDir().catch((err) => {
       console.error('选择数据目录失败：', err)
       setConfirmDialog({
-        title: '无法使用该目录',
+        title: t('storageInfoSection.cannotUseThisFolder'),
         message: err instanceof Error ? err.message : String(err),
-        confirmText: '我知道了',
+        confirmText: t('common.ok'),
         showCancel: false,
       })
       return null
@@ -47,27 +48,27 @@ export default function StorageInfoSection() {
     if (!change) return
     if (change.blocked) {
       setConfirmDialog({
-        title: '无法使用该目录',
+        title: t('storageInfoSection.cannotUseThisFolder'),
         message: change.blocked,
-        content: <PathBox rows={[['当前目录', change.from], ['所选目录', change.to]]} />,
-        confirmText: '我知道了',
+        content: <PathBox rows={[[t('storageInfoSection.currentFolder'), change.from], [t('storageInfoSection.selectedFolder'), change.to]]} />,
+        confirmText: t('common.ok'),
         showCancel: false,
       })
       return
     }
     setConfirmDialog({
-      title: '更改数据目录',
-      message: `将 **${change.files}** 个文件（${formatBytes(change.bytes)}）复制到新目录，然后重启客户端。`,
+      title: t('storageInfoSection.changeDataFolder'),
+      message: t('storageInfoSection.copyFilesToTheNewFolderAnd', { files: change.files, bytes: formatBytes(change.bytes) }),
       content: (
         <div className="space-y-3">
-          <PathBox rows={[['原目录', change.from], ['新目录', change.to]]} />
+          <PathBox rows={[[t('storageInfoSection.oldFolder'), change.from], [t('storageInfoSection.newFolder'), change.to]]} />
           <p className="text-xs leading-relaxed text-fg-muted">
-            完成后会删除原目录。正在生成的任务会中断。
+            {t('storageInfoSection.theOldFolderWillBeRemovedAfter')}
           </p>
         </div>
       ),
-      confirmText: '重启并更改',
-      busyText: '正在重启…',
+      confirmText: t('storageInfoSection.changeAndRestart'),
+      busyText: t('storageInfoSection.restarting'),
       awaitAction: true,
       action: async () => {
         try {
@@ -77,7 +78,7 @@ export default function StorageInfoSection() {
           return false
         } catch (err) {
           console.error('更改数据目录失败：', err)
-          showToast(err instanceof Error ? err.message : '更改数据目录失败', 'error')
+          showToast(err instanceof Error ? err.message : t('storageInfoSection.couldNotChangeTheDataFolder'), 'error')
           return true
         }
       },
@@ -86,9 +87,9 @@ export default function StorageInfoSection() {
 
   const rows = info
     ? [
-        ['数据库', formatBytes(info.dbBytes)],
-        ['原图', `${formatBytes(info.imageBytes)}（${info.imageCount} 张）`],
-        ['缩略图', formatBytes(info.thumbnailBytes)],
+        [t('storageInfoSection.database'), formatBytes(info.dbBytes)],
+        [t('storageInfoSection.originalImages'), t('storageInfoSection.images', { imageBytes: formatBytes(info.imageBytes), imageCount: info.imageCount })],
+        [t('storageInfoSection.thumbnails'), formatBytes(info.thumbnailBytes)],
       ]
     : []
 
@@ -96,19 +97,19 @@ export default function StorageInfoSection() {
     <div className={`${SETTING_CARD_CLASS} space-y-4`}>
       <div className="flex items-center gap-2 mb-1">
         <DatabaseIcon className="w-4 h-4 text-fg-body" />
-        <h4 className="text-sm font-bold text-fg">本地存储</h4>
+        <h4 className="text-sm font-bold text-fg">{t('storageInfoSection.localStorage')}</h4>
       </div>
       {error ? (
         <p className="text-xs text-tone-red break-all">{error}</p>
       ) : (
         <div className="space-y-2 text-xs text-fg-muted">
           <div className="break-all">
-            <span className="text-fg-secondary">数据目录：</span>
-            <span className="select-text">{info?.dataDir ?? '读取中…'}</span>
+            <span className="text-fg-secondary">{t('storageInfoSection.dataFolder')}</span>
+            <span className="select-text">{info?.dataDir ?? t('common.loading2')}</span>
             {info && (
               // 紧跟在路径末尾，与文字同高同色，悬停时才加深
               <TooltipButton
-                tooltip="打开数据目录"
+                tooltip={t('storageInfoSection.openDataFolder')}
                 onClick={handleOpen}
                 wrapperClassName="relative ml-1 inline-flex align-[-2px]"
                 className="inline-flex text-fg-faint transition hover:text-tone-blue"
@@ -128,7 +129,7 @@ export default function StorageInfoSection() {
               ))}
             </div>
           ) : (
-            <div>正在统计占用空间…</div>
+            <div>{t('storageInfoSection.calculatingStorageUsage')}</div>
           )}
         </div>
       )}
@@ -136,7 +137,7 @@ export default function StorageInfoSection() {
         onClick={handleChange}
         className={SETTING_BLOCK_BUTTON_CLASS}
       >
-        更改数据目录
+        {t('storageInfoSection.changeDataFolder')}
       </button>
     </div>
   )

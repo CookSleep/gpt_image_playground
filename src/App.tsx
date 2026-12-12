@@ -7,6 +7,7 @@ import { clearUrlSettingParams, hasUrlSettingParams } from './lib/urlSettings'
 import { createDefaultDeploymentProfile, hasDefaultPresetConfig } from './providers/profileConfig'
 import { getCustomProviderConfigUrl, hasEmbeddedDefaultConfig, loadCustomProviderSettingsFromUrl, loadEmbeddedDefaultConfig } from './lib/customProviderConfigUrl'
 import { createErrorDialog } from './lib/errorDialog'
+import { t, useLanguage } from './lib/i18n'
 import { setPresetConfig } from './lib/presetConfig'
 import { useDockerApiUrlMigrationNotice } from './hooks/useDockerApiUrlMigrationNotice'
 import { useAppFonts } from './hooks/useAppFonts'
@@ -51,6 +52,7 @@ import { getTauriStorageLoadError } from './lib/tauriStorage'
 let defaultConfigImportStarted = false
 
 export default function App() {
+  const language = useLanguage()
   const appMode = useStore((s) => s.appMode)
   const filterFavorite = useStore((s) => s.filterFavorite)
   const activeFavoriteCollectionId = useStore((s) => s.activeFavoriteCollectionId)
@@ -70,6 +72,10 @@ export default function App() {
   usePrivacyModeShortcut()
   // 运行中的链接导入要等启动时的预置配置写入完，否则会被启动流程覆盖
   useImportLinks(startupImportDone)
+
+  useEffect(() => {
+    document.documentElement.lang = language
+  }, [language])
 
   useEffect(() => {
     if (isTauri) return installCliBridge()
@@ -93,7 +99,7 @@ export default function App() {
           }
         }
         useStore.getState().showToast(
-          failed.length ? `Skill 自动更新失败（${failed.join('、')}），可在「设置 → Skill」中手动更新` : 'Skill 已更新到当前版本',
+          failed.length ? t('app.couldNotUpdateTheseSkillsAutomaticallyUpdate', { failed: failed.join('、') }) : t('app.skillsAreUpToDate'),
           failed.length ? 'error' : 'success',
         )
       })
@@ -127,20 +133,20 @@ export default function App() {
           // unavailable 涵盖目录不可写、数据库版本过高、版本信息损坏、无法打开数据库等，按 Rust 侧的说明区分建议
           const unavailable = err.code === 'unavailable'
           const advice = !unavailable
-            ? '读取设置时数据库出错，可能已损坏。可以先在「设置 → 数据管理」中尝试导出备份，再反馈问题。'
+            ? t('app.theSettingsDatabaseCouldNotBeRead')
             : err.message.includes('不可写')
               ? custom
-                ? '请在「设置 → 数据管理」中把数据目录改到有写权限的位置。'
-                : '可能装在了需要管理员权限的位置，比如 C:\\Program Files。可以重新安装到其他位置，或在「设置 → 数据管理」中更改数据目录。'
+                ? t('app.chooseAWritableDataFolderInSettings')
+                : t('app.theInstallationFolderMayRequireAdministratorAccess')
               : err.message.includes('高于当前客户端')
-                ? '数据目录由更新版本的客户端创建，请升级到最新版本的客户端后再打开。'
-                : '数据库可能被其他程序占用或已损坏，关闭相关程序后重启再尝试。'
+                ? t('app.aNewerAppVersionCreatedThisData')
+                : t('app.anotherProgramMayBeUsingTheDatabase')
           sections.push({
-            title: '无法保存数据',
+            title: t('app.unableToSaveData'),
             message: unavailable
-              ? '数据目录无法使用，这次的改动不会被保存。'
-              : '读取设置失败，当前是默认设置，这次的改动不会被保存。',
-            details: [`原因：${err.message}`, advice],
+              ? t('app.theDataFolderIsUnavailableChangesMade')
+              : t('app.theAppCouldNotLoadYourSettings'),
+            details: [t('app.reason', { message: err.message }), advice],
           })
         }
         sections.push(...notices.filter((notice) => notice.kind === 'warning'))
@@ -218,7 +224,7 @@ export default function App() {
       .catch((error) => {
         console.warn('启动时加载配置失败', error)
         setPresetConfig(useStore.getState().previousPresetConfig)
-        useStore.getState().setConfirmDialog(createErrorDialog('预置配置加载失败', error, '启动时加载配置失败，已保留原有预置配置。'))
+        useStore.getState().setConfirmDialog(createErrorDialog(t('app.couldNotLoadPresetConfiguration'), error, t('app.theAppCouldNotLoadThePreset')))
       })
       .finally(() => {
         // 不等待用户确认，客户端的剪贴板和 deep link 监听依赖它

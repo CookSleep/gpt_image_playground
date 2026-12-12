@@ -26,6 +26,8 @@ import { DEFAULT_FAVORITE_COLLECTION_ID, createDefaultFavoriteCollection, ensure
 import { type PersistedAppState, createPersistedState, migratePersistedState, normalizePersistedState } from '../lib/persistedState'
 import { getGeneratedImageCount } from '../lib/taskState'
 import { isTauri } from '../lib/platform'
+import { getApiProfileDisplayName } from '../lib/profileDisplay'
+import { getLanguage, t, translateMessage } from '../lib/i18n'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { tauriStorage } from '../lib/tauriStorage'
 import { createPrivacyModeState, isPrivacyHiddenConversation, restorePrivacyInputState, type PrivacyModeState } from '../lib/privacyMode'
@@ -38,7 +40,7 @@ export type ToastType = 'info' | 'success' | 'warning' | 'error'
 
 export function getErrorToastMessage(message: string): string {
   const text = message.trim()
-  if (!text) return '操作失败'
+  if (!text) return t('state.operationFailed')
 
   const firstLine = text.split(/\r?\n/)[0]?.trim() ?? ''
   const separatorIndex = firstLine.search(/[：:]/)
@@ -47,8 +49,8 @@ export function getErrorToastMessage(message: string): string {
     if (isErrorToastTitle(title)) return title
   }
 
-  if (firstLine.length > ERROR_TOAST_MAX_LENGTH) return '操作失败，请查看详情'
-  return firstLine || '操作失败'
+  if (firstLine.length > ERROR_TOAST_MAX_LENGTH) return t('state.operationFailedSeeDetails')
+  return firstLine || t('state.operationFailed')
 }
 
 function getToastMessage(message: string, type: ToastType): string {
@@ -57,6 +59,7 @@ function getToastMessage(message: string, type: ToastType): string {
 
 function isErrorToastTitle(title: string): boolean {
   return /(?:失败|错误|异常|报错|无法|不能|超时|中断|断开|请先|请输入|已达上限|不存在|已丢失)$/.test(title)
+    || (getLanguage() === 'en' && /(?:^Could not | failed$)/i.test(title))
 }
 
 export type SettingsTab = 'general' | 'appearance' | 'agent' | 'skill' | 'api' | 'sync' | 'data' | 'about'
@@ -495,21 +498,22 @@ export const useStore = create<AppState>()(
           : null
         if (activeTextIssue?.kind === 'unsupported-profile' || activeTextIssue?.kind === 'native-gemini-text') {
           const isUnsupportedNativeText = activeTextIssue.kind === 'native-gemini-text'
+          const profileName = getApiProfileDisplayName(activeProfile)
           const reasonLine = isUnsupportedNativeText
-            ? `当前配置「${activeProfile.name}」选中的文本模型不支持原生 Agent 模式。`
+            ? t('state.theTextModelSelectedInDoesNot', { profileName })
             : supportsResponsesApi(activeProfile.provider)
-              ? `当前配置「${activeProfile.name}」使用的是 Images API，仅支持生成图片，不支持原生 Agent 模式。`
-              : `当前配置「${activeProfile.name}」所属的服务商不支持原生 Agent 模式。`
+              ? t('state.usesTheImagesApiWhichOnlyGenerates', { profileName })
+              : t('state.theProviderForDoesNotSupportNative', { profileName })
           const nativeOption = isUnsupportedNativeText
-            ? '2. 或在「设置 → API 配置」中切换为支持 Responses API 的文本模型。'
+            ? t('state.2InSettingsApiConfigurationChooseA')
             : supportsResponsesApi(activeProfile.provider)
-              ? '2. 或在「设置 → API 配置」中将当前配置调整为 Responses API，或切换/新建支持 Responses API 的配置。'
-              : '2. 或在「设置 → API 配置」中切换/新建一个支持原生 Agent 的 Responses API 配置。'
+              ? t('state.2InSettingsApiConfigurationChangeThis')
+              : t('state.2InSettingsApiConfigurationSelectOr')
           state.setConfirmDialog({
-            title: '当前配置不支持原生 Agent 模式',
-            message: `${reasonLine}\n\n你可以任选以下方式使用 Agent：\n1. 前往「设置 → Agent 配置」，将「使用独立的 API 配置」切换为「混合」模式，用一个文本模型配置驱动当前图像模型；\n${nativeOption}`,
-            confirmText: '前往 Agent 配置',
-            cancelText: '取消',
+            title: t('state.thisConfigurationDoesNotSupportNativeAgent'),
+            message: `${reasonLine}\n\n${t('state.youCanUseAgentInEitherOf')}\n${nativeOption}`,
+            confirmText: t('state.openAgentConfiguration'),
+            cancelText: t('common.cancel'),
             action: () => {
               useStore.getState().setShowSettings(true, 'agent')
             },
@@ -517,26 +521,22 @@ export const useStore = create<AppState>()(
           return
         }
 
-        if (settings.agentApiConfigMode !== 'off') {
-          state.setConfirmDialog({
-            title: 'Agent API 配置不完整',
-            message: `${agentValidationError.message}\n\n请在「设置 → Agent 配置」中选择或调整可用配置。`,
-            confirmText: '去设置',
-            cancelText: '取消',
-            action: () => {
-              useStore.getState().setShowSettings(true, 'agent')
-            },
-          })
-          return
-        }
-
+        const separateConfig = settings.agentApiConfigMode !== 'off'
+        const advice = separateConfig
+          ? t('state.selectOrEditAWorkingConfigurationIn')
+          : t('state.youCanAlsoSetUseSeparateApi')
+        const { profile, message } = agentValidationError
+        const profileLabel = profile ? `「${profile.name}」` : ''
+        const reason = profile && message.startsWith(profileLabel)
+          ? `「${getApiProfileDisplayName(profile)}」${message.slice(profileLabel.length)}`
+          : message
         state.setConfirmDialog({
-          title: 'Agent API 配置不完整',
-          message: `${agentValidationError.message}\n\n你也可以前往「设置 → Agent 配置」将「使用独立的 API 配置」切换为「混合」模式，用一个文本模型配置驱动当前图像模型。`,
-          confirmText: '去设置',
-          cancelText: '取消',
+          title: t('state.agentApiConfigurationIsIncomplete'),
+          message: `${translateMessage(reason)}\n\n${advice}`,
+          confirmText: t('state.openSettings'),
+          cancelText: t('common.cancel'),
           action: () => {
-            useStore.getState().setShowSettings(true, 'api')
+            useStore.getState().setShowSettings(true, separateConfig ? 'agent' : 'api')
           },
         })
       },
@@ -1013,7 +1013,7 @@ export const useStore = create<AppState>()(
             ...restorePrivacyInputState(state.privacyMode.inputSnapshot, state),
           })
           const stopped = state.privacyMode.stoppedBatchPrompts
-          if (stopped > 0) get().showToast(`进入隐私模式时停止了批量提交，${stopped} 条提示词未提交`, 'info')
+          if (stopped > 0) get().showToast(t('state.privacyModeStoppedTheBatchPromptsWere', { count: stopped }), 'info')
           return
         }
 

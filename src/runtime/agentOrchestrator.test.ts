@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../sto
 import { getActiveAgentRounds } from '../lib/agentConversationState'
 import { collectAgentRoundOutputImageSlots } from '../lib/agentImageReferences'
 import { getTaskOutputSlots } from '../lib/taskState'
+import { setLanguage } from '../lib/i18n'
 
 vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMock)
 vi.mock('../providers/registry', async (importOriginal) => ({
@@ -28,6 +29,7 @@ vi.mock('../lib/browserNotification', async (importOriginal) => ({
 import { commitTaskDeletion, deleteImage as deleteDbImage, getAllAgentConversations, getAllImageIds, getAllTasks, getImage, putImage, putTask as putDbTask, storeImageWithSize } from '../lib/db'
 import { callImageApi } from '../providers/registry'
 import { callAgentResponsesApi, callBatchImageSingle } from '../lib/agentApi'
+import { showBrowserNotification } from '../lib/browserNotification'
 import { clearFailedTasks, deleteAgentAssistantMessage, deleteAgentConversation, deleteAgentRound, editAgentRoundMessage, initStore, removeMultipleTasks, removeTask, removeTaskOutput, retryAgentMessage, stopAgentResponse, submitAgentMessage, taskMatchesFilterStatus, taskMatchesSearchQuery, useStore } from '../store'
 import { agentConversation, dbDefaults, deferred, imageA, imageB, resetStoreTestState, task } from '../test/storeTestHarness'
 
@@ -538,6 +540,48 @@ describe('agent built-in image tool failure', () => {
       activeAgentConversationId: 'conversation-a',
       showToast: vi.fn(),
     }, { agentPersistenceReady: true })
+  })
+
+  it.each([
+    { language: 'zh-CN', heading: 'Agent 请求失败', detail: 'short' },
+    { language: 'en', heading: 'Agent request failed', detail: 'short' },
+    { language: 'en', heading: 'Agent request failed', detail: 'long' },
+  ] as const)('uses a localized toast heading and preserves error details ($language, $detail)', async ({ language, heading, detail }) => {
+    vi.stubGlobal('localStorage', { setItem: vi.fn() })
+    try {
+      setLanguage(language)
+      useStore.setState({ showToast: useStore.getInitialState().showToast })
+      const message = detail === 'short' ? 'Provider rejected the prompt' : `Provider rejected the prompt: ${'x'.repeat(90)}`
+      const rawResponsePayload = JSON.stringify({ error: message })
+      vi.mocked(callAgentResponsesApi).mockImplementationOnce(async (opts) => {
+        await opts.onImageToolStarted?.({ toolCallId: 'ig-request-failure' })
+        throw Object.assign(new Error(message), { rawResponsePayload })
+      })
+      await submitAgentMessage()
+      await vi.waitFor(() => expect(useStore.getState().agentConversations[0].rounds[0]).toMatchObject({ status: 'error', error: message }))
+      const state = useStore.getState()
+      expect(state.toast).toEqual({ message: heading, type: 'error' })
+      expect(state.tasks[0]).toMatchObject({ status: 'error', error: message, rawResponsePayload })
+      expect(state.agentConversations[0].messages.find((item) => item.role === 'assistant')?.content).toBe(`请求失败：${message}`)
+    } finally {
+      setLanguage('zh-CN')
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('suppresses failure alerts for a conversation hidden by privacy mode', async () => {
+    useStore.getState().setSettings({ taskCompletionNotification: true })
+    vi.mocked(callAgentResponsesApi).mockImplementationOnce(async () => {
+      useStore.getState().togglePrivacyMode()
+      throw new Error('Provider rejected the prompt')
+    })
+
+    await submitAgentMessage()
+    await vi.waitFor(() => expect(useStore.getState().agentConversations[0].rounds[0]).toMatchObject({
+      status: 'error', error: 'Provider rejected the prompt',
+    }))
+    expect(useStore.getState().showToast).not.toHaveBeenCalled()
+    expect(showBrowserNotification).not.toHaveBeenCalled()
   })
 
   it('画廊切换到图像模型后，混合 Agent 仍使用指定配置的文本模型发送请求', async () => {

@@ -42,6 +42,18 @@ describe('dataProgress', () => {
     expect(useDataProgress.getState().progress).toBeNull()
   })
 
+  it('throttles progress for the same translated stage and emits on a part change', () => {
+    startDataProgress('export', true)
+    const first = () => 'Part 1'
+    const second = () => 'Part 2'
+    updateDataProgress(first, 0, 10, 'image')
+    vi.setSystemTime(50)
+    updateDataProgress(first, 2, 10, 'image')
+    expect(useDataProgress.getState().progress?.done).toBe(0)
+    updateDataProgress(second, 5, 10, 'image')
+    expect(useDataProgress.getState().progress).toMatchObject({ stage: second, done: 5 })
+  })
+
   it('仅在可取消阶段响应取消', () => {
     const signal = startDataProgress('import', true)
     setDataProgressCancelable(false)

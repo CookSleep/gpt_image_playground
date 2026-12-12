@@ -1,6 +1,7 @@
 import { useStore } from '../store'
 import { renderMessage } from './ConfirmDialog'
 import { PathBox } from './settings/saveDirMigration'
+import { t } from '../lib/i18n'
 
 /** 一项提示：标题、一句话结论，以及可选的路径和补充说明（原因等，每项一段） */
 export interface NoticeSection {
@@ -46,7 +47,7 @@ export function showStartupNotices(sections: NoticeSection[]) {
         </div>
       )
       : undefined,
-    confirmText: '我知道了',
+    confirmText: t('common.gotIt'),
     showCancel: false,
     tone: 'warning',
   })

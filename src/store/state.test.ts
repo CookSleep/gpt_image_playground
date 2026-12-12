@@ -5,6 +5,7 @@ import { getSelectedImageMentionLabel } from '../lib/promptImageMentions'
 import { cleanStaleAgentInputDrafts } from '../lib/inputDraftState'
 import { normalizePersistedState } from '../lib/persistedState'
 import { setPresetConfig } from '../lib/presetConfig'
+import { setLanguage } from '../lib/i18n'
 
 vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMock)
 vi.mock('../providers/registry', async (importOriginal) => ({
@@ -36,8 +37,19 @@ describe('error toast messages', () => {
     expect(getErrorToastMessage('Agent 请求失败：接口拒绝了很长的提示词内容')).toBe('Agent 请求失败')
   })
 
-  it('uses a generic message for long raw errors without a title', () => {
-    expect(getErrorToastMessage(`invalid request ${'x'.repeat(90)}`)).toBe('操作失败，请查看详情')
+  it.each([
+    ['zh-CN', '操作失败', '操作失败，请查看详情'],
+    ['en', 'Operation failed', 'Operation failed. See details'],
+  ] as const)('uses localized fallbacks for empty and long raw errors (%s)', (language, empty, long) => {
+    vi.stubGlobal('localStorage', { setItem: vi.fn() })
+    try {
+      setLanguage(language)
+      expect(getErrorToastMessage(' ')).toBe(empty)
+      expect(getErrorToastMessage(`invalid request ${'x'.repeat(90)}`)).toBe(long)
+    } finally {
+      setLanguage('zh-CN')
+      vi.unstubAllGlobals()
+    }
   })
 })
 
@@ -990,4 +1002,70 @@ it('off 模式下多模型配置与 Google 文本配置切入 Agent 时按实际
   expect(useStore.getState().confirmDialog?.title).toBe('当前配置不支持原生 Agent 模式')
   expect(useStore.getState().confirmDialog?.message).toContain('所属的服务商不支持原生 Agent 模式')
   expect(useStore.getState().confirmDialog?.message).not.toContain('切换为支持 Responses API 的文本模型')
+})
+
+it('localizes the stock name in Agent setup guidance without changing the profile', () => {
+  const previous = useStore.getState()
+  try {
+    useStore.setState({
+      settings: normalizeSettings(DEFAULT_SETTINGS), appMode: 'gallery', confirmDialog: null,
+      setConfirmDialog: useStore.getInitialState().setConfirmDialog,
+    })
+    setLanguage('en')
+    useStore.getState().setAppMode('agent')
+    expect(useStore.getState().confirmDialog?.message).toContain('“Default” uses the Images API')
+    setLanguage('zh-CN')
+    useStore.getState().setAppMode('agent')
+    expect(useStore.getState().confirmDialog?.message).toContain('当前配置「默认」')
+    expect(useStore.getState().settings.profiles[0].name).toBe('默认')
+  } finally {
+    setLanguage('zh-CN')
+    useStore.setState(previous, true)
+  }
+})
+
+it('localizes the stock profile name in the dialog while validation keeps the saved name', () => {
+  const previous = useStore.getState()
+  const profile = createDefaultOpenAIProfile({ provider: 'new-api', apiMode: 'responses', apiKey: 'example', model: 'gpt-image-2' })
+  const settings = normalizeSettings({ profiles: [profile], activeProfileId: profile.id, agentApiConfigMode: 'off' })
+  try {
+    setLanguage('en')
+    useStore.setState({ settings, appMode: 'gallery', confirmDialog: null, setConfirmDialog: useStore.getInitialState().setConfirmDialog })
+    useStore.getState().setAppMode('agent')
+    expect(useStore.getState().confirmDialog?.message).toContain('“Default” uses an image model')
+    expect(getAgentProfileValidationError(settings)?.message).toContain('「默认」当前使用图像模型')
+  } finally {
+    setLanguage('zh-CN')
+    useStore.setState(previous, true)
+  }
+})
+
+it.each([
+  ['off', 'images', 'This configuration does not support native Agent mode', '“我的配置” uses the Images API', 'Open Agent configuration', 'agent'],
+  ['off', 'responses', 'Agent API configuration is incomplete', 'API key is required', 'Open settings', 'api'],
+  ['native', 'images', 'Agent API configuration is incomplete', 'Native Agent mode requires a text model configuration', 'Open settings', 'agent'],
+] as const)('opens localized Agent setup guidance for %s with %s', (mode, apiMode, title, reason, confirmText, tab) => {
+  const previous = useStore.getState()
+  const openSettings = vi.fn()
+  const profile = createDefaultOpenAIProfile({
+    name: '我的配置', apiMode, apiKey: '', model: apiMode === 'images' ? 'gpt-image-2.6-sunburst' : DEFAULT_RESPONSES_MODEL,
+  })
+  try {
+    setLanguage('en')
+    useStore.setState({
+      settings: normalizeSettings({ profiles: [profile], activeProfileId: profile.id, agentApiConfigMode: mode }),
+      appMode: 'gallery', confirmDialog: null, setConfirmDialog: useStore.getInitialState().setConfirmDialog, setShowSettings: openSettings,
+    })
+    useStore.getState().setAppMode('agent')
+    const dialog = useStore.getState().confirmDialog!
+    expect(dialog).toMatchObject({ title, message: expect.stringContaining(reason), confirmText, cancelText: 'Cancel' })
+    expect(dialog.message.replace(profile.name, '')).not.toMatch(/\p{Script=Han}/u)
+    expect(dialog.message).toContain('Settings → Agent configuration')
+    expect(useStore.getState().appMode).toBe('gallery')
+    dialog.action?.()
+    expect(openSettings).toHaveBeenCalledWith(true, tab)
+  } finally {
+    setLanguage('zh-CN')
+    useStore.setState(previous, true)
+  }
 })

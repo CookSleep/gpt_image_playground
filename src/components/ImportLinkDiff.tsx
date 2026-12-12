@@ -1,8 +1,7 @@
 import type { describeImportLink, ImportLinkDiffValue } from '../lib/importLink'
+import { t } from '../lib/i18n'
 import { useTooltip } from '../hooks/useTooltip'
 import ViewportTooltip from './ViewportTooltip'
-
-const KEY_REUSE_HINT = '将继续使用该配置已保存的 API Key，并发送到新的 API 地址，请确认该地址可信。'
 
 // 字面值用等宽字体；程序生成的固定标签用常规字体；说明性占位值再加斜体弱化
 const valueClass = (value: ImportLinkDiffValue) => `min-w-0 break-all ${value.hint ? 'font-sans italic opacity-80' : value.fixed ? 'font-sans' : ''}`
@@ -10,10 +9,11 @@ const valueClass = (value: ImportLinkDiffValue) => `min-w-0 break-all ${value.hi
 /** 地址变了而继续使用已保存的 Key 时，标题旁的提示图标；气泡通过 portal 显示，不会被滚动区域裁切 */
 function KeyReuseHint() {
   const tooltip = useTooltip()
+  const keyReuseHint = t('importLinkDiff.theSavedApiKeyWillBeSent')
   return (
     <button
       type="button"
-      aria-label={KEY_REUSE_HINT}
+      aria-label={keyReuseHint}
       className="mt-0.5 shrink-0 text-orange-500 transition hover:text-orange-600 dark:text-orange-400 dark:hover:text-orange-300"
       {...tooltip.handlers}
       onClick={() => {
@@ -27,7 +27,7 @@ function KeyReuseHint() {
         <path d="M12 17h.01" />
       </svg>
       <ViewportTooltip visible={tooltip.visible} className="max-w-[16rem]">
-        {KEY_REUSE_HINT}
+        {keyReuseHint}
       </ViewportTooltip>
     </button>
   )
@@ -74,12 +74,12 @@ export default function ImportLinkDiff({ desc }: { desc: ReturnType<typeof descr
           </div>
           {group.warnings && group.warnings.length > 0 && (
             <div className="mt-2.5 rounded-xl bg-amber-500/[0.1] px-2.5 py-2 text-xs leading-relaxed text-amber-700 dark:bg-amber-500/[0.14] dark:text-amber-400/90">
-              <div className="font-medium">包含不支持的模型：</div>
+              <div className="font-medium">{t('importLinkDiff.unsupportedModels')}</div>
               <ul className="mt-1 space-y-1">
                 {group.warnings.map((warning, warningIdx) => (
                   <li key={`${warning.label}-${warning.model}-${warningIdx}`} className="break-all">
-                    <span className="text-fg-muted">{warning.label}：</span>
-                    <code className="font-mono">{warning.model}</code>（{warning.reason}）
+                    <span className="text-fg-muted">{warning.label}{t('importLinkDiff.separator')}</span>
+                    <code className="font-mono">{warning.model}</code>{t('importLinkDiff.reason', { reason: warning.reason })}
                   </li>
                 ))}
               </ul>

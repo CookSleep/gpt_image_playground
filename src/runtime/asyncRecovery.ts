@@ -6,6 +6,7 @@ import { getFalErrorMessage } from '../providers/fal'
 import { resolveCustomProviderModel } from '../domain/image'
 import { createTaskDonePatch, createTaskErrorPatch, getRecoverableTaskJob, getTaskAsyncJob } from '../lib/taskState'
 import { useStore, isAgentTask } from '../store/state'
+import { t } from '../lib/i18n'
 import {
   getTaskApiProfile, updateTaskInStore, isNetworkRecoverableError, deleteUnreferencedImageIds, getRawErrorPayload,
   storeGalleryResult, storeAgentImageResult, showTaskCompletionNotification, showTaskFailureNotification, isTaskHiddenByPrivacyMode,
@@ -119,10 +120,13 @@ async function completeRecoveredTask(task: TaskRecord, profile: ApiProfile, resu
   state.setTaskStreamPreview(task.id)
   void deleteUnreferencedImageIds(partialImageIds)
   if (!isTaskHiddenByPrivacyMode(task)) {
-    const source = job.kind === 'fal' ? 'fal.ai 任务' : '自定义异步任务'
-    const message = fields.remoteOutputs?.length ? `图片已生成，其中 ${fields.remoteOutputs.length} 张未下载` : `${source}已恢复，共 ${fields.outputImages.length} 张图片`
+    const source = job.kind === 'fal' ? t('asyncRecovery.falAiTask') : t('asyncRecovery.customAsynchronousTask')
+    const count = fields.outputImages.length
+    const message = fields.remoteOutputs?.length
+      ? t('asyncRecovery.imagesGeneratedCouldNotBeDownloaded', { remoteOutputsCount: fields.remoteOutputs.length })
+      : t('asyncRecovery.recoveredWithImages', { count, source })
     state.showToast(message, fields.remoteOutputs?.length ? 'warning' : 'success')
-    if (!agent) showTaskCompletionNotification('图像生成完成', `${message}。`)
+    if (!agent) showTaskCompletionNotification(t('common.imageGenerationComplete'), t('common.message', { message }))
   }
   if (agent) void continueAgentRound?.(task.id)
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { setShortcutRecording } from '../../hooks/usePrivacyMode'
 import { formatShortcut, getShortcutFromEvent } from '../../lib/keyboardShortcut'
 import { SETTING_ACTION_BUTTON_CLASS } from './settingFields'
+import { t } from '../../lib/i18n'
 
 const IS_MAC = navigator.userAgent.includes('Mac')
 // 全局监听会拦截快捷键的默认行为，不能占用全选、复制、粘贴、剪切、撤销和重做
@@ -56,16 +57,16 @@ export default function ShortcutRecorder({ value, defaultValue, onChange }: Shor
             : 'btn-secondary text-fg-body'
         }`}
       >
-        {recording ? '请按下快捷键' : value ? formatShortcut(value, IS_MAC) : '未设置'}
+        {recording ? t('shortcutRecorder.pressAShortcut') : value ? formatShortcut(value, IS_MAC) : t('shortcutRecorder.notSet')}
       </button>
       {value !== defaultValue && (
         <button type="button" onClick={() => onChange(defaultValue)} className={SETTING_ACTION_BUTTON_CLASS}>
-          默认
+          {t('common.default')}
         </button>
       )}
       {value && (
         <button type="button" onClick={() => onChange('')} className={SETTING_ACTION_BUTTON_CLASS}>
-          清除
+          {t('common.clear')}
         </button>
       )}
     </div>

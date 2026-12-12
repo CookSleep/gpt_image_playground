@@ -1,12 +1,13 @@
 import { useCallback, useMemo, useRef } from 'react'
 import { useStore } from '../../store'
-import { ALL_FAVORITES_COLLECTION_ID } from '../../lib/favoriteState'
+import { ALL_FAVORITES_COLLECTION_ID, getFavoriteCollectionDisplayName } from '../../lib/favoriteState'
 import { getPageScrollTop } from '../../lib/pageScroll'
 import { useDragSelect } from '../../hooks/useDragSelect'
 import { FavoriteIcon } from '../icons'
 import { FavoriteCollectionOverviewCard } from './FavoriteCollectionOverviewCard'
 import { getCollectionTasks, getLatestCoverTask, type CollectionCard } from './favoriteUtils'
 import { useFavoriteCollectionActions } from './useFavoriteCollectionActions'
+import { t } from '../../lib/i18n'
 
 export function FavoriteCollectionsView() {
   const tasks = useStore((s) => s.tasks)
@@ -30,23 +31,24 @@ export function FavoriteCollectionsView() {
     handleSetDefault,
   } = useFavoriteCollectionActions()
 
+  const allCollections = t('common.all')
   const cards = useMemo<CollectionCard[]>(() => {
     const allTasks = getCollectionTasks(ALL_FAVORITES_COLLECTION_ID, tasks, defaultFavoriteCollectionId)
     return [
-      { id: ALL_FAVORITES_COLLECTION_ID, name: '全部', tasks: allTasks },
+      { id: ALL_FAVORITES_COLLECTION_ID, name: allCollections, tasks: allTasks },
       ...collections.map((collection) => ({
         id: collection.id,
-        name: collection.name,
+        name: getFavoriteCollectionDisplayName(collection),
         collection,
         tasks: getCollectionTasks(collection.id, tasks, defaultFavoriteCollectionId),
       })),
     ]
-  }, [collections, defaultFavoriteCollectionId, tasks])
+  }, [allCollections, collections, defaultFavoriteCollectionId, tasks])
 
   const filteredCards = useMemo(() => {
     if (!searchQuery.trim()) return cards
     const lowerQuery = searchQuery.toLowerCase()
-    return cards.filter((c) => c.name.toLowerCase().includes(lowerQuery))
+    return cards.filter((c) => c.name.toLowerCase().includes(lowerQuery) || c.collection?.name.toLowerCase().includes(lowerQuery))
   }, [cards, searchQuery])
 
   const handleCollectionSelectionChange = useCallback((ids: string[]) => {
@@ -69,7 +71,7 @@ export function FavoriteCollectionsView() {
       {filteredCards.length === 0 ? (
         <div className="py-32 text-center text-fg-faint">
           <FavoriteIcon className="mx-auto mb-4 h-12 w-12 text-fg-disabled" />
-          <p className="text-sm">{cards.length === 0 ? '还没有收藏的图片' : '没有找到匹配的收藏夹'}</p>
+          <p className="text-sm">{cards.length === 0 ? t('favoriteCollectionsView.noFavoriteImagesYet') : t('favoriteCollectionsView.noMatchingCollections')}</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 pb-10">

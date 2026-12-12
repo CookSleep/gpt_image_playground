@@ -3,6 +3,7 @@ import type { FontMode } from '../../types'
 import { buildFontStack, getFontLabel, resolveFont, resolveSlotFont, type FontSlot, type ResolvedFont } from '../../lib/fonts'
 import Select from '../Select'
 import { SETTING_SELECT_SM_CLASS } from './settingFields'
+import { t } from '../../lib/i18n'
 
 interface FontSettingFieldProps {
   slot: FontSlot
@@ -76,6 +77,10 @@ export default function FontSettingField({ slot, label, description, mode, name,
   const otherModes = (['builtin', 'system', 'custom'] as const).filter((m) => m !== deployFont.source || m === 'custom')
   // 选项用各自的字体渲染；字体未加载时自然回退，不为预览主动加载字体文件
   const optionStyle = (font: ResolvedFont) => ({ fontFamily: buildFontStack(slot, font) })
+  const fontLabels = {
+    builtin: t('fontSettingField.builtInFont'),
+    system: t('fontSettingField.systemFont'),
+  }
   const previewFont = mode === 'custom' ? resolveFont('custom', nameInput, '') : resolveSlotFont(slot, mode, name)
 
   return (
@@ -87,10 +92,10 @@ export default function FontSettingField({ slot, label, description, mode, name,
             value={mode !== 'custom' && mode === deployFont.source ? 'default' : mode}
             onChange={(val) => onChange(val as FontMode, name)}
             options={[
-              { label: getFontLabel(deployFont), value: 'default', style: optionStyle(deployFont) },
+              { label: getFontLabel(deployFont, fontLabels), value: 'default', style: optionStyle(deployFont) },
               ...otherModes.map((m) => m === 'custom'
-                ? { label: '自定义', value: m }
-                : { label: getFontLabel({ source: m }), value: m, style: optionStyle({ source: m }) }),
+                ? { label: t('common.custom'), value: m }
+                : { label: getFontLabel({ source: m }, fontLabels), value: m, style: optionStyle({ source: m }) }),
             ]}
             className={SETTING_SELECT_SM_CLASS}
           />
@@ -135,8 +140,8 @@ export default function FontSettingField({ slot, label, description, mode, name,
                 setActiveIdx(-1)
               }
             }}
-            placeholder="本机已安装的字体名称"
-            aria-label={`${label}名称`}
+            placeholder={t('fontSettingField.nameOfAnInstalledFont')}
+            aria-label={t('fontSettingField.name', { label })}
             role="combobox"
             aria-expanded={showList}
             aria-autocomplete="list"

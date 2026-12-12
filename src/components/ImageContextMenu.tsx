@@ -8,6 +8,7 @@ import { suppressGlobalClicks } from '../lib/clickSuppression'
 import { ensureImageCached } from '../lib/imageCache'
 import { isIOS } from '../lib/platform'
 import { CopyIcon, DownloadIcon, EditIcon } from './icons'
+import { t } from '../lib/i18n'
 
 export default function ImageContextMenu() {
   const [menuInfo, setMenuInfo] = useState<{ layer: Element; src: string; imageId?: string; outputImageIds: string[]; canCopyImage: boolean; x: number; y: number } | null>(null)
@@ -100,10 +101,10 @@ export default function ImageContextMenu() {
     setMenuInfo(null)
     try {
       await copyImageSourceToClipboard(getOriginalImageSrc())
-      showToast('图片已复制', 'success')
+      showToast(t('imageContextMenu.imageCopied'), 'success')
     } catch (err) {
       console.error(err)
-      showToast(getClipboardFailureMessage('复制失败', err), 'error')
+      showToast(getClipboardFailureMessage(t('common.copyFailed'), err), 'error')
     }
   }
 
@@ -129,7 +130,7 @@ export default function ImageContextMenu() {
       }
 
       const result = await downloadImageIds([imageId || src], fileNameBase)
-      notifyDownloadResult(result, showToast, '下载成功')
+      notifyDownloadResult(result, showToast, t('common.downloadComplete'))
     } catch (err) {
       console.error(err)
       showToast(getDownloadErrorMessage(err), 'error')
@@ -177,10 +178,10 @@ export default function ImageContextMenu() {
       setDetailTaskId(null)
       setLightboxImageId(null)
       setMaskEditorImageId(null)
-      showToast('已加入参考图', 'success')
+      showToast(t('imageContextMenu.addedToReferenceImages'), 'success')
     } catch (err) {
       console.error(err)
-      showToast(`加入参考图失败：${err instanceof Error ? err.message : String(err)}`, 'error')
+      showToast(t('imageContextMenu.couldNotAddReferenceImage', { detail: err instanceof Error ? err.message : String(err) }), 'error')
     }
   }
 
@@ -212,7 +213,7 @@ export default function ImageContextMenu() {
           className="w-full px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
         >
           <CopyIcon className="w-4 h-4 flex-shrink-0" />
-          复制
+          {t('common.copy')}
         </button>
       )}
       <button
@@ -220,7 +221,7 @@ export default function ImageContextMenu() {
         className="w-full px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
       >
         <DownloadIcon className="w-4 h-4 flex-shrink-0" />
-        下载
+        {t('common.download')}
       </button>
       {showDownloadAll && (
         <button
@@ -228,7 +229,7 @@ export default function ImageContextMenu() {
           className="w-full px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
         >
           <DownloadIcon className="w-4 h-4 flex-shrink-0" />
-          下载全部
+          {t('common.downloadAll')}
         </button>
       )}
       <button
@@ -236,7 +237,7 @@ export default function ImageContextMenu() {
         className="w-full px-4 py-2 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
       >
         <EditIcon className="w-4 h-4 flex-shrink-0" />
-        编辑
+        {t('common.edit')}
       </button>
     </div>,
     menuInfo.layer,

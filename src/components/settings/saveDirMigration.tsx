@@ -6,6 +6,7 @@ import { changeDefaultSaveDir, migrateDefaultSaveDir, type MoveIssue, type MoveR
 import { useStore } from '../../store'
 import { CopyIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
+import { t } from '../../lib/i18n'
 
 // 与首次保存询问弹窗中的地址框一致；更改数据目录的确认框也使用
 export function PathBox({ rows }: { rows: Array<[string, string]> }) {
@@ -26,9 +27,9 @@ function IssueList({ title, items }: { title: string, items: MoveIssue[] }) {
   const copy = async () => {
     try {
       await copyTextToClipboard(items.map((item) => item.path).join('\n'))
-      useStore.getState().showToast('已复制全部路径', 'success')
+      useStore.getState().showToast(t('saveDirMigration.allPathsCopied'), 'success')
     } catch (err) {
-      useStore.getState().showToast(getClipboardFailureMessage('复制失败', err), 'error')
+      useStore.getState().showToast(getClipboardFailureMessage(t('saveDirMigration.couldNotCopy'), err), 'error')
     }
   }
   return (
@@ -44,7 +45,7 @@ function IssueList({ title, items }: { title: string, items: MoveIssue[] }) {
           ))}
         </ul>
         <TooltipButton
-          tooltip="复制全部路径"
+          tooltip={t('saveDirMigration.copyAllPaths')}
           onClick={copy}
           wrapperClassName="absolute right-1.5 top-1.5 inline-flex"
           className="rounded-lg p-1.5 text-fg-faint transition hover:bg-fill-hover hover:text-fg-secondary"
@@ -59,20 +60,23 @@ function IssueList({ title, items }: { title: string, items: MoveIssue[] }) {
 function showResult(report: MoveReport) {
   const store = useStore.getState()
   if (!report.failed.length && !report.notRemoved.length) {
-    store.showToast(`已移动 ${report.moved} 项${report.renamed ? `，其中 ${report.renamed} 项因重名改了名` : ''}`, 'success')
+    const renamed = report.renamed
+      ? t('saveDirMigration.renamedToAvoidDuplicates', { renamed: report.renamed })
+      : ''
+    store.showToast(t('saveDirMigration.movedItems', { moved: report.moved, renamed }), 'success')
     return
   }
   const content: ReactNode = (
     <div className="space-y-3">
-      {report.failed.length > 0 && <IssueList title={`未移动（${report.failed.length} 项）`} items={report.failed} />}
-      {report.notRemoved.length > 0 && <IssueList title={`已复制，原文件未删除（${report.notRemoved.length} 项）`} items={report.notRemoved} />}
+      {report.failed.length > 0 && <IssueList title={t('saveDirMigration.notMovedItems', { failedCount: report.failed.length })} items={report.failed} />}
+      {report.notRemoved.length > 0 && <IssueList title={t('saveDirMigration.copiedOriginalsRetainedItems', { notRemovedCount: report.notRemoved.length })} items={report.notRemoved} />}
     </div>
   )
   store.setConfirmDialog({
-    title: '部分文件未移动',
-    message: `已移动 ${report.moved} 项。下面这些文件可能被其他程序占用，关闭后可手动处理。`,
+    title: t('saveDirMigration.someFilesCouldNotBeMoved'),
+    message: t('saveDirMigration.movedItemsTheFilesBelowMayBe', { moved: report.moved }),
     content,
-    confirmText: '我知道了',
+    confirmText: t('common.ok'),
     showCancel: false,
     tone: 'warning',
   })
@@ -86,29 +90,29 @@ export async function changeSaveDirWithMigration() {
   const store = useStore.getState()
   if (prev.blocked) {
     store.setConfirmDialog({
-      title: '原文件未移动',
-      message: `默认保存地址已更改，原地址中的文件保持不动。\n${prev.blocked}`,
-      content: <PathBox rows={[['原地址', prev.path], ['新地址', change.path]]} />,
-      confirmText: '我知道了',
+      title: t('saveDirMigration.originalFilesLeftInPlace'),
+      message: t('saveDirMigration.theDefaultSaveLocationChangedFilesRemain', { blocked: prev.blocked }),
+      content: <PathBox rows={[[t('saveDirMigration.oldLocation'), prev.path], [t('saveDirMigration.newLocation'), change.path]]} />,
+      confirmText: t('common.ok'),
       showCancel: false,
     })
     return change.path
   }
   store.setConfirmDialog({
-    title: '迁移原有文件',
-    message: `原地址中还有 **${prev.files}** 个文件（${formatBytes(prev.bytes)}），要一起移到新地址吗？`,
+    title: t('saveDirMigration.moveExistingFiles'),
+    message: t('saveDirMigration.moveTheFilesFromTheOldLocation', { files: prev.files, bytes: formatBytes(prev.bytes) }),
     content: (
       <div className="space-y-3">
-        <PathBox rows={[['原地址', prev.path], ['新地址', change.path]]} />
+        <PathBox rows={[[t('saveDirMigration.oldLocation'), prev.path], [t('saveDirMigration.newLocation'), change.path]]} />
         <p className="text-xs leading-relaxed text-fg-muted">
-          <span className="font-medium text-tone-amber">文件夹里的所有内容都会移走</span>
-          ，包括与本应用无关的文件。重名的自动加序号，{prev.keepSource ? '原文件夹会保留。' : '原文件夹移空后删除。'}
+          <span className="font-medium text-tone-amber">{t('saveDirMigration.everythingInTheFolderWillMove')}</span>
+          {t('saveDirMigration.includingFilesUnrelatedToThisAppDuplicate')}{prev.keepSource ? t('saveDirMigration.theOldFolderWillRemain') : t('saveDirMigration.theOldFolderWillBeRemovedOnce')}
         </p>
       </div>
     ),
-    confirmText: '迁移',
-    cancelText: '不迁移',
-    busyText: '迁移中…',
+    confirmText: t('saveDirMigration.moveFiles'),
+    cancelText: t('saveDirMigration.leaveFilesInPlace'),
+    busyText: t('saveDirMigration.moving'),
     awaitAction: true,
     action: async () => {
       try {
@@ -118,7 +122,7 @@ export async function changeSaveDirWithMigration() {
         return !report.failed.length && !report.notRemoved.length
       } catch (err) {
         console.error('迁移原有文件失败：', err)
-        useStore.getState().showToast(typeof err === 'string' ? err : '迁移原有文件失败', 'error')
+        useStore.getState().showToast(typeof err === 'string' ? err : t('saveDirMigration.couldNotMoveTheExistingFiles'), 'error')
         return true
       }
     },

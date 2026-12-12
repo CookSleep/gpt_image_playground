@@ -1,6 +1,7 @@
 import { useState, type InputHTMLAttributes } from 'react'
 import { CollapseIcon, ExpandIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
+import { t } from '../../lib/i18n'
 
 type Props = Pick<InputHTMLAttributes<HTMLInputElement>, 'value' | 'disabled' | 'placeholder' | 'aria-label'> & {
   onChange: (value: string) => void
@@ -40,7 +41,7 @@ export default function ModelIdInput(props: Props) {
         />
       )}
       <TooltipButton
-        tooltip={expanded ? '恢复输入框' : '展开输入框'}
+        tooltip={expanded ? t('modelIdInput.collapseInput') : t('common.expandInput')}
         wrapperClassName="absolute right-2 top-2"
         className="flex items-center justify-center rounded-md p-1 text-fg-faint transition-colors hover:bg-fill hover:text-fg-secondary focus:outline-none"
         onClick={() => setExpanded((value) => !value)}

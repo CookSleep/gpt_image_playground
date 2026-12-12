@@ -8,6 +8,7 @@ import { useStore } from '../store'
 import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { normalizeSettings } from '../store/settingsSchema'
 import { normalizeParamsForSettings } from '../domain/image'
+import { setLanguage } from '../lib/i18n'
 import TaskCard from './TaskCard'
 import DetailModal from './DetailModal'
 
@@ -65,6 +66,26 @@ async function renderImages(overrides: Partial<TaskRecord>) {
 }
 
 describe('图片结果参数', () => {
+  it('localizes historical stock profile names in the card and detail', async () => {
+    const profileId = createDefaultOpenAIProfile().id
+    setLanguage('en')
+    try {
+      for (const [id, name, label] of [
+        [profileId, '默认', 'Default'],
+        ['custom-profile', '默认', '默认'],
+        [profileId, '历史配置', '历史配置'],
+        [undefined, '默认', '默认'],
+      ] as const) {
+        const { card, task } = await renderImages({ apiProfileId: id, apiProfileName: name, apiProvider: 'openai' })
+        expect(card.textContent).toContain(label)
+        expect(el.querySelector('[data-testid="detail"]')?.textContent).toContain(` · ${label} · `)
+        expect(task.apiProfileName).toBe(name)
+      }
+    } finally {
+      await act(async () => setLanguage('zh-CN'))
+    }
+  })
+
   it('跨域下载受限时显示黄色成功提示并可复制原图链接', async () => {
     const url = 'https://images.example.com/image.png'
     const writeText = vi.fn().mockResolvedValue(undefined)

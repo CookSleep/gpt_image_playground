@@ -4,6 +4,7 @@ import type { ApiProfile, AppSettings, CustomProviderDefinition, ZipDownloadRout
 import { useDialogLayer } from '../hooks/useDialogLayer'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig } from '../lib/devProxy'
+import { t, useLanguage } from '../lib/i18n'
 import { isTauri } from '../lib/platform'
 import { isPresetProfileLocked } from '../lib/presetConfig'
 import { isProfileApiProxyEligible, isSameModelListConnection, prepareSettingsForCommit } from '../lib/settingsActions'
@@ -28,6 +29,7 @@ import SyncSettingsTab from './settings/SyncSettingsTab'
 import ZipDownloadRouteModal from './settings/ZipDownloadRouteModal'
 
 export default function SettingsModal() {
+  useLanguage()
   const showSettings = useStore((s) => s.showSettings)
   const settingsTabRequest = useStore((s) => s.settingsTabRequest)
   const setShowSettings = useStore((s) => s.setShowSettings)
@@ -189,12 +191,12 @@ export default function SettingsModal() {
     dataTransferToastAtRef.current = now
     showToast(
       dataTransferMode === 'export'
-        ? '正在导出'
+        ? t('settingsModal.exporting')
         : dataTransferMode === 'sync'
-          ? '正在同步'
+          ? t('settingsModal.syncing')
           : dataTransferMode === 'clear'
-            ? '正在清除数据'
-            : '正在导入',
+            ? t('settingsModal.clearingData')
+            : t('settingsModal.importing'),
       'info',
     )
   }
@@ -258,14 +260,14 @@ export default function SettingsModal() {
         <div className="flex items-center justify-between shrink-0 p-5 border-b border-line">
           <h3 className="text-base font-bold text-fg flex items-center gap-2">
             <SettingsIcon className="w-5 h-5 text-blue-500" />
-            设置
+            {t('common.settings')}
           </h3>
           <div className="flex items-center gap-3">
             <span className="text-sm text-fg-faint font-mono select-none">v{__APP_VERSION__}</span>
             <button
               onClick={handleClose}
               className="modal-close"
-              aria-label="关闭"
+              aria-label={t('common.close')}
             >
               <CloseIcon className="h-5 w-5" />
             </button>

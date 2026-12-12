@@ -1,5 +1,6 @@
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { apiFetch, isTauri } from './platform'
+import { t, translateMessage } from './i18n'
 
 export async function copyTextToClipboard(text: string) {
   // 客户端由插件在 Rust 侧写入：navigator.clipboard 在用户激活失效（例如复制前有耗时操作）时会弹出 WebView2 的剪贴板权限框
@@ -54,11 +55,11 @@ export function canCopyImageToClipboard() {
 
 export function getClipboardFailureMessage(fallback: string, err: unknown) {
   if (isEmbeddedPage() && isClipboardPermissionError(err)) {
-    return '复制失败：内嵌页面未授予剪贴板权限'
+    return t('clipboard.embeddedPageClipboardPermission')
   }
 
   if (err instanceof Error && err.message.startsWith('当前浏览器不支持')) {
-    return `复制失败：${err.message}`
+    return t('clipboard.copyFailedWithDetail', { detail: translateMessage(err.message) })
   }
 
   return fallback

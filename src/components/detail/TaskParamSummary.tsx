@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react'
 import type { TaskParams, TaskRecord } from '../../types'
-import { IMAGE_PARAMETER_SCHEMA as schema, formatParameterOptionLabel, getImageModelFieldsForProfile, supportsOutputCompression } from '../../domain/image'
+import { IMAGE_PARAMETER_SCHEMA as schema, getImageModelFieldsForProfile, supportsOutputCompression } from '../../domain/image'
 import { getImageActualParams } from '../../lib/imageActualParams'
-import { DetailParamValue, supportsTaskParam } from '../../lib/paramDisplay'
+import { DetailParamValue, formatBackgroundLabel, supportsTaskParam } from '../../lib/paramDisplay'
 import type { getTaskOutputSlots } from '../../lib/taskState'
-import { getApiProviderLabel } from '../../providers/profileConfig'
+import { getApiProfileDisplayName } from '../../lib/profileDisplay'
+import { getApiProviderDisplayLabel } from '../../lib/providerDisplay'
 import { useStore } from '../../store'
+import { t } from '../../lib/i18n'
 
 interface TaskParamSummaryProps {
   task: TaskRecord
@@ -32,75 +34,76 @@ export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }:
   const hasBackground = fields.background && supportsTaskParam(task, 'background')
   const transparent = Boolean(params.transparent_output || task.transparentOutput)
   const background = params.background ?? (transparent ? 'transparent' : 'auto')
-  const backgroundText = formatParameterOptionLabel('background', schema.background.choices?.includes(background) ? background : 'auto')
+  const backgroundText = formatBackgroundLabel(schema.background.choices?.includes(background) ? background : 'auto')
   const failed = slot?.imageId && task.transparentOutput && task.transparentOriginalImages?.[slot.outputImageIndex] === ''
   const search = [
     fields.google_search && params.google_search && schema.google_search.label,
     fields.image_search && params.image_search && schema.image_search.label,
   ].filter(Boolean).join(', ')
   const gif = fields.gif && params.output_format === 'gif'
-  const showSourceInfo = Boolean(task.apiProvider || task.apiProfileName || task.apiModel)
+  const profileName = task.apiProfileName && getApiProfileDisplayName({ id: task.apiProfileId ?? '', name: task.apiProfileName })
+  const showSourceInfo = Boolean(task.apiProvider || profileName || task.apiModel)
 
   const responseValue = (key: keyof TaskParams, tooltip?: string) => (
     <DetailParamValue task={task} paramKey={key} actualParams={actual} className="font-medium" tooltip={tooltip} />
   )
   const textValue = (value: ReactNode) => <span className="font-medium text-fg-body">{value}</span>
   const cards: ParamCard[] = [
-    { label: schema.aspect_ratio.label, visible: hasRatio, value: responseValue('aspect_ratio', '图片实际值') },
-    { label: schema.resolution.label, visible: Boolean(params.resolution), value: responseValue('resolution', '图片实际值') },
-    { label: schema.size.label, visible: !hasRatio && (supportsTaskParam(task, 'size') || Boolean(actual.size)), value: responseValue('size', '图片实际值') },
+    { label: t('common.aspectRatio'), visible: hasRatio, value: responseValue('aspect_ratio', t('common.actualImageValue')) },
+    { label: t('common.resolution'), visible: Boolean(params.resolution), value: responseValue('resolution', t('common.actualImageValue')) },
+    { label: t('common.size'), visible: !hasRatio && (supportsTaskParam(task, 'size') || Boolean(actual.size)), value: responseValue('size', t('common.actualImageValue')) },
     {
-      label: schema.quality.label,
+      label: t('common.quality'),
       visible: fields.quality && fields.supportsQuality?.(task.apiModel ?? '') !== false && (supportsTaskParam(task, 'quality') || actual.quality !== undefined),
       value: responseValue('quality'),
     },
     {
-      label: schema.thinking_level.label,
+      label: t('common.thinkingLevel'),
       visible: fields.thinking_level && (task.paramSupport?.thinking ?? Boolean(params.thinking_level)),
       value: textValue(params.thinking_level ?? 'auto'),
     },
-    { label: '搜索', visible: Boolean(search), value: search, layout: 'wrap' },
+    { label: t('common.search'), visible: Boolean(search), value: search, layout: 'wrap' },
     {
-      label: schema.complexity.label,
+      label: t('common.complexity'),
       visible: fields.complexity && (task.paramSupport?.complexity ?? params.complexity !== 'auto'),
       value: textValue(params.complexity),
     },
-    { label: '格式', visible: fields.output_format, value: responseValue('output_format') },
+    { label: t('common.format'), visible: fields.output_format, value: responseValue('output_format') },
     {
-      label: schema.watermark.label, visible: fields.watermark && supportsTaskParam(task, 'watermark'),
+      label: t('common.watermark'), visible: fields.watermark && supportsTaskParam(task, 'watermark'),
       value: textValue(String(params.watermark ?? false)), layout: 'inline',
     },
     {
-      label: hasBackground ? schema.background.label : schema.transparent_output.label,
+      label: hasBackground ? t('common.background') : t('common.transparentBackground'),
       visible: hasBackground || (!fields.background && params.output_format !== 'jpeg') || transparent,
       value: <>
         {textValue(hasBackground ? backgroundText : String(transparent))}
         {failed && (
           <span className="ml-1.5 rounded bg-tint-red px-1 py-0.5 text-[10px] font-medium uppercase leading-none text-tone-red">
-            failed
+            {t('taskParamSummary.failed')}
           </span>
         )}
       </>,
     },
-    { label: schema.frame_count.label, visible: gif && supportsTaskParam(task, 'frame_count'), value: textValue(params.frame_count) },
-    { label: schema.frame_duration_ms.label, visible: gif && supportsTaskParam(task, 'frame_duration_ms'), value: textValue(<>{params.frame_duration_ms} ms</>) },
+    { label: t('common.frameCount'), visible: gif && supportsTaskParam(task, 'frame_count'), value: textValue(params.frame_count) },
+    { label: t('taskParamSummary.frameDuration'), visible: gif && supportsTaskParam(task, 'frame_duration_ms'), value: textValue(<>{params.frame_duration_ms} ms</>) },
     {
-      label: schema.output_compression.label,
+      label: t('common.compression'),
       visible: fields.output_compression && task.apiProvider !== 'fal' && supportsOutputCompression(params.output_format) &&
         (supportsTaskParam(task, 'output_compression') || actual.output_compression != null),
       value: responseValue('output_compression'),
     },
     {
-      label: '审核', visible: fields.moderation && task.apiProvider !== 'fal' && (supportsTaskParam(task, 'moderation') || actual.moderation !== undefined),
+      label: t('common.moderation'), visible: fields.moderation && task.apiProvider !== 'fal' && (supportsTaskParam(task, 'moderation') || actual.moderation !== undefined),
       value: responseValue('moderation'),
     },
     {
-      label: schema.safety_tolerance.label,
+      label: t('common.safetyTolerance'),
       visible: Boolean(fields.safety_tolerance) && supportsTaskParam(task, 'safety_tolerance') && Boolean(params.safety_tolerance),
       value: textValue(params.safety_tolerance),
     },
     {
-      label: schema.n.label, visible: !isAgentTask,
+      label: t('common.count'), visible: !isAgentTask,
       value: <DetailParamValue task={task} paramKey="n" className="font-medium" />,
     },
   ]
@@ -108,15 +111,15 @@ export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }:
   return (
     <>
       <h3 className="text-xs font-medium text-fg-faint uppercase tracking-wider mb-2">
-        参数配置
+        {t('taskParamSummary.parameters')}
       </h3>
       {showSourceInfo && (
         <div className="mb-2 min-w-0 overflow-hidden rounded-lg bg-fill-subtle px-3 py-2 text-xs">
-          <span className="text-fg-faint">来源</span>
+          <span className="text-fg-faint">{t('taskParamSummary.source')}</span>
           <br />
           <div className="mt-0.5 overflow-x-auto hide-scrollbar whitespace-nowrap mask-edge-r pr-2">
-            <span className="font-medium text-fg-body">{task.apiProvider ? getApiProviderLabel(settings, task.apiProvider) : '未知'}</span>
-            <span className="text-fg-faint"> · {task.apiProfileName || '未知'} · {task.apiModel || '未知'}</span>
+            <span className="font-medium text-fg-body">{task.apiProvider ? getApiProviderDisplayLabel(settings, task.apiProvider) : t('taskParamSummary.unknown')}</span>
+            <span className="text-fg-faint"> · {profileName || t('taskParamSummary.unknown')} · {task.apiModel || t('taskParamSummary.unknown')}</span>
           </div>
         </div>
       )}

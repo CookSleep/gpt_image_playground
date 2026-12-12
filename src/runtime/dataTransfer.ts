@@ -10,7 +10,8 @@ import {
   getAllTasks, clearTasks as dbClearTasks, getAllAgentConversations, getImage, getAllImageIds,
   putImage, putImageThumbnail, clearImages, storeImage,
 } from '../lib/db'
-import { createErrorDialog } from '../lib/errorDialog'
+import { t } from '../lib/i18n'
+import { createSettingsErrorDialog, translateSettingsMessage } from '../lib/settingsMessages'
 import { isHttpUrl } from '../providers/imagePipeline'
 import { toApiInputImageDataUrl } from '../lib/canvasImage'
 import { blobToDataUrl, fileToDataUrl } from '../lib/dataUrl'
@@ -211,7 +212,7 @@ export async function initStore(applyPresetSettings?: () => Promise<void>) {
     })
   }
 
-  if (draftImageReadFailed) useStore.getState().showToast('部分草稿参考图读取失败，请刷新重试', 'error')
+  if (draftImageReadFailed) useStore.getState().showToast(t('dataTransfer.couldNotLoadSomeDraftReferenceImages'), 'error')
 
   // 启动时只枚举 ID，逐张清理未被引用的孤立图片。
   await deleteUnreferencedImageIds(imageIds, {
@@ -290,10 +291,10 @@ export async function clearData(
       await resetLocalSyncBaseline({ clearTasks: options.clearTasks, clearConfig: options.clearConfig })
     }
 
-    showToast('所选数据已清空', 'success')
+    showToast(t('dataTransfer.selectedDataCleared'), 'success')
     return true
   }, () => {
-    useStore.getState().showToast('正在进行数据操作，请稍后再试', 'error')
+    useStore.getState().showToast(t('dataTransfer.anotherDataOperationIsInProgressTry'), 'error')
     return false
   })
 }
@@ -344,15 +345,16 @@ export async function exportData(options: ExportOptions = { exportConfig: true, 
 
       for (let index = 0; index < plan.length; index++) {
         const partNumber = index + 1
-        const partLabel = plan.length > 1 ? `（第 ${partNumber} / ${plan.length} 卷）` : ''
+        const part = plan.length > 1 ? { position: partNumber, itemCount: plan.length } : null
+        const readStage = part ? () => t('dataProgressDialog.readingImagesPart', part) : '读取图片'
         throwIfAborted(signal)
         const { images, thumbnailsByImageId } = await readExportImages(plan[index].imageIds, (done) => {
           throwIfAborted(signal)
-          updateDataProgress(`读取图片${partLabel}`, imagesRead + done, imageTotal, 'image')
+          updateDataProgress(readStage, imagesRead + done, imageTotal, 'image')
         })
         imagesRead += plan[index].imageIds.length
         throwIfAborted(signal)
-        updateDataProgress(`打包${partLabel}`)
+        updateDataProgress(part ? () => t('dataProgressDialog.packagingPart', part) : '打包')
 
         const result = await buildExportZip({
           ...params,
@@ -366,8 +368,9 @@ export async function exportData(options: ExportOptions = { exportConfig: true, 
         const suffix = plan.length > 1 ? `_${String(plan.length).padStart(2, '0')}parts_part${String(partNumber).padStart(2, '0')}` : ''
         const fileName = `gpt-image-playground-backup_${formatExportFileTime(new Date(exportedAt))}${suffix}.zip`
         throwIfAborted(signal)
-        updateDataProgress(`保存文件${partLabel}`)
-        const saveOpts: SaveOptions = { signal, onProgress: (written, total) => updateDataProgress(`保存文件${partLabel}`, written, total, 'byte') }
+        const saveStage = part ? () => t('dataProgressDialog.savingFilesPart', part) : '保存文件'
+        updateDataProgress(saveStage)
+        const saveOpts: SaveOptions = { signal, onProgress: (written, total) => updateDataProgress(saveStage, written, total, 'byte') }
         if (dir) {
           await saveFileToDir(dir, result.bytes, fileName, saveOpts)
           savedParts++
@@ -381,22 +384,24 @@ export async function exportData(options: ExportOptions = { exportConfig: true, 
         if (partNumber < plan.length) await new Promise((resolve) => setTimeout(resolve, 150))
       }
       const msg = dir
-        ? `已导出 ${plan.length} 个 ZIP 到 ${dir.path}`
-        : plan.length > 1 ? `正在下载 ${plan.length} 个 ZIP，如被浏览器拦截，请允许多文件下载` : isTauri ? `已导出到 ${savedPath}` : '数据已导出'
+        ? t('dataTransfer.exportedZipFilesTo', { planCount: plan.length, path: dir.path })
+        : plan.length > 1 ? t('dataTransfer.downloadingZipFilesIfBlockedAllowMultiple', { planCount: plan.length }) : isTauri ? t('dataTransfer.exportedTo', { savedPath }) : t('dataTransfer.dataExported')
       useStore.getState().showToast(msg, 'success')
     } catch (e) {
       if (signal.aborted) {
-        useStore.getState().showToast(savedParts ? `已取消导出，已${isTauri ? '保存' : '下载'}的 ${savedParts} 个分卷不完整，可以删除` : '已取消导出', 'info')
+        useStore.getState().showToast(savedParts ? isTauri
+          ? t('dataTransfer.exportCanceledYouCanDeleteTheIncomplete', { savedParts })
+          : t('dataTransfer.exportCanceledYouCanDeleteTheIncomplete2', { savedParts }) : t('dataTransfer.exportCanceled'), 'info')
         return
       }
       console.error('exportData failed', e)
       const detail = e instanceof Error ? e.message.trim() : String(e).trim()
-      useStore.getState().showToast(detail ? `导出失败，${detail}` : '导出失败', 'error')
+      useStore.getState().showToast(detail ? t('dataTransfer.exportFailed', { detail: translateSettingsMessage(detail) }) : t('dataTransfer.exportFailed2'), 'error')
     } finally {
       endDataProgress()
     }
   }, () => {
-    useStore.getState().showToast('正在进行数据操作，请稍后再试', 'error')
+    useStore.getState().showToast(t('dataTransfer.anotherDataOperationIsInProgressTry'), 'error')
   })
 }
 
@@ -478,7 +483,7 @@ export async function setPresetImportedSettings(
       })
     } catch (err) {
       console.warn('保存配置迁移后的历史记录失败', err)
-      useStore.getState().showToast('历史配置引用将在下次启动时重新保存', 'warning')
+      useStore.getState().showToast(t('dataTransfer.historicalConfigurationReferencesWillBeSavedOn'), 'warning')
     }
   }
 }
@@ -579,7 +584,10 @@ export async function importData(
         const fileTotal = selected.reduce((sum, part) => sum + Object.keys(part.manifest.imageFiles ?? {}).length + Object.keys(part.manifest.thumbnailFiles ?? {}).length, 0)
         let filesDone = 0
         for (const [idx, part] of selected.entries()) {
-          updateDataProgress(selected.length > 1 ? `读取备份（第 ${idx + 1} / ${selected.length} 个）` : '读取备份', filesDone, fileTotal, 'file')
+          const readStage = selected.length > 1
+            ? () => t('dataProgressDialog.readingBackupFile', { position: idx + 1, itemCount: selected.length })
+            : '读取备份'
+          updateDataProgress(readStage, filesDone, fileTotal, 'file')
           const { manifest, files: zipFiles } = await readExportZip(new Uint8Array(await part.file.arrayBuffer()))
           for (const [id, info] of Object.entries(manifest.imageFiles ?? {})) {
             // 先计入当前文件，写到最后一个时进度到 100%
@@ -672,28 +680,28 @@ export async function importData(
         current.setSettings(settings)
       }
 
-      let msg = '导入完成'
+      let msg = t('dataTransfer.importComplete')
       if (options.importTasks && hasTaskData) {
-        msg = `已导入 ${importedTasks.length} 个任务`
+        msg = t('dataTransfer.tasksImported', { importedTasksCount: importedTasks.length })
       } else if (settingsManifests.length) {
-        msg = '配置已导入'
+        msg = t('common.configurationImported')
       }
 
       useStore.getState().showToast(msg, 'success')
       return true
     } catch (e) {
       if (signal.aborted) {
-        useStore.getState().showToast('已取消导入', 'info')
+        useStore.getState().showToast(t('dataTransfer.importCanceled'), 'info')
         return false
       }
       if (e instanceof ToastError) {
-        useStore.getState().showToast(e.message, 'error')
+        useStore.getState().showToast(translateSettingsMessage(e.message), 'error')
         return false
       }
       console.error('importData failed', e)
-      const dialog = createErrorDialog('备份导入失败', e)
+      const dialog = createSettingsErrorDialog(t('dataTransfer.backupImportFailed'), e)
       if (options.importConfig && e instanceof SettingsConflictError) {
-        dialog.message += '\n\n取消勾选「导入配置」后，仍可单独导入任务和图片。'
+        dialog.message += '\n\n' + t('dataTransfer.clearIncludeConfigurationsToImportTasksAnd')
       }
       useStore.getState().setConfirmDialog(dialog)
       return false
@@ -701,7 +709,7 @@ export async function importData(
       endDataProgress()
     }
   }, () => {
-    useStore.getState().showToast('正在进行数据操作，请稍后再试', 'error')
+    useStore.getState().showToast(t('dataTransfer.anotherDataOperationIsInProgressTry'), 'error')
     return false
   })
 }

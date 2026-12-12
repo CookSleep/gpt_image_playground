@@ -3,10 +3,12 @@ import { create } from 'zustand'
 /** 进度单位：决定进度条下方的计数文案；省略时只显示阶段 */
 export type DataProgressUnit = 'image' | 'file' | 'byte'
 
+type DataProgressStage = string | (() => string)
+
 export interface DataProgress {
   mode: 'export' | 'import' | 'sync'
   title?: string
-  stage: string
+  stage: DataProgressStage
   done: number
   /** 0 表示总量未知，显示不确定进度 */
   total: number
@@ -36,7 +38,7 @@ export function startDataProgress(mode: DataProgress['mode'], cancelable: boolea
 }
 
 /** 更新阶段与计数；阶段、单位变化或已完成时立即更新，其余按 THROTTLE_MS 节流 */
-export function updateDataProgress(stage: string, done = 0, total = 0, unit?: DataProgressUnit) {
+export function updateDataProgress(stage: DataProgressStage, done = 0, total = 0, unit?: DataProgressUnit) {
   const prev = useDataProgress.getState().progress
   if (!prev) return
   const now = Date.now()

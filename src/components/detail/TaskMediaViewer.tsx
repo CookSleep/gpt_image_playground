@@ -7,6 +7,7 @@ import type { getTaskLifecycle, getTaskOutputSlots } from '../../lib/taskState'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
 import { CodeIcon, CopyIcon, DownloadIcon, ExclamationIcon, HistoryIcon, LinkIcon, RefreshIcon, SpinnerIcon, TrashIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
+import { t, translateMessage } from '../../lib/i18n'
 
 interface PaginationProps {
   imageIndex: number
@@ -94,19 +95,19 @@ export default function TaskMediaViewer({
   const copyImageUrl = async (url: string) => {
     try {
       await copyTextToClipboard(url)
-      showToast('图片链接已复制', 'success')
+      showToast(t('taskMediaViewer.imageLinkCopied'), 'success')
     } catch (err) {
-      showToast(getClipboardFailureMessage('复制失败', err), 'error')
+      showToast(getClipboardFailureMessage(t('common.copyFailed'), err), 'error')
     }
   }
 
   const handleCopyError = async () => {
-    const errorText = task.error || '生成失败'
+    const errorText = task.error || t('taskMediaViewer.generationFailed')
     try {
       await copyTextToClipboard(errorText)
-      showToast('完整报错已复制', 'success')
+      showToast(t('common.errorDetailsCopied'), 'success')
     } catch (err) {
-      showToast(getClipboardFailureMessage('复制报错失败', err), 'error')
+      showToast(getClipboardFailureMessage(t('taskMediaViewer.couldNotCopyTheErrorDetails'), err), 'error')
     }
   }
 
@@ -116,7 +117,7 @@ export default function TaskMediaViewer({
     if (!id) return
     try {
       const result = await downloadImageIds([id], `task-${task.id}${original ? '-orig' : ''}`)
-      notifyDownloadResult(result, showToast, original ? '原图下载成功' : '下载成功')
+      notifyDownloadResult(result, showToast, original ? t('taskMediaViewer.originalImageDownloaded') : t('common.downloadComplete'))
     } catch (err) {
       console.error(err)
       showToast(getDownloadErrorMessage(err), 'error')
@@ -132,7 +133,7 @@ export default function TaskMediaViewer({
       const result = zipDownloadRoutes.includes(route)
         ? await downloadImageEntriesAsZip(getImageZipEntries(ids, fileNameBase), fileNameBase)
         : await downloadImageIds(ids, fileNameBase)
-      notifyDownloadResult(result, showToast, partial ? (n) => `下载成功：${n} 张中间步骤图` : undefined)
+      notifyDownloadResult(result, showToast, partial ? (n) => t('taskMediaViewer.downloadedIntermediateImages', { n }) : undefined)
     } catch (err) {
       console.error(err)
       showToast(getDownloadErrorMessage(err), 'error')
@@ -145,14 +146,15 @@ export default function TaskMediaViewer({
         <div className="absolute right-3 top-[15px] z-20 flex items-center gap-1.5">
           {currentOutputSlot && outputLen > 1 && (
             <TooltipButton
-              tooltip="删除结果"
+              tooltip={t('taskMediaViewer.deleteResult')}
               wrapperClassName="relative group flex"
               onClick={() => {
                 setConfirmDialog({
-                  title: '删除结果',
-                  message: '确定要删除这个结果吗？',
+                  title: t('taskMediaViewer.deleteResult'),
+                  message: t('taskMediaViewer.deleteThisResult'),
+                  tone: 'danger',
                   awaitAction: true,
-                  busyText: '删除中…',
+                  busyText: t('taskMediaViewer.deleting'),
                   action: () => removeTaskOutput(task.id, currentOutputSlot),
                 })
               }}
@@ -163,7 +165,7 @@ export default function TaskMediaViewer({
           )}
           {currentOutputImageId && (
             <TooltipButton
-              tooltip="下载图片"
+              tooltip={t('common.downloadImage')}
               wrapperClassName="relative group flex"
               onClick={(e) => void downloadOutput(e)}
               className="scrim-btn px-1.5 py-0.5"
@@ -173,14 +175,14 @@ export default function TaskMediaViewer({
           )}
           {task.outputImages.length > 1 && (
             <TooltipButton
-              tooltip="下载全部"
+              tooltip={t('common.downloadAll')}
               wrapperClassName="relative group flex"
               stopPropagation
               onClick={() => void downloadBatch('task-detail-all')}
               className="scrim-btn pl-1.5 pr-2 py-0.5 gap-0.5"
             >
               <DownloadIcon className="h-4 w-4" />
-              <span className="text-[9px] font-bold leading-none mt-[1px]">ALL</span>
+              <span className="text-[9px] font-bold leading-none mt-[1px]">{t('taskMediaViewer.allOutputsBadge')}</span>
             </TooltipButton>
           )}
         </div>
@@ -218,13 +220,13 @@ export default function TaskMediaViewer({
           <Pagination count={outputLen} imageIndex={imageIndex} setImageIndex={setImageIndex} />
           {currentOriginalOutputImageId && (
             <TooltipButton
-              tooltip="下载原图"
+              tooltip={t('taskMediaViewer.downloadOriginal')}
               wrapperClassName="absolute bottom-4 right-4 z-20 flex"
               onClick={(e) => void downloadOutput(e, true)}
               className="scrim-btn gap-0.5 py-0.5 pl-1.5 pr-2"
             >
               <DownloadIcon className="h-4 w-4" />
-              <span className="text-[9px] font-bold leading-none mt-[1px] uppercase">orig</span>
+              <span className="text-[9px] font-bold leading-none mt-[1px] uppercase">{t('taskMediaViewer.originalBadge')}</span>
             </TooltipButton>
           )}
         </>
@@ -232,18 +234,18 @@ export default function TaskMediaViewer({
       {task.status === 'done' && currentOutputSlot && (remoteUrl || currentOutputError) && (
         <div className={`w-full max-w-md px-4 text-center ${remoteUrl ? 'text-tone-amber' : 'text-red-500'}`}>
           <ExclamationIcon className="w-10 h-10 mx-auto mb-2" />
-          <p className="text-sm font-medium">{remoteUrl ? '图片已生成，未能下载' : `第 ${currentOutputSlot.requestIndex + 1} 张生成失败`}</p>
-          {remoteOutput?.downloadError && <p className="mt-2 whitespace-pre-line break-words text-sm">{remoteOutput.downloadError}</p>}
+          <p className="text-sm font-medium">{remoteUrl ? t('taskMediaViewer.imageGeneratedButCouldNotBeDownloaded') : t('taskMediaViewer.imageFailed', { value: currentOutputSlot.requestIndex + 1 })}</p>
+          {remoteOutput?.downloadError && <p className="mt-2 whitespace-pre-line break-words text-sm">{translateMessage(remoteOutput.downloadError)}</p>}
           {remoteUrl ? (
             <button
               type="button"
               className="mt-2 inline-flex items-center gap-1 text-sm text-tone-blue hover:underline"
               onClick={() => rawImageUrls.length > 1 ? onShowUrls() : copyImageUrl(remoteUrl)}
             >
-              <LinkIcon className="h-4 w-4" />{rawImageUrls.length > 1 ? `查看图片链接（${rawImageUrls.length}）` : '复制图片链接'}
+              <LinkIcon className="h-4 w-4" />{rawImageUrls.length > 1 ? t('taskMediaViewer.viewImageLinks', { rawImageUrlsCount: rawImageUrls.length }) : t('taskMediaViewer.copyImageLink')}
             </button>
           ) : (
-            <p className="mt-2 line-clamp-[8] whitespace-pre-line text-sm leading-relaxed break-words">{currentOutputError}</p>
+            <p className="mt-2 line-clamp-[8] whitespace-pre-line text-sm leading-relaxed break-words">{currentOutputError && translateMessage(currentOutputError)}</p>
           )}
           <Pagination count={outputLen} imageIndex={imageIndex} setImageIndex={setImageIndex} />
         </div>
@@ -270,7 +272,7 @@ export default function TaskMediaViewer({
               )}
               {streamPreviewLoaded && (
                 <span className="absolute top-4 right-4 flex items-center gap-1 rounded bg-blue-500 px-2 py-0.5 text-xs font-medium text-white backdrop-blur-sm">
-                  流式预览
+                  {t('taskMediaViewer.streamingPreview')}
                 </span>
               )}
               <Pagination count={streamPreviewLen} imageIndex={imageIndex} setImageIndex={setImageIndex} />
@@ -281,7 +283,7 @@ export default function TaskMediaViewer({
       {phase === 'recovering' && (
         <div className="w-full max-w-md px-4 text-center">
           <RefreshIcon className="w-10 h-10 text-yellow-400 mx-auto mb-2" />
-          <p className="text-sm font-medium text-yellow-500">重连中</p>
+          <p className="text-sm font-medium text-yellow-500">{t('common.reconnecting')}</p>
         </div>
       )}
       {phase === 'error' && (
@@ -295,11 +297,11 @@ export default function TaskMediaViewer({
               WebkitLineClamp: 10,
             }}
           >
-            {task.error || '生成失败'}
+            {task.error ? translateMessage(task.error) : t('taskMediaViewer.generationFailed')}
           </p>
           <div className="mt-3 flex items-center justify-center gap-2">
             <TooltipButton
-              tooltip="复制完整报错"
+              tooltip={t('taskMediaViewer.copyErrorDetails')}
               wrapperClassName="relative group"
               onClick={handleCopyError}
               className="inline-flex items-center justify-center rounded-full border border-red-200/80 bg-white/80 px-3 py-1.5 text-red-500 transition hover:bg-danger-hover dark:border-red-400/20 dark:bg-white/[0.04]"
@@ -308,7 +310,7 @@ export default function TaskMediaViewer({
             </TooltipButton>
             {task.rawResponsePayload && (
               <TooltipButton
-                tooltip="查看原始响应"
+                tooltip={t('taskMediaViewer.viewRawResponse')}
                 wrapperClassName="relative group"
                 onClick={() => {
                   dismissAllTooltips()
@@ -321,7 +323,7 @@ export default function TaskMediaViewer({
             )}
             {rawImageUrls.length > 0 && (
               <TooltipButton
-                tooltip="复制图片链接"
+                tooltip={t('taskMediaViewer.copyImageLink')}
                 wrapperClassName="relative group"
                 onClick={async () => {
                   if (rawImageUrls.length === 1) {
@@ -338,7 +340,7 @@ export default function TaskMediaViewer({
             )}
             {streamPartialImageIds.length > 0 && (
               <TooltipButton
-                tooltip="下载中间步骤图"
+                tooltip={t('taskMediaViewer.downloadIntermediateImages')}
                 wrapperClassName="relative group"
                 onClick={() => void downloadBatch('task-detail-partial')}
                 className="inline-flex items-center justify-center rounded-full border border-amber-200/80 bg-tint-amber px-3 py-1.5 text-tone-amber transition hover:bg-tint-amber-strong dark:border-amber-500/20"
@@ -347,7 +349,7 @@ export default function TaskMediaViewer({
               </TooltipButton>
             )}
             <TooltipButton
-              tooltip="重试任务"
+              tooltip={t('common.retryTask')}
               wrapperClassName="relative group"
               onClick={() => {
                 retryTask(task)

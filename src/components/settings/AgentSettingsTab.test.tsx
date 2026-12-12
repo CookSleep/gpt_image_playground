@@ -4,6 +4,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setLanguage } from '../../lib/i18n'
+import { SUB2API_PROVIDER } from '../../providers/customProviderSchema'
 import { createDefaultOpenAIProfile } from '../../providers/profileConfig'
 import { normalizeSettings } from '../../store/settingsSchema'
 import AgentSettingsTab from './AgentSettingsTab'
@@ -111,6 +113,29 @@ describe('AgentSettingsTab', () => {
       agentTextProfileId: 'google-text',
       agentImageProfileId: 'google-text',
     }))
+  })
+
+  it('localizes built-in providers while displaying profile and custom provider names verbatim', () => {
+    const bytedance = createDefaultOpenAIProfile({
+      id: 'seedream', name: '我的图像配置', provider: 'bytedance', apiKey: 'test-key', model: 'doubao-seedream-5-5-261028',
+    })
+    const custom = { ...SUB2API_PROVIDER, id: 'custom-seedream', name: '字节跳动' }
+    const customImage = { ...bytedance, id: 'custom-image', provider: custom.id }
+    const draft = normalizeSettings({
+      profiles: [bytedance, customImage], customProviders: [custom], activeProfileId: bytedance.id,
+      agentApiConfigMode: 'hybrid', agentImageProfileId: bytedance.id,
+    })
+    try {
+      setLanguage('en')
+      act(() => root.render(<AgentSettingsTab draft={draft} commitSettings={vi.fn()} />))
+      const imageSelect = Array.from(container.querySelectorAll<HTMLElement>('.cursor-pointer'))
+        .find((element) => element.textContent?.startsWith('我的图像配置 · ByteDance · '))
+      expect(imageSelect).toBeDefined()
+      act(() => imageSelect!.click())
+      expect(container.querySelector('[data-option-value="custom-image"]')?.textContent).toContain('我的图像配置 · 字节跳动 · ')
+    } finally {
+      setLanguage('zh-CN')
+    }
   })
 
   it('从混合切回原生模式时：无 Responses 配置清空为 null，有 Responses 配置时自动切换到 Responses 配置并排除纯 Gemini 文本配置', () => {

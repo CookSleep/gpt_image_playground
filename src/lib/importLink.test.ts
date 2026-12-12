@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { setLanguage } from './i18n'
 import { describeImportLink, getProfileImportBaseUrl, parseImportLink } from './importLink'
 import ImportLinkDiff from '../components/ImportLinkDiff'
 import { createProfileImportUrl } from './profileImportUrl'
@@ -99,6 +100,23 @@ describe('describeImportLink', () => {
     expect(row(desc, title, '模型')).toEqual({ label: '模型', after: { text: 'gpt-image-2' } })
     expect(row(desc, title, 'API Key')).toEqual({ label: 'API Key', after: { text: '链接中的 Key', hint: true } })
     expect(allText(desc)).not.toContain('sk-secret')
+  })
+
+  it('localizes the import preview without revealing the key or changing literal values', () => {
+    setLanguage('en')
+    try {
+      const params = parseImportLink('gpt-image-playground://?apiUrl=https://api.example.com/v1&apiKey=secret-placeholder&model=gpt-image-2&profileName=我的配置')!
+      const desc = describeImportLink(params, current())
+      const title = 'Add configuration “我的配置”'
+
+      expect(desc.summary).toBe('Import links only from sources you trust.')
+      expect(row(desc, title, 'API URL')?.after?.text).toBe('https://api.example.com/v1')
+      expect(row(desc, title, 'Model')?.after?.text).toBe('gpt-image-2')
+      expect(row(desc, title, 'API Key')?.after?.text).toBe('Key from link')
+      expect(allText(desc)).not.toContain('secret-placeholder')
+    } finally {
+      setLanguage('zh-CN')
+    }
   })
 
   it.each([
@@ -313,6 +331,22 @@ describe('describeImportLink', () => {
     const provider = { id: 'cp-1', name: '服务商 X', template: 'openai-compatible', baseUrl: 'https://x.example.com/v1' }
     const toCustom = describeImportLink(parseImportLink(settingsLink({ customProviders: [provider], profiles: [{ ...profile, provider: 'cp-1' }] }))!, settings)
     expect(row(toCustom, '修改配置「P0」', '服务商类型')?.after).toEqual({ text: '服务商 X' })
+  })
+
+  it('localizes an English import preview without translating custom provider names', () => {
+    const profile = { id: 'p0', name: 'P0', provider: 'openai', baseUrl: 'https://p0.example.com/v1', model: 'm0' }
+    const base = current()
+    const settings = normalizeSettings({ ...base, profiles: [...base.profiles, profile] })
+    const custom = { id: 'cp-1', name: '字节跳动', template: 'openai-compatible', baseUrl: 'https://x.example.com/v1' }
+    try {
+      setLanguage('en')
+      const builtIn = describeImportLink(parseImportLink(settingsLink({ profiles: [{ ...profile, provider: 'bytedance' }] }))!, settings)
+      const customProvider = describeImportLink(parseImportLink(settingsLink({ customProviders: [custom], profiles: [{ ...profile, provider: custom.id }] }))!, settings)
+      expect(builtIn.groups[0].rows.find((item) => item.label === 'Provider type')?.after).toEqual({ text: 'ByteDance', fixed: true })
+      expect(customProvider.groups[0].rows.find((item) => item.label === 'Provider type')?.after).toEqual({ text: '字节跳动' })
+    } finally {
+      setLanguage('zh-CN')
+    }
   })
 
   it('只改了内部字段时分组不为空', () => {

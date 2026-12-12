@@ -6,9 +6,11 @@ import {
   renameFavoriteCollection,
   useStore,
 } from '../../store'
-import { getTaskFavoriteCollectionIds } from '../../lib/favoriteState'
+import { getFavoriteCollectionDisplayName, getTaskFavoriteCollectionIds } from '../../lib/favoriteState'
+import { t, useLanguage } from '../../lib/i18n'
 
 export function useFavoriteCollectionActions() {
+  useLanguage()
   const tasks = useStore((s) => s.tasks)
   const collections = useStore((s) => s.favoriteCollections)
   const defaultFavoriteCollectionId = useStore((s) => s.defaultFavoriteCollectionId)
@@ -53,11 +55,12 @@ export function useFavoriteCollectionActions() {
     )
     const imageCount = new Set(targetTasks.flatMap((task) => task.outputImages || [])).size
     setConfirmDialog({
-      title: '删除收藏夹',
-      message: `确定要删除收藏夹「${collection.name}」吗？`,
+      title: t('common.deleteCollection'),
+      message: t('favoriteCollectionActions.deleteTheCollection', { name: getFavoriteCollectionDisplayName(collection) }),
+      tone: 'danger',
       checkbox: imageCount > 0
         ? {
-            label: `同时删除收藏夹中的图片（${imageCount} 张）`,
+            label: t('favoriteCollectionActions.alsoDeleteImagesInThisCollection', { imageCount }),
             tone: 'danger',
           }
         : undefined,
@@ -78,8 +81,10 @@ export function useFavoriteCollectionActions() {
       return
     }
     setConfirmDialog({
-      title: '修改默认收藏夹',
-      message: `确定要将默认收藏夹从「${current.name}」改为「${collection.name}」吗？`,
+      title: t('favoriteCollectionActions.changeDefaultCollection'),
+      message: t('favoriteCollectionActions.changeTheDefaultCollectionFromTo', {
+        name: getFavoriteCollectionDisplayName(current), name2: getFavoriteCollectionDisplayName(collection),
+      }),
       action: () => setDefaultFavoriteCollectionId(collection.id),
     })
   }

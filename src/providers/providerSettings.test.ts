@@ -480,7 +480,7 @@ describe('homepage model groups', () => {
 
     expect(active.model).toBe('m3')
     expect(getApiProfileModelGroups(settings, active.id, false)).toEqual([
-      { profileId: 'b', name: 'b', providerLabel: 'OpenAI', models: ['m2', 'm3'] },
+      { profileId: 'b', name: 'b', provider: 'openai', providerLabel: 'OpenAI', models: ['m2', 'm3'] },
     ])
   })
 
@@ -493,7 +493,7 @@ describe('homepage model groups', () => {
 
     expect(active.model).toBe('m3')
     expect(getApiProfileModelGroups(settings, active.id, false)).toEqual([
-      { profileId: 'b', name: 'b', providerLabel: 'OpenAI', models: ['m2', 'm3'] },
+      { profileId: 'b', name: 'b', provider: 'openai', providerLabel: 'OpenAI', models: ['m2', 'm3'] },
     ])
   })
 })

@@ -466,6 +466,8 @@ export function getProfileById(settings: AppSettings, profileId: string | null |
 export interface ApiProfileModelGroup {
   profileId: string
   name: string
+  nameKey?: ReturnType<typeof getApiProfileNameKey>
+  provider: ApiProvider
   providerLabel: string
   models: string[]
 }
@@ -485,12 +487,17 @@ export function getApiProfileModelGroups(
   const groups = normalized.profiles
     .filter((profile) => !presetOnly || isPresetProfile(profile.id))
     .filter((profile) => profile.id === currentId || (canSwitchProfile && profile.showInModelList))
-    .map((profile) => ({
-      profileId: profile.id,
-      name: profile.name,
-      providerLabel: getApiProviderLabel(normalized, profile.provider),
-      models: splitModelList(profile.model),
-    }))
+    .map((profile) => {
+      const nameKey = getApiProfileNameKey(profile)
+      return {
+        profileId: profile.id,
+        name: profile.name,
+        ...(nameKey && { nameKey }),
+        provider: profile.provider,
+        providerLabel: getApiProviderLabel(normalized, profile.provider),
+        models: splitModelList(profile.model),
+      }
+    })
     .filter((group) => group.models.length > 0)
   const activeIndex = groups.findIndex((group) => group.profileId === currentId)
   if (activeIndex <= 0) return groups
@@ -521,6 +528,16 @@ export function validateApiProfile(
 export function isDefaultOpenAIProfile(profile: ApiProfile): boolean {
   if (profile.id !== DEFAULT_OPENAI_PROFILE_ID || profile.apiKey || profile.isDefault || profile.provider !== 'openai') return false
   return getApiProfileContentKey(profile) === getApiProfileContentKey(normalizeApiProfile(createDefaultOpenAIProfile()))
+}
+
+export function getApiProfileNameKey(profile: Pick<ApiProfile, 'id' | 'name'>) {
+  if (isPresetProfile(profile.id)) return
+  const hasDefaultId = profile.id === DEFAULT_OPENAI_PROFILE_ID
+  if (hasDefaultId && DEFAULT_API_URL_PATCH?.name) return
+  if (hasDefaultId && profile.name === '默认') return 'common.default' as const
+  if (profile.name === '新配置' && (hasDefaultId || /^(?:openai|fal|profile)-[a-z0-9]+-[a-z0-9]{0,5}$/.test(profile.id))) {
+    return 'common.newConfiguration' as const
+  }
 }
 
 export function hasOnlyDefaultProfiles(settings: AppSettings): boolean {

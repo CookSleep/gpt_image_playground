@@ -5,6 +5,7 @@ import { hasInterruptibleOperations } from '../lib/dataOperations'
 import { compareVersions } from '../lib/releaseUpdates'
 import { flushTauriStorageBeforeExit } from '../lib/tauriStorage'
 import { useStore } from '../store'
+import { t } from '../lib/i18n'
 
 interface ClientUpdateState {
   status: 'idle' | 'downloading' | 'ready' | 'installing'
@@ -85,24 +86,24 @@ export function requestClientUpdateInstall(latestVersion: string) {
   const busy = hasInterruptibleOperations(state.tasks, state.agentConversations, state.batchProgress)
   const outdated = compareVersions(readyVersion, latestVersion) < 0
   if (!busy && !outdated) return void startClientUpdateInstall()
-  const warning = '当前有任务或数据操作正在进行。\n\n安装更新会关闭客户端，并中断这些操作。'
+  const warning = t('clientUpdate.tasksOrDataOperationsAreRunningInstalling')
   if (!outdated) {
     state.setConfirmDialog({
-      title: '安装更新',
+      title: t('clientUpdate.installUpdate'),
       message: warning,
-      confirmText: '安装',
+      confirmText: t('common.install'),
       tone: 'warning',
       action: () => void startClientUpdateInstall(),
     })
     return
   }
   state.setConfirmDialog({
-    title: '发现更新的版本',
-    message: `最新版本为 v${latestVersion}，已下载的是 v${readyVersion}。${busy ? `\n\n${warning}` : ''}`,
+    title: t('clientUpdate.aNewerVersionIsAvailable'),
+    message: t('clientUpdate.theLatestVersionIsVYouDownloaded', { latestVersion, readyVersion, value: busy ? `\n\n${warning}` : '' }),
     buttons: [
-      { label: '取消', tone: 'secondary', action: () => {} },
-      { label: '下载新版本', tone: 'secondary', action: () => void startClientUpdateDownload(latestVersion) },
-      { label: '继续安装', tone: busy ? 'warning' : 'primary', action: () => void startClientUpdateInstall() },
+      { label: t('common.cancel'), tone: 'secondary', action: () => {} },
+      { label: t('clientUpdate.downloadNewerVersion'), tone: 'secondary', action: () => void startClientUpdateDownload(latestVersion) },
+      { label: t('clientUpdate.continueInstalling'), tone: busy ? 'warning' : 'primary', action: () => void startClientUpdateInstall() },
     ],
   })
 }

@@ -4,6 +4,7 @@ import { readLocal, writeLocal } from '../lib/localRecord'
 import { isTauri } from '../lib/platform'
 import { getDefaultSaveDir, setBeforeSave, setSaveToDefaultDir } from '../lib/saveFile'
 import { useStore } from '../store'
+import { t } from '../lib/i18n'
 
 // 与默认保存地址一样只属于本机，不放进设置，不会随备份带到其他设备
 const ASKED_KEY = 'save-location-asked'
@@ -33,16 +34,16 @@ async function askSaveLocation() {
       resolve(true)
     }
     const dialog: ConfirmDialogState = {
-      title: '选择保存方式',
-      message: '保存图片和备份时，「每次询问」会弹出窗口选择保存位置；「默认地址」直接保存到下方地址，遇到同名文件自动加序号，不会覆盖。\n选择之后可在「设置 → 习惯配置」中更改。',
+      title: t('saveLocationPrompt.chooseHowToSaveFiles'),
+      message: t('saveLocationPrompt.askEveryTimeOpensADialogWhen'),
       content: (
         <div data-selectable-text className="break-all rounded-xl bg-fill-subtle px-3 py-2 text-xs leading-relaxed text-fg-secondary">
           {dir}
         </div>
       ),
       buttons: [
-        { label: '每次询问', tone: 'secondary', action: () => choose('ask') },
-        { label: '默认地址', tone: 'primary', action: () => choose('default') },
+        { label: t('saveLocationPrompt.askEveryTime'), tone: 'secondary', action: () => choose('ask') },
+        { label: t('common.defaultLocation'), tone: 'primary', action: () => choose('default') },
       ],
     }
     useStore.getState().setConfirmDialog(dialog)

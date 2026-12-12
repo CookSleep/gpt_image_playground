@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { CustomProviderDefinition } from '../../types'
+import { setLanguage } from '../../lib/i18n'
 import { useStore } from '../../store'
 import CustomProviderModal from './CustomProviderModal'
 
@@ -80,4 +81,20 @@ it.each([
   await click('从剪贴板粘贴并导入')
   expect(useStore.getState().showToast).toHaveBeenCalledExactlyOnceWith(message, 'error')
   expect(useStore.getState().confirmDialog).toBeNull()
+})
+
+
+it('localizes an app-authored import error in English without changing the provider ID', async () => {
+  setLanguage('en')
+  try {
+    render()
+    readText.mockResolvedValueOnce(JSON.stringify({ ...provider, id: 'new-api' }))
+    await click('Paste and import')
+    expect(useStore.getState().confirmDialog).toMatchObject({
+      title: 'Could not import custom provider',
+      message: 'Custom provider ID “new-api” conflicts with a built-in provider. Rename the ID and its references, or use the built-in provider.',
+    })
+  } finally {
+    setLanguage('zh-CN')
+  }
 })

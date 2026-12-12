@@ -3,9 +3,13 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
-import type { AgentConversation } from '../types'
+import type { AgentConversation, AgentMessage, AgentRound } from '../types'
+import { setLanguage } from '../lib/i18n'
 import { useStore } from '../store'
+import { agentConversation, task } from '../test/storeTestHarness'
 import AgentWorkspace from './AgentWorkspace'
+import { AgentMessageItem } from './agent/AgentMessageItem'
+import HistoryModal from './HistoryModal'
 
 it.each(['waiting', 'streaming', 'empty'])('keeps reply navigation reachable for a %s branch', (phase) => {
   const conversation: AgentConversation = {
@@ -114,6 +118,65 @@ it('移动端长按侧边栏会话显示操作按钮后，松手的兼容点击�
     container.remove()
     useStore.setState(initial, true)
     vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('localizes read-only stock titles and keeps the saved title in the rename input', () => {
+  const initial = useStore.getState()
+  const fresh = agentConversation({ id: 'fresh' })
+  const named = agentConversation({ id: 'named', updatedAt: 2 })
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  try {
+    setLanguage('en')
+    useStore.setState({ appMode: 'agent', activeAgentConversationId: fresh.id, agentSidebarCollapsed: false,
+      agentConversations: [fresh, named], agentEditingConversationId: null })
+    act(() => root.render(<><AgentWorkspace /><section data-history><HistoryModal onClose={() => {}} /></section></>))
+
+    const items = Array.from(container.querySelectorAll<HTMLElement>('[data-agent-conversation-item]'))
+    const stock = items.find((item) => item.querySelector('.truncate')?.textContent === 'New chat')!
+    expect(items.map((item) => item.querySelector('.truncate')?.textContent)).toEqual(['新对话', 'New chat'])
+    expect(container.querySelector('[data-history]')?.textContent).toContain('New chat')
+    expect(Array.from(container.querySelectorAll('button')).some((button) => button.textContent === 'New chat')).toBe(true)
+    act(() => stock.querySelector<HTMLButtonElement>('[aria-label="Edit title"]')!.click())
+    expect(stock.querySelector('input')?.value).toBe('新对话')
+    expect(useStore.getState().agentConversations.map((conversation) => conversation.title)).toEqual(['新对话', '新对话'])
+  } finally {
+    act(() => root.unmount())
+    setLanguage('zh-CN')
+    useStore.setState(initial, true)
+    vi.unstubAllGlobals()
+  }
+})
+
+it('localizes the image-only assistant fallback and preserves the same provider-authored text', () => {
+  const result = task({ remoteOutputs: [{ requestIndex: 0, url: 'https://example.test/image.png' }] })
+  const round: AgentRound = {
+    id: 'round', index: 1, userMessageId: 'user', assistantMessageId: 'reply', prompt: 'draw',
+    inputImageIds: [], outputTaskIds: [result.id], status: 'done', error: null, createdAt: 1, finishedAt: 2,
+    responseOutput: [{ type: 'image_generation_call', id: 'image' }],
+  }
+  const message: AgentMessage = { id: 'reply', role: 'assistant', roundId: round.id, content: '图像已生成。', createdAt: 2 }
+  const conversation = agentConversation({ rounds: [round], messages: [message] })
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const renderReply = (displayRound: AgentRound) => act(() => root.render(<AgentMessageItem
+    conversation={conversation} message={message} round={displayRound} tasks={[result]} hasNextSameRound={false} renderBranchControls={() => null} />))
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  try {
+    setLanguage('en')
+    renderReply(round)
+    expect(container.querySelector('.markdown-renderer')?.textContent).toBe('Image generated.')
+    renderReply({ ...round, responseOutput: [...round.responseOutput!, { type: 'message', content: [{ type: 'output_text', text: message.content }] }] })
+    expect(container.querySelector('.markdown-renderer')?.textContent).toBe('图像已生成。')
+    renderReply({ ...round, responseOutput: undefined })
+    expect(container.querySelector('.markdown-renderer')?.textContent).toBe('图像已生成。')
+    expect(message.content).toBe('图像已生成。')
+  } finally {
+    act(() => root.unmount())
+    setLanguage('zh-CN')
     vi.unstubAllGlobals()
   }
 })

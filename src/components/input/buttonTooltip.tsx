@@ -7,7 +7,7 @@ export default function ButtonTooltip({ visible, text }: { visible: boolean; tex
   if (!visible) return null
 
   return (
-    <ViewportTooltip visible className="z-10 whitespace-nowrap">
+    <ViewportTooltip visible className="z-10 w-max max-w-[calc(100vw-1rem)] break-words whitespace-normal">
       {text}
     </ViewportTooltip>
   )

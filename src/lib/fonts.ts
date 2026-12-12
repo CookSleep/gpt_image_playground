@@ -85,7 +85,7 @@ export function applyFont(slot: FontSlot, font: ResolvedFont, source = BUILTIN_F
   document.documentElement.style.setProperty(cfg.cssVar, buildFontStack(slot, font))
 }
 
-export function getFontLabel(font: ResolvedFont) {
+export function getFontLabel(font: ResolvedFont, labels = { builtin: '内置字体', system: '系统字体' }) {
   if (font.source === 'custom') return font.name
-  return font.source === 'builtin' ? '内置字体' : '系统字体'
+  return labels[font.source]
 }

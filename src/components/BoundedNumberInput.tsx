@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
+import { t } from '../lib/i18n'
 import ViewportTooltip from './ViewportTooltip'
 
 export interface BoundedNumberInputProps {
@@ -39,9 +40,9 @@ export function BoundedNumberInput({
 
   const format = (kind: 'integer' | 'min' | 'max') => {
     if (formatError) return formatError(kind)
-    if (kind === 'integer') return '此值须为整数'
-    if (kind === 'min') return `此值不能小于 ${min}`
-    return `此值不能大于 ${max}`
+    if (kind === 'integer') return t('common.enterAWholeNumber')
+    if (kind === 'min') return t('boundedNumberInput.enterAValueOfAtLeast', { min })
+    return t('boundedNumberInput.enterAValueOfAtMost', { max })
   }
 
   const parse = (text: string) => {

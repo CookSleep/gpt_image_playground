@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { isDbBlocked, subscribeDbBlocked } from '../lib/idb'
+import { t } from '../lib/i18n'
 
 /** 新版升级数据库时被其他标签页的旧连接挡住，提示用户关闭或刷新那些标签页；解除后自动消失并继续加载 */
 export default function DbBlockedNotice() {
@@ -13,7 +14,7 @@ export default function DbBlockedNotice() {
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
         </svg>
         {/* 窄屏缩小字号和内边距，放得下一行；仍需换行时均分两行，避免最后一个字单独成行 */}
-        <span className="leading-5 text-balance">请关闭或刷新本应用的其他标签页以完成升级</span>
+        <span className="leading-5 text-balance">{t('dbBlockedNotice.closeOrRefreshOtherTabsRunningThis')}</span>
       </div>
     </div>
   )

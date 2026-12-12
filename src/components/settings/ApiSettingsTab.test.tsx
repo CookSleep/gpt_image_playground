@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiMode } from '../../types'
+import { setLanguage } from '../../lib/i18n'
 import { builtinAdapters } from '../../providers/registry'
 import { useStore } from '../../store'
 import { normalizeSettings } from '../../store/settingsSchema'
@@ -14,6 +15,47 @@ import ApiSettingsTab from './ApiSettingsTab'
 afterEach(() => {
   useStore.setState({ confirmDialog: null })
   vi.unstubAllGlobals()
+})
+
+it('uses icons and localized labels for English custom provider actions', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const onEditProvider = vi.fn()
+  const draft = normalizeSettings({
+    profiles: [{ provider: 'openai', apiMode: 'images', model: 'gpt-image-2' }],
+    customProviders: [{ id: 'custom-example', name: 'Example', submit: { path: 'images' } }],
+  })
+
+  try {
+    setLanguage('en')
+    act(() => root.render(<ApiSettingsTab
+      draft={draft} activeProfile={draft.profiles[0]} activeProfileLocked={false} adapter={builtinAdapters.get('openai')!}
+      proxy={{ available: false, locked: false, checked: false }} updateActiveProfile={vi.fn()} commitSettings={vi.fn()}
+      onEditProvider={onEditProvider} onOpenModelList={vi.fn()} onCopyImportUrl={vi.fn()}
+    />))
+
+    const trigger = Array.from(container.querySelectorAll<HTMLElement>('.cursor-pointer')).find((element) => element.textContent === 'OpenAI-compatible API')!
+    act(() => trigger.click())
+    const option = container.querySelector('[data-option-value="custom-example"]')!
+    const edit = option.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!
+    const remove = option.querySelector<HTMLButtonElement>('button[aria-label="Delete"]')!
+    expect(edit.querySelector('svg')).not.toBeNull()
+    expect(remove.querySelector('svg')).not.toBeNull()
+    expect(edit.textContent).toBe('')
+    expect(remove.textContent).toBe('')
+
+    act(() => edit.click())
+    expect(onEditProvider).toHaveBeenCalledWith(draft.customProviders[0])
+    act(() => { trigger.click() })
+    act(() => container.querySelector<HTMLButtonElement>('[data-option-value="custom-example"] button[aria-label="Delete"]')!.click())
+    expect(useStore.getState().confirmDialog).toMatchObject({ title: 'Delete provider', tone: 'danger' })
+  } finally {
+    act(() => root.unmount())
+    container.remove()
+    setLanguage('zh-CN')
+  }
 })
 
 it.each<[ApiMode, string, string, boolean]>([

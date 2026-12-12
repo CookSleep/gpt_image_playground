@@ -1,10 +1,11 @@
 import type { SettingsTab } from '../../store'
 import { isTauri } from '../../lib/platform'
 import { CloudSyncIcon, DatabaseIcon, InfoCircleIcon, SparklesIcon } from '../icons'
+import { t } from '../../lib/i18n'
 
 const SETTINGS_TABS = [
   {
-    id: 'api', label: 'API 配置',
+    id: 'api', label: () => t('settingsNavigation.apiConfiguration'),
     icon: (
       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
@@ -12,7 +13,7 @@ const SETTINGS_TABS = [
     ),
   },
   {
-    id: 'general', label: '习惯配置',
+    id: 'general', label: () => t('settingsNavigation.preferences'),
     icon: (
       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6l4 2m6-2a10 10 0 11-20 0 10 10 0 0120 0z" />
@@ -20,7 +21,7 @@ const SETTINGS_TABS = [
     ),
   },
   {
-    id: 'appearance', label: '外观配置',
+    id: 'appearance', label: () => t('settingsNavigation.appearance'),
     icon: (
       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" />
@@ -28,7 +29,7 @@ const SETTINGS_TABS = [
     ),
   },
   {
-    id: 'agent', label: 'Agent 配置',
+    id: 'agent', label: () => t('settingsNavigation.agentConfiguration'),
     icon: (
       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8V4H8" />
@@ -38,23 +39,23 @@ const SETTINGS_TABS = [
     ),
   },
   {
-    id: 'skill', label: 'Skill',
+    id: 'skill', label: () => t('settingsNavigation.skill'),
     icon: (
       <SparklesIcon className="w-4 h-4" />
     ),
   },
   {
-    id: 'sync', label: '云同步',
+    id: 'sync', label: () => t('common.cloudSync'),
     icon: (
       <CloudSyncIcon className="w-4 h-4" />
     ),
   },
   {
-    id: 'data', label: '数据管理',
+    id: 'data', label: () => t('settingsNavigation.dataManagement'),
     icon: <DatabaseIcon className="w-4 h-4" />,
   },
   {
-    id: 'about', label: '关于',
+    id: 'about', label: () => t('settingsNavigation.about'),
     icon: <InfoCircleIcon className="w-4 h-4" />,
   },
 ] as const
@@ -75,7 +76,7 @@ export default function SettingsNavigation({ activeTab, onChange }: SettingsNavi
             className={`whitespace-nowrap flex-shrink-0 flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-xl transition-colors ${activeTab === tab.id ? 'raised text-tone-blue font-medium' : 'text-fg-secondary hover:bg-fill'}`}
           >
             {tab.icon}
-            {tab.label}
+            {tab.label()}
           </button>
         ))}
       </nav>

@@ -3,8 +3,29 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMock)
 
 import { getAllTasks, putTask as putDbTask } from '../lib/db'
-import { deleteFavoriteCollection, useStore } from '../store'
+import { createDefaultFavoriteCollection, getFavoriteCollectionDisplayName, normalizeFavoriteCollections } from '../lib/favoriteState'
+import { setLanguage } from '../lib/i18n'
+import { deleteFavoriteCollection, renameFavoriteCollection, useStore } from '../store'
 import { resetStoreTestState, task } from '../test/storeTestHarness'
+
+it('localizes the built-in collection and preserves explicitly named collections after reload', async () => {
+  const now = Date.now()
+  const stock = createDefaultFavoriteCollection(now)
+  const custom = { ...stock, id: 'custom-collection' }
+  await resetStoreTestState({ favoriteCollections: [stock, custom], showToast: vi.fn() })
+  const readSaved = () => normalizeFavoriteCollections(JSON.parse(JSON.stringify(useStore.getState().favoriteCollections)))
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 1)
+  try {
+    setLanguage('en')
+    expect(readSaved().map(getFavoriteCollectionDisplayName)).toEqual(['Default', '默认'])
+    expect(readSaved().map((collection) => collection.name)).toEqual(['默认', '默认'])
+    renameFavoriteCollection(stock.id, '默认')
+    expect(readSaved().map(getFavoriteCollectionDisplayName)).toEqual(['默认', '默认'])
+  } finally {
+    clock.mockRestore()
+    setLanguage('zh-CN')
+  }
+})
 
 describe('favorite collection deletion', () => {
   const collectionA = { id: 'collection-a', name: '收藏夹 A', createdAt: 1, updatedAt: 1 }

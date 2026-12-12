@@ -9,6 +9,7 @@ import { useVirtualGrid } from '../hooks/useVirtualGrid'
 import { useVisibleTasks } from '../hooks/usePrivacyMode'
 import { ImageIcon } from './icons'
 import TaskCard from './TaskCard'
+import { t } from '../lib/i18n'
 
 export default function TaskGrid() {
   const tasks = useVisibleTasks()
@@ -59,7 +60,7 @@ export default function TaskGrid() {
       if (now - lastToastTimeRef.current <= 3000) return
       lastToastTimeRef.current = now
       const keyName = isMac ? '⌘' : 'Ctrl'
-      useStore.getState().showToast(`松开 ${keyName} 键使用滚轮，或拖至边缘自动滚动`, 'info')
+      useStore.getState().showToast(t('taskGrid.releaseToUseTheScrollWheelOr', { keyName }), 'info')
     },
     getHitIds: (rect) => {
       if (!gridRef.current) return []
@@ -79,8 +80,9 @@ export default function TaskGrid() {
 
   const handleDelete = (task: typeof tasks[0]) => {
     setConfirmDialog({
-      title: '删除任务',
-      message: '确定要删除这个任务吗？关联的图片资源也会被清理（如果没有其他任务引用）。',
+      title: t('common.deleteTask'),
+      message: t('common.deleteThisTaskImagesUsedOnlyBy'),
+      tone: 'danger',
       action: () => removeTask(task),
     })
   }
@@ -89,20 +91,20 @@ export default function TaskGrid() {
     return (
       <div className="text-center py-20 text-fg-faint">
         {searchQuery || filterFavorite ? (
-          <p className="text-sm">没有找到匹配的任务</p>
+          <p className="text-sm">{t('taskGrid.noMatchingTasks')}</p>
         ) : (
           <>
             <ImageIcon className="w-16 h-16 mx-auto mb-4 text-fg-disabled" strokeWidth={1} />
-            <p className="text-sm">输入提示词开始生成图片</p>
+            <p className="text-sm">{t('taskGrid.enterAPromptToGenerateAnImage')}</p>
             {isTauri && !tasks.length && (
               <p className="mt-3 text-xs">
-                从网页版迁移：在网页版的<strong className="font-semibold">「设置 → 数据管理」</strong>中导出备份，再
+                {t('taskGrid.toMigrateFromTheWebAppOpen')}<strong className="font-semibold">{t('taskGrid.settingsDataManagement')}</strong>{t('taskGrid.exportABackupThen')}
                 <button
                   type="button"
                   onClick={() => setShowSettings(true, 'data')}
                   className="mx-0.5 text-tone-blue hover:text-tone-blue-strong hover:underline"
                 >
-                  在这里导入
+                  {t('taskGrid.importItHere')}
                 </button>
               </p>
             )}

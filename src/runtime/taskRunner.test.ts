@@ -9,6 +9,7 @@ import { hasInterruptibleOperations } from '../lib/dataOperations'
 import { ALL_FAVORITES_COLLECTION_ID } from '../lib/favoriteState'
 import { getTaskOutputSlots } from '../lib/taskState'
 import { FetchConnectError } from '../lib/platform'
+import { setLanguage } from '../lib/i18n'
 
 vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMock)
 vi.mock('../providers/registry', async (importOriginal) => ({
@@ -1372,6 +1373,34 @@ describe('参考图数量限制入口', () => {
       prompt: '测试',
       showToast: vi.fn(),
     })
+  })
+
+  it.each([
+    ['zh-CN', '保存参考图失败'],
+    ['en', 'Could not save reference image'],
+  ] as const)('summarizes reference-image save errors in %s and logs the original error', async (language, heading) => {
+    vi.stubGlobal('localStorage', { setItem: vi.fn() })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const error = new Error('Could not read stored image data')
+
+    try {
+      setLanguage(language)
+      useStore.setState({
+        inputImages: [imageA, { ...imageB, markupImageId: 'unreadable-markup' }],
+        showToast: useStore.getInitialState().showToast,
+      })
+      vi.mocked(getImage).mockRejectedValueOnce(error)
+
+      expect(await submitTask()).toEqual([])
+      expect(useStore.getState().toast).toEqual({ message: heading, type: 'error' })
+      expect(log).toHaveBeenCalledWith('保存参考图失败', error)
+      expect(useStore.getState().tasks).toEqual([])
+      expect(callImageApi).not.toHaveBeenCalled()
+    } finally {
+      setLanguage('zh-CN')
+      log.mockRestore()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('共用添加入口保留超限图片，重复图片不占名额', () => {

@@ -6,6 +6,8 @@ import type { AppSettings } from '../types'
 import { restoreExplicitPresetConfig, useStore } from '../store'
 import { normalizeSettings } from '../store/settingsSchema'
 import { describeImportLink, handledImportLinks, parseImportLink } from '../lib/importLink'
+import { t } from '../lib/i18n'
+import { translateSettingsMessage } from '../lib/settingsMessages'
 import { isTauri } from '../lib/platform'
 import { readRuntimeEnv } from '../lib/runtimeEnv'
 import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds } from '../lib/urlSettings'
@@ -57,14 +59,14 @@ export function promptImportLink(input: string | URLSearchParams, opened = false
   // 对话框只有一个，多个链接同时到达时依次提示，也不覆盖其他正在显示的对话框
   promptQueue = promptQueue.then(async () => {
     // 用户刚打开的链接暂缓时告知原因；剪贴板触发的不提示，避免打扰
-    if (opened && useStore.getState().showSettings) useStore.getState().showToast('关闭设置后将处理导入配置', 'info')
+    if (opened && useStore.getState().showSettings) useStore.getState().showToast(t('importLinks.configurationImportWillContinueAfterYouClose'), 'info')
     await waitIdle()
     const desc = describeImportLink(params, useStore.getState().settings)
     const dialog: NonNullable<ReturnType<typeof useStore.getState>['confirmDialog']> = {
-      title: '导入配置',
+      title: t('importLinks.importConfiguration'),
       message: desc.summary,
       content: desc.notes.length || desc.groups.length ? createElement(ImportLinkDiff, { desc }) : undefined,
-      confirmText: '导入',
+      confirmText: t('importLinks.import'),
       icon: 'info',
       awaitAction: true,
       action: async () => {
@@ -78,10 +80,10 @@ export function promptImportLink(input: string | URLSearchParams, opened = false
           // 恢复原活动配置时同步还原地址、模型等派生字段，只剩切换时配置内容应一致
           const switched = after.activeProfileId !== before.activeProfileId
             && JSON.stringify(normalizeSettings({ ...after, activeProfileId: before.activeProfileId })) === JSON.stringify(before)
-          state.showToast(switched ? `已切换到「${after.profiles.find((profile) => profile.id === after.activeProfileId)?.name}」` : '配置已导入', 'success')
+          state.showToast(switched ? t('importLinks.switchedTo', { name: after.profiles.find((profile) => profile.id === after.activeProfileId)?.name }) : t('common.configurationImported'), 'success')
         } catch (err) {
           console.error('导入链接中的配置失败：', err)
-          useStore.getState().showToast(err instanceof Error ? err.message : '导入配置失败', 'error')
+          useStore.getState().showToast(err instanceof Error ? translateSettingsMessage(err.message) : t('importLinks.couldNotImportConfiguration'), 'error')
         }
       },
     }
@@ -100,7 +102,7 @@ export function promptImportLink(input: string | URLSearchParams, opened = false
       })
     })
   }).catch((err) => {
-    useStore.getState().showToast(err instanceof Error ? err.message : '导入配置失败', 'error')
+    useStore.getState().showToast(err instanceof Error ? translateSettingsMessage(err.message) : t('importLinks.couldNotImportConfiguration'), 'error')
   })
 }
 

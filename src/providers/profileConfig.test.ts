@@ -88,6 +88,16 @@ describe('服务商与设置规整', () => {
     expect(next.DEFAULT_SETTINGS.profiles[0]).toMatchObject({ provider, baseUrl: provider === 'new-api' ? 'https://example.com' : 'https://example.com/v1', apiMode: 'responses', streamImages: false, timeout: 42 })
   })
 
+  it('does not treat a deployment profile explicitly named 默认 as the stock profile', async () => {
+    vi.stubEnv('VITE_DEFAULT_API_URL', 'https://example.com/v1?profileName=%E9%BB%98%E8%AE%A4')
+    vi.resetModules()
+    const config = await import('./profileConfig')
+    const profile = config.normalizeApiProfile(config.createDefaultDeploymentProfile())
+    expect(profile.name).toBe('默认')
+    expect(config.isDefaultOpenAIProfile(profile)).toBe(true)
+    expect(config.getApiProfileNameKey(profile)).toBeUndefined()
+  })
+
   it('旧排序中补入 New API，保留用户已有的排序和自定义配置', () => {
     const order = ['fal', 'sb2api-async', 'xai', 'openai', 'google', 'bytedance']
     expect(settings.normalizeSettings({ providerOrder: order }).providerOrder).toEqual([...order, 'new-api'])
