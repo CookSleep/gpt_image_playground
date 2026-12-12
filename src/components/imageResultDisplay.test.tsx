@@ -8,13 +8,19 @@ import { useStore } from '../store'
 import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { normalizeSettings } from '../store/settingsSchema'
 import { normalizeParamsForSettings } from '../domain/image'
+import { ensureImageCached } from '../lib/imageCache'
+import { createPrivacyModeState } from '../lib/privacyMode'
+import { applyTaskDomainState } from '../runtime/dataApply'
 import TaskCard from './TaskCard'
+import TaskGrid from './TaskGrid'
 import DetailModal from './DetailModal'
+import Lightbox from './Lightbox'
 
 vi.mock('../lib/imageCache', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/imageCache')>(),
   ensureImageDimensionsCached: async (id: string) => id === 'image-a' ? { width: 2496, height: 1664 } : { width: 1024, height: 1024 },
-  getCachedImage: () => 'data:image/png;base64,aW1hZ2U=',
+  getCachedImage: (id: string) => id === 'image-late' ? undefined : 'data:image/png;base64,aW1hZ2U=',
+  ensureImageCached: vi.fn(),
   ensureImageThumbnailCached: async () => ({ src: 'data:image/png;base64,aW1hZ2U=', width: 2496, height: 1664 }),
   subscribeImageThumbnail: () => () => {},
 }))
@@ -63,6 +69,84 @@ async function renderImages(overrides: Partial<TaskRecord>) {
     detail: el.querySelector('[data-testid="detail"] .grid.grid-cols-2')!,
   }
 }
+
+it('全屏预览按打开时筛选后的图库顺序跨任务切换结果图', async () => {
+  const older: TaskRecord = {
+    id: 'older', prompt: 'landscape', params: DEFAULT_PARAMS, inputImageIds: [],
+    outputImages: ['image-a'], status: 'done', error: null,
+    createdAt: 1, finishedAt: 2, elapsed: 1,
+  }
+  const newer = { ...older, id: 'newer', createdAt: 3, outputImages: ['image-a', 'image-late'] }
+  const filtered = { ...older, id: 'filtered', prompt: 'portrait', createdAt: 2, outputImages: ['image-b'] }
+  const hidden = { ...older, id: 'hidden', createdAt: 4, outputImages: ['image-b'] }
+  const remoteOnly = { ...older, id: 'remote-only', outputImages: [], remoteOutputs: [{ requestIndex: 0, url: 'https://images.example.com/result.png' }] }
+  el.id = 'app-layer'
+  const dialogs = document.createElement('div')
+  dialogs.id = 'app-dialogs'
+  document.body.appendChild(dialogs)
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
+  })
+  vi.mocked(ensureImageCached).mockResolvedValueOnce('data:image/png;base64,bGF0ZQ==')
+
+  const initial = useStore.getState()
+  const privacyMode = createPrivacyModeState({ ...initial, tasks: [] }, 0)
+  const tasks = [older, filtered, newer, remoteOnly, hidden]
+  const applySync = (hiddenTaskId: string) => applyTaskDomainState({
+    tasks,
+    tasksToPut: [],
+    favoriteCollections: initial.favoriteCollections,
+    defaultFavoriteCollectionId: initial.defaultFavoriteCollectionId,
+    agentConversations: [],
+    hiddenTaskIdsToAdd: [hiddenTaskId],
+  })
+
+  try {
+    await act(async () => {
+      const running = { ...newer, status: 'running' as const, outputImages: [], finishedAt: null, elapsed: null }
+      useStore.setState({ tasks: [older, filtered, running, remoteOnly, hidden], searchQuery: 'landscape', filterStatus: 'done', privacyMode })
+      root.render(<><TaskGrid /><DetailModal /><Lightbox /></>)
+    })
+    const card = el.querySelector<HTMLElement>('[data-task-id="older"] .gallery-card')!
+    await act(async () => card.click())
+    await act(async () => { await applySync(hidden.id) })
+    await act(async () => dialogs.querySelector<HTMLImageElement>('.modal-panel img[data-image-id="image-a"]')!.click())
+
+    const lightbox = el.querySelector('[data-lightbox-root]')!
+    const position = lightbox.querySelector('output')!
+    const previous = lightbox.querySelector<HTMLButtonElement>('[aria-keyshortcuts="ArrowLeft"]')!
+    const next = lightbox.querySelector<HTMLButtonElement>('[aria-keyshortcuts="ArrowRight"]')!
+    expect(position.textContent).toBe('第 3 张，共 3 张')
+
+    await act(async () => next.click())
+    expect(position.textContent).toBe('第 1 张，共 3 张')
+    expect(lightbox.querySelector('img')?.dataset.imageId).toBe('image-a')
+
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })))
+    expect(position.textContent).toBe('第 2 张，共 3 张')
+    expect(lightbox.querySelector('img')?.dataset.imageId).toBe('image-late')
+    expect(lightbox.querySelector('[aria-keyshortcuts="ArrowLeft"]')).toBe(previous)
+
+    await act(async () => previous.click())
+    expect(position.textContent).toBe('第 1 张，共 3 张')
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' })))
+    expect(position.textContent).toBe('第 3 张，共 3 张')
+
+    await act(async () => { await applySync(newer.id) })
+    expect(el.querySelector('[data-lightbox-root]')).toBeNull()
+    expect(useStore.getState().lightboxImageList).toEqual([])
+    expect(useStore.getState().detailTaskId).toBe(older.id)
+  } finally {
+    await act(async () => {
+      useStore.getState().setLightboxImageId(null)
+      useStore.getState().setDetailTaskId(null)
+      useStore.setState({ tasks: [], searchQuery: '', filterStatus: 'all', privacyMode: null })
+    })
+    dialogs.remove()
+    vi.unstubAllGlobals()
+  }
+})
 
 describe('图片结果参数', () => {
   it('跨域下载受限时显示黄色成功提示并可复制原图链接', async () => {

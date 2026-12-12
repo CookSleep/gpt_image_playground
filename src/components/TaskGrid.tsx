@@ -1,17 +1,17 @@
 import { useMemo, useRef } from 'react'
-import { useStore, reuseConfig, editOutputs, removeTask, taskMatchesFilterStatus, taskMatchesSearchQuery } from '../store'
-import { ALL_FAVORITES_COLLECTION_ID, getTaskFavoriteCollectionIds } from '../lib/favoriteState'
+import { useStore, reuseConfig, editOutputs, removeTask, getFilteredGalleryTasks } from '../store'
 import { getPageScrollTop } from '../lib/pageScroll'
 import { isMac, isTauri } from '../lib/platform'
+import { isPrivacyHiddenTask } from '../lib/privacyMode'
 import { getIndexesInRect } from '../lib/virtualGrid'
 import { useDragSelect } from '../hooks/useDragSelect'
 import { useVirtualGrid } from '../hooks/useVirtualGrid'
-import { useVisibleTasks } from '../hooks/usePrivacyMode'
 import { ImageIcon } from './icons'
 import TaskCard from './TaskCard'
 
 export default function TaskGrid() {
-  const tasks = useVisibleTasks()
+  const tasks = useStore((s) => s.tasks)
+  const privacyMode = useStore((s) => s.privacyMode)
   const searchQuery = useStore((s) => s.searchQuery)
   const filterStatus = useStore((s) => s.filterStatus)
   const filterFavorite = useStore((s) => s.filterFavorite)
@@ -27,19 +27,10 @@ export default function TaskGrid() {
   const lastToastTimeRef = useRef(0)
   const suppressClickUntil = useRef(0)
 
-  const filteredTasks = useMemo(() => {
-    const sorted = [...tasks].sort((a, b) => b.createdAt - a.createdAt)
-    const q = searchQuery.trim().toLowerCase()
-
-    return sorted.filter((t) => {
-      if (filterFavorite) {
-        if (!t.isFavorite) return false
-        if (activeFavoriteCollectionId && activeFavoriteCollectionId !== ALL_FAVORITES_COLLECTION_ID && !getTaskFavoriteCollectionIds(t, defaultFavoriteCollectionId).includes(activeFavoriteCollectionId)) return false
-      }
-      if (!taskMatchesFilterStatus(t, filterStatus)) return false
-      return taskMatchesSearchQuery(t, q)
-    })
-  }, [tasks, searchQuery, filterStatus, filterFavorite, activeFavoriteCollectionId, defaultFavoriteCollectionId])
+  const filteredTasks = useMemo(
+    () => getFilteredGalleryTasks({ tasks, privacyMode, searchQuery, filterStatus, filterFavorite, activeFavoriteCollectionId, defaultFavoriteCollectionId }),
+    [tasks, privacyMode, searchQuery, filterStatus, filterFavorite, activeFavoriteCollectionId, defaultFavoriteCollectionId],
+  )
   // 框选回调经由 ref 读取最新列表
   const filteredTasksRef = useRef(filteredTasks)
   filteredTasksRef.current = filteredTasks
@@ -94,7 +85,7 @@ export default function TaskGrid() {
           <>
             <ImageIcon className="w-16 h-16 mx-auto mb-4 text-fg-disabled" strokeWidth={1} />
             <p className="text-sm">输入提示词开始生成图片</p>
-            {isTauri && !tasks.length && (
+            {isTauri && !tasks.some((task) => !isPrivacyHiddenTask(privacyMode, task)) && (
               <p className="mt-3 text-xs">
                 从网页版迁移：在网页版的<strong className="font-semibold">「设置 → 数据管理」</strong>中导出备份，再
                 <button
@@ -135,7 +126,7 @@ export default function TaskGrid() {
                   return
                 }
 
-                setDetailTaskId(task.id)
+                setDetailTaskId(task.id, 'gallery')
               }}
               onReuse={() => reuseConfig(task)}
               onEditOutputs={() => editOutputs(task)}

@@ -11,7 +11,7 @@ import { getImageComments } from '../lib/promptImageMentions'
 import { getInputImageProfile, getImageEditSupport } from '../domain/image'
 import { CommentPin } from './CommentMarks'
 import MarkupOverlay from './input/markupOverlay'
-import { CloseIcon, EditIcon, RefreshIcon } from './icons'
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, EditIcon, RefreshIcon } from './icons'
 
 const MIN_SCALE = 1
 const MAX_SCALE = 10
@@ -48,7 +48,8 @@ export default function Lightbox() {
   const replaceFileInputRef = useRef<HTMLInputElement>(null)
   const replaceImageTargetRef = useRef<string | null>(null)
 
-  const [src, setSrc] = useState('')
+  const [loadedImage, setLoadedImage] = useState<{ id: string; src: string } | null>(null)
+  const src = loadedImage?.id === lightboxImageId ? loadedImage.src : undefined
   const [maskImageSrc, setMaskImageSrc] = useState('')
   const [maskPreviewSrc, setMaskPreviewSrc] = useState('')
 
@@ -58,24 +59,26 @@ export default function Lightbox() {
 
   // 图片加载
   useEffect(() => {
-    let cancelled = false
-
     if (!lightboxImageId) {
-      setSrc('')
+      setLoadedImage(null)
       return
     }
 
-    setSrc('')
-
-    const imageId = lightboxImageId
-    const cached = getCachedImage(imageId)
+    const cached = getCachedImage(lightboxImageId)
     if (cached) {
-      setSrc(cached)
-    } else {
-      ensureImageCached(imageId).then((url) => {
-        if (!cancelled && url) setSrc(url)
-      })
+      setLoadedImage({ id: lightboxImageId, src: cached })
+      return
     }
+
+    let cancelled = false
+    ensureImageCached(lightboxImageId)
+      .then((url) => {
+        if (!cancelled) setLoadedImage({ id: lightboxImageId, src: url ?? '' })
+      })
+      .catch((err) => {
+        console.warn('无法读取预览图片', err)
+        if (!cancelled) setLoadedImage({ id: lightboxImageId, src: '' })
+      })
 
     return () => {
       cancelled = true
@@ -139,14 +142,17 @@ export default function Lightbox() {
   }, [src, maskImageSrc])
 
   // 导航
-  const currentIndex = lightboxImageId ? lightboxImageList.indexOf(lightboxImageId) : -1
+  const currentIndex = lightboxContext?.type === 'gallery'
+    ? lightboxContext.index
+    : lightboxImageId ? lightboxImageList.indexOf(lightboxImageId) : -1
   const total = lightboxImageList.length
   const showNav = total > 1
 
   const goTo = useCallback((idx: number) => {
     if (lightboxImageList.length === 0) return
     const wrapped = ((idx % lightboxImageList.length) + lightboxImageList.length) % lightboxImageList.length
-    setLightboxImageId(lightboxImageList[wrapped], lightboxImageList, lightboxCommentPrompt, lightboxMarkupIds, lightboxContext)
+    const context = lightboxContext?.type === 'gallery' ? { ...lightboxContext, index: wrapped } : lightboxContext
+    setLightboxImageId(lightboxImageList[wrapped], lightboxImageList, lightboxCommentPrompt, lightboxMarkupIds, context)
   }, [lightboxCommentPrompt, lightboxImageList, lightboxMarkupIds, lightboxContext, setLightboxImageId])
 
   const goPrev = useCallback(() => { if (showNav) goTo(currentIndex - 1) }, [showNav, currentIndex, goTo])
@@ -266,7 +272,7 @@ export default function Lightbox() {
   useEffect(() => {
     if (!lightboxImageId || !showNav) return
     const onKey = (e: KeyboardEvent) => {
-      if (getTopDialog()) return
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || getTopDialog()) return
       if (e.key === 'ArrowLeft') { e.preventDefault(); goPrev() }
       if (e.key === 'ArrowRight') { e.preventDefault(); goNext() }
     }
@@ -274,7 +280,7 @@ export default function Lightbox() {
     return () => window.removeEventListener('keydown', onKey)
   }, [lightboxImageId, showNav, goPrev, goNext])
 
-  if (!lightboxImageId || !src) return null
+  if (!lightboxImageId || (!src && lightboxContext?.type !== 'gallery')) return null
 
   // 打开预览的入口（输入栏、任务详情、Agent 消息）会传入对应的提示词，图片在列表中的位置即其序号
   const comments = lightboxCommentPrompt != null && currentIndex >= 0 ? getImageComments(lightboxCommentPrompt, currentIndex) : []
@@ -282,7 +288,8 @@ export default function Lightbox() {
   return (
     <>
       <LightboxInner
-        src={src}
+        src={src ?? ''}
+        imageUnavailable={src === ''}
         comments={comments}
         markupImageId={lightboxMarkupIds[lightboxImageId]}
         imageId={lightboxImageId}
@@ -314,6 +321,7 @@ export default function Lightbox() {
 
 interface LightboxInnerProps {
   src: string
+  imageUnavailable: boolean
   comments: ImageComment[]
   imageId: string
   markupImageId?: string
@@ -331,7 +339,7 @@ interface LightboxInnerProps {
 }
 
 /** 内部组件：保证挂载时 DOM 已经存在，所有 ref / effect 都可靠 */
-function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, onClose, showNav, currentIndex, total, onPrev, onNext, showInputActions, onReplace, onRemoveMask, onEdit }: LightboxInnerProps) {
+function LightboxInner({ src, imageUnavailable, comments, imageId, markupImageId, maskPreviewSrc, onClose, showNav, currentIndex, total, onPrev, onNext, showInputActions, onReplace, onRemoveMask, onEdit }: LightboxInnerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const openedAtRef = useRef(Date.now())
 
@@ -404,7 +412,7 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
     txRef.current = 0
     tyRef.current = 0
     rerender()
-  }, [src, rerender])
+  }, [src, currentIndex, rerender])
 
   const getCenter = useCallback(() => {
     const rect = containerRef.current?.getBoundingClientRect()
@@ -823,7 +831,7 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
   const zoomPercent = Math.round(s * 100)
 
   const navBtnClass =
-    'absolute top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/80 text-gray-800 hover:bg-white dark:bg-black/40 dark:text-white dark:hover:bg-black/60 transition-all z-10 backdrop-blur-sm shadow-md border border-gray-200/50 dark:border-transparent'
+    'absolute top-1/2 z-10 grid h-12 w-12 -translate-y-1/2 place-items-center rounded-full border border-white/30 bg-gray-900/90 text-white shadow-lg transition-colors hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white'
 
   return (
     <div
@@ -844,13 +852,19 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
             willChange: 'transform',
           }}
         >
-          <img
-            src={src}
-            data-image-id={imageId}
-            className="saveable-image max-w-[90vw] max-h-[70vh] sm:max-w-[85vw] sm:max-h-[75vh] object-contain rounded-lg shadow-2xl"
-            onDragStart={(e) => e.preventDefault()}
-            alt=""
-          />
+          {src ? (
+            <img
+              src={src}
+              data-image-id={imageId}
+              className="saveable-image max-w-[90vw] max-h-[70vh] sm:max-w-[85vw] sm:max-h-[75vh] object-contain rounded-lg shadow-2xl"
+              onDragStart={(e) => e.preventDefault()}
+              alt=""
+            />
+          ) : (
+            <span role="status" className="scrim-chip px-3 py-1 text-sm">
+              {imageUnavailable ? '无法加载图片' : '正在加载图片…'}
+            </span>
+          )}
           {maskPreviewSrc && (
             <img
               src={maskPreviewSrc}
@@ -901,20 +915,22 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
       {showNav && !isZoomed && (
         <>
           <button
+            type="button"
+            aria-label="上一张图片"
+            aria-keyshortcuts="ArrowLeft"
             className={`${navBtnClass} left-3 sm:left-5`}
-            onClick={(e) => { e.stopPropagation(); goPrev() }}
+            onClick={(e) => { e.stopPropagation(); onPrev() }}
           >
-            <svg className="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
+            <ChevronLeftIcon strokeWidth={3} aria-hidden="true" />
           </button>
           <button
+            type="button"
+            aria-label="下一张图片"
+            aria-keyshortcuts="ArrowRight"
             className={`${navBtnClass} right-3 sm:right-5`}
-            onClick={(e) => { e.stopPropagation(); goNext() }}
+            onClick={(e) => { e.stopPropagation(); onNext() }}
           >
-            <svg className="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
+            <ChevronRightIcon strokeWidth={3} aria-hidden="true" />
           </button>
         </>
       )}
@@ -951,14 +967,11 @@ function LightboxInner({ src, comments, imageId, markupImageId, maskPreviewSrc, 
       )}
       {showNav && !isZoomed && (
         <div className="absolute top-6 left-1/2 -translate-x-1/2 pointer-events-none z-10">
-          <span className="px-3 py-1 bg-white/90 dark:bg-black/60 text-gray-800 dark:text-white/90 text-sm font-medium rounded-full backdrop-blur-md shadow-lg border border-gray-200/80 dark:border-white/15">
-            {currentIndex + 1} / {total}
-          </span>
+          <output className="px-3 py-1 bg-white/90 dark:bg-black/60 text-gray-800 dark:text-white/90 text-sm font-medium rounded-full backdrop-blur-md shadow-lg border border-gray-200/80 dark:border-white/15">
+            第 {currentIndex + 1} 张，共 {total} 张
+          </output>
         </div>
       )}
     </div>
   )
-
-  function goPrev() { onPrev() }
-  function goNext() { onNext() }
 }

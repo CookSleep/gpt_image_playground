@@ -7,7 +7,7 @@ import { getTaskPromptText } from '../lib/promptImageMentions'
 import { storeImage, storeImageWithSize } from '../lib/db'
 import { showBrowserNotification } from '../lib/browserNotification'
 import { cacheImage } from '../lib/imageCache'
-import { normalizeFavoritePatch } from '../lib/favoriteState'
+import { ALL_FAVORITES_COLLECTION_ID, getTaskFavoriteCollectionIds, normalizeFavoritePatch } from '../lib/favoriteState'
 import type { CallApiResult } from '../providers/imagePipeline'
 import type { AgentApiResultImage } from '../lib/agentApi'
 import { removeKeyedBackgroundFromDataUrl } from '../lib/transparentImage'
@@ -124,6 +124,20 @@ export function taskMatchesSearchQuery(task: TaskRecord, query: string) {
   const paramStr = JSON.stringify(task.params).toLowerCase()
   const errorStr = [task.error, ...(task.outputErrors ?? []).map((item) => item.error)].filter(Boolean).join('\n').toLowerCase()
   return prompt.includes(q) || paramStr.includes(q) || errorStr.includes(q)
+}
+
+export function getFilteredGalleryTasks(state: Pick<AppState, 'tasks' | 'privacyMode' | 'searchQuery' | 'filterStatus' | 'filterFavorite' | 'activeFavoriteCollectionId' | 'defaultFavoriteCollectionId'>) {
+  const query = state.searchQuery.trim().toLowerCase()
+  const collectionId = state.activeFavoriteCollectionId
+
+  return state.tasks.filter((task) => {
+    if (isPrivacyHiddenTask(state.privacyMode, task)) return false
+    if (state.filterFavorite) {
+      if (!task.isFavorite) return false
+      if (collectionId && collectionId !== ALL_FAVORITES_COLLECTION_ID && !getTaskFavoriteCollectionIds(task, state.defaultFavoriteCollectionId).includes(collectionId)) return false
+    }
+    return taskMatchesFilterStatus(task, state.filterStatus) && (!query || taskMatchesSearchQuery(task, query))
+  }).sort((a, b) => b.createdAt - a.createdAt)
 }
 
 export function showCodexCliPrompt(force = false, reason = '接口返回的提示词已被改写') {

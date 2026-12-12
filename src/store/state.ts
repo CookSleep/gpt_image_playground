@@ -314,7 +314,8 @@ export interface AppState {
 
   // 界面
   detailTaskId: string | null
-  setDetailTaskId: (id: string | null) => void
+  detailTaskSource: 'gallery' | null
+  setDetailTaskId: (id: string | null, source?: AppState['detailTaskSource']) => void
   lightboxImageId: string | null
   lightboxImageList: string[]
   /** 预览参考图时对应的提示词，按图片在列表中的位置取其评论；为空时不显示评论 */
@@ -943,9 +944,10 @@ export const useStore = create<AppState>()(
 
       // 界面
       detailTaskId: null,
-      setDetailTaskId: (detailTaskId) => {
+      detailTaskSource: null,
+      setDetailTaskId: (detailTaskId, source = null) => {
         if (detailTaskId) dismissAllTooltips()
-        set({ detailTaskId })
+        set({ detailTaskId, detailTaskSource: detailTaskId ? source : null })
       },
       lightboxImageId: null,
       lightboxImageList: [],
@@ -1054,6 +1056,7 @@ export const useStore = create<AppState>()(
             settingsModalEpoch: state.settingsModalEpoch + 1,
           }),
           detailTaskId: null,
+          detailTaskSource: null,
           lightboxImageId: null,
           lightboxImageList: [],
           lightboxCommentPrompt: null,

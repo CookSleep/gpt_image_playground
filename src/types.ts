@@ -479,7 +479,7 @@ export interface AgentMessage {
   createdAt: number
 }
 
-export type LightboxContext = { type: 'input' } | {
+export type LightboxContext = { type: 'input' } | { type: 'gallery'; index: number; taskIds: string[] } | {
   type: 'history'
   maskTargetImageId?: string | null
   maskImageId?: string | null

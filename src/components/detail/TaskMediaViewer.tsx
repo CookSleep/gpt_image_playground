@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { TaskRecord } from '../../types'
-import { removeTaskOutput, retryTask, useStore } from '../../store'
+import { getFilteredGalleryTasks, removeTaskOutput, retryTask, useStore } from '../../store'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import { downloadImageEntriesAsZip, downloadImageIds, getDownloadErrorMessage, getImageZipEntries, notifyDownloadResult } from '../../lib/downloadImages'
 import type { getTaskLifecycle, getTaskOutputSlots } from '../../lib/taskState'
@@ -90,6 +90,27 @@ export default function TaskMediaViewer({
   useEffect(() => {
     setStreamPreviewLoaded(false)
   }, [currentStreamPreviewSrc, task.id, imageIndex])
+
+  const openOutputImage = () => {
+    const state = useStore.getState()
+    if (state.detailTaskId !== task.id) return
+    if (state.detailTaskSource === 'gallery') {
+      const imageIds: string[] = []
+      const taskIds: string[] = []
+      let index = -1
+      for (const item of getFilteredGalleryTasks(state)) {
+        if (item.status !== 'done' || !item.outputImages.length) continue
+        if (item.id === task.id) index = imageIds.length + originalIndex
+        imageIds.push(...item.outputImages)
+        taskIds.push(item.id)
+      }
+      if (index >= 0 && imageIds[index] === currentOutputImageId) {
+        setLightboxImageId(currentOutputImageId, imageIds, null, {}, { type: 'gallery', index, taskIds })
+        return
+      }
+    }
+    setLightboxImageId(currentOutputImageId, task.outputImages)
+  }
 
   const copyImageUrl = async (url: string) => {
     try {
@@ -191,9 +212,7 @@ export default function TaskMediaViewer({
             src={previewSrc}
             data-image-id={currentOutputImageId}
             className="saveable-image max-w-[calc(100%-2rem)] max-h-[calc(100%-2rem)] object-contain cursor-pointer"
-            onClick={() =>
-              setLightboxImageId(currentOutputImageId, task.outputImages)
-            }
+            onClick={openOutputImage}
             alt=""
           />
           <div data-selectable-text className="absolute left-4 top-[15px] flex items-center gap-1.5">

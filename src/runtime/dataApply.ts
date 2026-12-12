@@ -91,6 +91,9 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
     const visibleTaskIds = new Set(
       finalTasks.filter((task) => !isPrivacyHiddenTask(nextPrivacyMode, task)).map((task) => task.id),
     )
+    const detailTaskId = s.detailTaskId && visibleTaskIds.has(s.detailTaskId) ? s.detailTaskId : null
+    const closeGalleryLightbox = nextPrivacyMode && s.lightboxContext?.type === 'gallery'
+      && s.lightboxContext.taskIds.some((id) => !visibleTaskIds.has(id))
     const previousActiveId = s.activeAgentConversationId
     const activeAgentConversationId = previousActiveId && visibleIds.has(previousActiveId)
       ? previousActiveId
@@ -124,7 +127,15 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
         : null,
       selectedTaskIds: nextSelectedTaskIds,
       selectedFavoriteCollectionIds: nextSelectedFavIds,
-      detailTaskId: s.detailTaskId && visibleTaskIds.has(s.detailTaskId) ? s.detailTaskId : null,
+      detailTaskId,
+      detailTaskSource: detailTaskId ? s.detailTaskSource : null,
+      ...(closeGalleryLightbox && {
+        lightboxImageId: null,
+        lightboxImageList: [],
+        lightboxCommentPrompt: null,
+        lightboxMarkupIds: {},
+        lightboxContext: null,
+      }),
       favoritePickerTaskIds: nextFavoritePickerTaskIds,
       agentConversations: nextConversations,
       activeAgentConversationId,

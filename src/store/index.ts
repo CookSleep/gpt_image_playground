@@ -8,7 +8,7 @@ setAgentRecoveryContinuationHandler(continueRecoveredAgentRound)
 export { useStore, deleteImageIfUnreferenced, getPersistedState, getErrorToastMessage, isAgentTask, countSuccessfulOutputImages, type SettingsTab } from './state'
 export {
   updateTaskInStore, getCodexCliPromptKey, showCodexCliPrompt,
-  taskHasOutputErrors, taskMatchesFilterStatus, taskMatchesSearchQuery, getTaskApiProfile,
+  taskHasOutputErrors, taskMatchesFilterStatus, taskMatchesSearchQuery, getFilteredGalleryTasks, getTaskApiProfile,
 } from './helpers'
 export { submitTask, retryTask, reuseConfig, editOutputs, stopBatchPrompts, waitForTaskSettled, type SubmitInput } from '../runtime/taskRunner'
 export {
