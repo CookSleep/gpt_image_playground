@@ -93,7 +93,7 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
     )
     const detailTaskId = s.detailTaskId && visibleTaskIds.has(s.detailTaskId) ? s.detailTaskId : null
     const closeGalleryLightbox = nextPrivacyMode && s.lightboxContext?.type === 'gallery'
-      && s.lightboxContext.taskIds.some((id) => !visibleTaskIds.has(id))
+      && s.lightboxContext.outputs.some((output) => !visibleTaskIds.has(output.taskId))
     const previousActiveId = s.activeAgentConversationId
     const activeAgentConversationId = previousActiveId && visibleIds.has(previousActiveId)
       ? previousActiveId

@@ -24,11 +24,11 @@ import { deleteCachedImage, deleteImageCacheEntry } from '../lib/imageCache'
 import { getReferencedImageIds } from '../lib/imageReferences'
 import { DEFAULT_FAVORITE_COLLECTION_ID, createDefaultFavoriteCollection, ensureDefaultFavoriteCollection, normalizeFavoriteCollections, resolveDefaultFavoriteCollectionId } from '../lib/favoriteState'
 import { type PersistedAppState, createPersistedState, migratePersistedState, normalizePersistedState } from '../lib/persistedState'
-import { getGeneratedImageCount } from '../lib/taskState'
+import { getGeneratedImageCount, getTaskOutputSlots } from '../lib/taskState'
 import { isTauri } from '../lib/platform'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { tauriStorage } from '../lib/tauriStorage'
-import { createPrivacyModeState, isPrivacyHiddenConversation, restorePrivacyInputState, type PrivacyModeState } from '../lib/privacyMode'
+import { createPrivacyModeState, isPrivacyHiddenConversation, isPrivacyHiddenTask, restorePrivacyInputState, type PrivacyModeState } from '../lib/privacyMode'
 
 export const SUPPORT_PROMPT_IMAGE_THRESHOLD = 50
 const AGENT_CONVERSATION_TITLE_MAX_LENGTH = 28
@@ -962,12 +962,24 @@ export const useStore = create<AppState>()(
       lightboxContext: null,
       setLightboxImageId: (lightboxImageId, list, commentPrompt = null, markupIds = {}, context = null) => {
         if (lightboxImageId) dismissAllTooltips()
-        set({
-          lightboxImageId,
-          lightboxImageList: list ?? (lightboxImageId ? [lightboxImageId] : []),
-          lightboxCommentPrompt: lightboxImageId ? commentPrompt : null,
-          lightboxMarkupIds: lightboxImageId ? markupIds : {},
-          lightboxContext: lightboxImageId ? context : null,
+        set((state) => {
+          const previous = state.lightboxContext
+          const output = !lightboxImageId && previous && 'outputs' in previous && previous.originTaskId === state.detailTaskId
+            ? previous.outputs[previous.index]
+            : undefined
+          const task = output && state.tasks.find((item) => item.id === output.taskId && !isPrivacyHiddenTask(state.privacyMode, item))
+          const imageIndex = output && task ? getTaskOutputSlots(task).findIndex((slot) =>
+            slot.outputImageIndex === output.outputImageIndex && slot.imageId === state.lightboxImageId,
+          ) : -1
+
+          return {
+            lightboxImageId,
+            lightboxImageList: list ?? (lightboxImageId ? [lightboxImageId] : []),
+            lightboxCommentPrompt: lightboxImageId ? commentPrompt : null,
+            lightboxMarkupIds: lightboxImageId ? markupIds : {},
+            lightboxContext: lightboxImageId ? context : null,
+            ...(task && imageIndex >= 0 ? { detailTaskId: task.id, detailTaskImageIndex: imageIndex } : {}),
+          }
         })
       },
       sketchBoard: null,

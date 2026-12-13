@@ -62,7 +62,9 @@ export default function DetailModal() {
   const imageIndex = Math.min(selectedImageIndex, Math.max(0, localCount - 1))
   const galleryTasks = useFilteredGalleryTasks(detailTaskSource === 'gallery' && task?.status === 'done')
   const gallerySlots = useMemo(() => galleryTasks.flatMap((entry) => entry.status === 'done'
-    ? getTaskOutputSlots(entry).map((slot, index) => ({ taskId: entry.id, index, imageId: slot.imageId }))
+    ? getTaskOutputSlots(entry).map((slot, index) => ({
+      taskId: entry.id, index, imageId: slot.imageId, outputImageIndex: slot.outputImageIndex,
+    }))
     : []), [galleryTasks])
   const galleryIndex = gallerySlots.findIndex((slot) => slot.taskId === detailTaskId && slot.index === imageIndex)
   const navIndex = galleryIndex >= 0 ? galleryIndex : imageIndex
@@ -139,12 +141,21 @@ export default function DetailModal() {
       const galleryImageSlots = gallerySlots.filter((slot) => slot.imageId)
       const index = galleryImageSlots.indexOf(gallerySlots[galleryIndex])
       if (index >= 0) {
-        const taskIds = [...new Set(galleryImageSlots.map((slot) => slot.taskId))]
-        setLightboxImageId(currentOutputImageId, galleryImageSlots.map((slot) => slot.imageId), null, {}, { type: 'gallery', index, taskIds })
+        setLightboxImageId(currentOutputImageId, galleryImageSlots.map((slot) => slot.imageId), null, {}, {
+          type: 'gallery',
+          originTaskId: task.id,
+          index,
+          outputs: galleryImageSlots.map(({ taskId, outputImageIndex }) => ({ taskId, outputImageIndex })),
+        })
         return
       }
     }
-    setLightboxImageId(currentOutputImageId, task.outputImages)
+    setLightboxImageId(currentOutputImageId, task.outputImages, null, {}, {
+      type: 'output',
+      originTaskId: task.id,
+      index: currentOutputSlot.outputImageIndex,
+      outputs: task.outputImages.map((_, outputImageIndex) => ({ taskId: task.id, outputImageIndex })),
+    })
   }
 
   const handleReuse = () => {
