@@ -10,6 +10,8 @@
 [![React](https://img.shields.io/badge/React-19-20232A?style=flat-square&logo=react&logoColor=61DAFB)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
+简体中文 | [English](README.en.md)
+
 **支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 的图片生成与编辑工具**
 
 提供 Web UI 和 Windows 客户端，支持 OpenAI 兼容、Google、xAI、字节跳动、New API、sub2api 和 fal.ai 接口，也可通过自定义供应商配置接入非标准 API。<br>
@@ -132,7 +134,7 @@
 - **参数与结果清晰可见**：灵活选择比例、分辨率档位或自定义宽高，查看真实图片尺寸、耗时和改写后的提示词，高亮对比请求与结果的差异。
 - **本地画廊与收藏**：记录和图片保存在本地，支持搜索筛选、多收藏夹、批量下载与备份，也可单独删除任务中的图片或失败记录。
 - **多设备增量云同步**：通过[云同步](#cloud-sync)接入 S3 兼容存储或 WebDAV，按内容去重增量同步历史图片、任务、收藏夹、Agent 对话及可选配置。
-- **桌面与移动端都顺手**：支持粘贴、拖拽、框选和移动端侧滑多选，提供主题、字体与操作习惯设置；Windows 客户端还支持应用内更新和本机 AI 工具调用。
+- **桌面与移动端都顺手**：支持粘贴、拖拽、框选和移动端侧滑多选，提供中英文界面（跟随浏览器或系统语言自动切换，可在「设置 → 外观配置」中手动切换）、主题、字体与操作习惯设置；Windows 客户端还支持应用内更新和本机 AI 工具调用。
 
 ---
 
@@ -165,7 +167,7 @@ Windows 用户可以直接安装桌面客户端；网页版可以部署到 Verce
 
 Claude Code、Codex 等本机 AI 工具可通过客户端生成和编辑图片、读取历史记录及管理配置。
 
-安装时勾选“添加到 PATH”，再到 **「设置 → Skill」** 安装随附 Skill，AI 工具即可了解调用方式。使用时保持客户端打开，已安装的 Skill 会随客户端自动更新。调用细节见 [CLI 参考](skills/gpt-image-playground/references/cli.md)。
+安装时勾选“添加到 PATH”，再到 **「设置 → Skill」** 安装随附 Skill，AI 工具即可了解调用方式。使用时保持客户端打开，已安装的 Skill 会随客户端自动更新。调用细节见 [CLI 参考](src-tauri/resources/skills/gpt-image-playground/references/cli.md)。
 
 **自行构建**
 
@@ -706,6 +708,7 @@ https://cooksleep.github.io/gpt_image_playground?provider=new-api&apiUrl={addres
 | `when` | 可选，显示条件，缺省时总是显示 |
 | `action` | 可选，主按钮 `{ "label": "下载客户端", "url": "https://..." }` |
 | `media` | 可选，卡片顶部的媒体 `{ "type": "html" \| "image", "src": "announcements/xxx.html", "aspectRatio": "16/9" }` |
+| `locales` | 可选，按语言代码（如 `"en"`、`"zh-CN"`）覆盖展示文案与媒体地址，支持 `title`、`content`、`note`、`actionLabel`、`mediaSrc`，同一 `id` 共享已读状态 |
 
 `media.src` 为不以 `/` 开头的相对路径；`html` 页面需引用同目录下的外部 `.css`、`.js` 文件。
 
@@ -719,7 +722,7 @@ https://cooksleep.github.io/gpt_image_playground?provider=new-api&apiUrl={addres
 |------|------|
 | `platform` | `"web"` 或 `"client"` |
 | `os` | `"windows"`、`"macos"`、`"linux"`、`"android"`、`"ios"` 或 `"other"` |
-| `language` | 浏览器语言，如 `"zh-CN"` |
+| `language` | 应用当前界面语言，`"zh-CN"` 或 `"en"` |
 | `version` | 当前应用版本，如 `{ "gte": "0.8.0" }` |
 | `imageCount` | 画廊中成功生成的图片数 |
 | `taskCount` | 画廊任务数 |

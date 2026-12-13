@@ -152,7 +152,7 @@ else params = baseParams
 ## 注释与语言
 
 - 代码注释使用**中文**，与项目现有风格保持一致。
-- UI 文案默认中文。
+- 界面默认按浏览器或系统语言在简体中文（`zh-CN`）与英文（`en`）间自动切换，支持在「设置 → 外观配置」中手动切换；`language` 属于 `'sync'` 偏好，随备份和云同步迁移。
 - 注释应简洁，说明“为什么”而非“做了什么”——除非逻辑复杂不易一眼看出。代码本身能说清的不写注释。
 - 注释只描述代码现在的样子，读者是以后看代码的人，不是这次的审查者。不要写：
   - 开发过程：改动前是什么样、修了什么问题、哪轮审查发现的、“新增”“改为”“不再”“之前”这类相对说法；
@@ -174,23 +174,37 @@ else params = baseParams
 - 错误提示保持中性，简洁说明情况和解决办法。
 - AI 品牌图标使用 lobe-icons 技能，优先复用现有 SVG 图标并保留许可说明。
 
+## 国际化与双语维护
+
+- 界面文案变更同步维护 `src/locales/zh-CN/translation.json` 与 `src/locales/en/translation.json`（英文带数量词条使用 `_one`/`_other` 复数，遵循 `src/locales/locales.test.ts` 校验）。
+- 英文配置名、选项与设置路径强调与中文 `「...」` 对应：在确认弹窗（`renderMessage`）中用 `**...**` 或 `“...”` 保持加粗，在公告、Toast、气泡与设置说明等纯文本中使用英文弯引号 `“...”`（如 `“Settings → API configuration”`）。
+- 界面提供给用户复制给外部 LLM 的提示词（如 `src/lib/settingsCustomProvider.ts` 中的自定义服务商提示词）按当前界面语言维护中英文版本，并同步更新 `docs/custom-provider-llm-prompt.md` 与 `docs/custom-provider-llm-prompt.en.md`。
+- 客户端附带的面向用户 Skill 位于 `src-tauri/resources/skills/gpt-image-playground/` 与 `src-tauri/resources/skills/en/gpt-image-playground/`（均保留 `name: gpt-image-playground` 供切换语言时自动更新），`references/custom-provider.md` 与 `settingsCustomProvider.ts` 保持同步；面向本仓库开发者的工作区 Skill 统一存放在 `.agents/skills/`。
+- `README.md` 保持简体中文为默认并在顶部保留英文切换链接，功能或配置变更时同步更新 `README.en.md`。
+- `public/announcements.json` 新增公告时同步补充 `locales.en`（媒体 HTML 含文字时同步提供英文版）。
+
 ## 发布版本升级
 
 - 准备新版本时，先检查当前分支相对远端的全部未推送提交和未提交修改，再据此编写 `RELEASE.md`。
 - `RELEASE.md` 只保留最新一个版本：写新版本时替换掉上一版本的段落，不要追加在其上方。
 - `RELEASE.md` 使用实际发布日期，只记录最终面向用户的新增、变更和修复；不要记录开发新内容时产生的中间调整或配套修复。
-- `RELEASE.md` 格式：
-  - 标题使用 `## v版本号（YYYY-MM-DD）`，日期括号使用中文全角括号。
-  - 内容按需使用 `### 新增`、`### 变更`、`### 修复`、`### 贡献` 分类，没有内容的分类不要保留。
-  - 每项使用 `- ` 开头，以完整中文句子概括用户可感知的结果，句末使用中文句号。
-  - 较大的功能先用一条主条目概括，再用缩进两个空格的 `  - ` 子条目分点说明入口、主要能力和细节；子条目同样是以中文句号结尾的完整句子，每条只讲一件事。小改动保持单条，不必拆分。
-  - 相关 PR 或 Issue 编号放在条目末尾，格式为 `（PR #42）` 或 `（Issue #42）`，与已有发布记录保持一致；有子条目时只标在主条目末尾。
-  - 外部贡献在 `### 贡献` 中使用 `- @用户名 通过 PR #编号 贡献了……，特此感谢。` 格式致谢。
+- `RELEASE.md` 格式（双语：上中文、下英文，中间以 `---` 分隔）：
+  - 中文段落：
+    - 标题使用 `## v版本号（YYYY-MM-DD）`，日期括号使用中文全角括号。
+    - 内容按需使用 `### 新增`、`### 变更`、`### 修复`、`### 贡献` 分类，没有内容的分类不要保留。
+    - 每项使用 `- ` 开头，以完整中文句子概括用户可感知的结果，句末使用中文句号。
+    - 较大的功能先用一条主条目概括，再用缩进两个空格的 `  - ` 子条目分点说明入口、主要能力和细节；子条目同样是以中文句号结尾的完整句子，每条只讲一件事。小改动保持单条，不必拆分。
+    - 相关 PR 或 Issue 编号放在条目末尾，格式为 `（PR #42）` 或 `（Issue #42）`，与已有发布记录保持一致；有子条目时只标在主条目末尾。
+    - 外部贡献在 `### 贡献` 中使用 `- @用户名 通过 PR #编号 贡献了……，特此感谢。` 格式致谢。
+  - 英文段落（位于 `---` 之后，与中文段落一一对应）：
+    - 标题使用 `## v版本号 (YYYY-MM-DD)`，日期括号使用英文半角括号并前加空格。
+    - 内容按需使用 `### Added`、`### Changed`、`### Fixed`、`### Contributors` 分类，没有内容的分类不要保留。
+    - 每项使用 `- ` 开头（子条目缩进两个空格 `  - `），以完整英文句子概括并保留句末句点；相关编号放在条目末尾，格式为 `(PR #42)` 或 `(Issue #42)`（有子条目时只标在主条目末尾）。
 - 提升版本号时必须同步更新以下位置：
   - `package.json` 的 `version`。
   - `package-lock.json` 顶层及根包的 `version`。
   - `public/sw.js` 的 `CACHE_NAME` 版本，确保旧缓存能够在 Service Worker 激活时清理。
-  - `RELEASE.md` 标题中的版本号和日期。
+  - `RELEASE.md` 中英文标题中的版本号和日期。
   - `src-tauri/Cargo.toml` 的 `version`，以及 `src-tauri/Cargo.lock` 中 `gpt-image-playground` 包的 `version`（`tauri.conf.json` 直接引用 `package.json`，无需修改）。
 - 客户端更新包由 `tauri build` 用私钥签名（`TAURI_SIGNING_PRIVATE_KEY`，私钥设有密码，需同时提供 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`；GitHub Secrets 中两者都要设置，本机打包时以环境变量传入，密码不得写进任何文件或提交），发布的 Release 中必须包含安装包、对应的 `.sig` 和 `latest.json`，否则客户端的应用内更新会提示找不到更新包；私钥不得提交进仓库。
 - 推送 `v版本号` tag 会触发 `.github/workflows/tauri-release.yml`（只由推送 tag 触发，不提供为已有 tag 手动重新构建的入口；已发布版本有问题时发布新版本修复）：校验 tag 与 `package.json`、`Cargo.toml` 的版本一致，在 Windows 上构建 NSIS 安装包，并把安装包、`.sig` 和 `latest.json` 上传到该 tag 的 Release。工作流最后用 `gh release edit` 把 Release 的标题设为 tag、正文设为 `RELEASE.md` 中对应版本的段落，并设为正式版（非草稿、非预发布）；手动创建的 Release 也会被覆盖。因此先在 `RELEASE.md` 写好该版本再打 tag，正文以 `RELEASE.md` 为准；不要预先手动创建草稿 Release（tauri-action 查找已有 Release 时不匹配草稿，会另建一个），之后也不要把 Release 改为草稿或预发布，否则客户端的更新地址（`releases/latest/download/latest.json`）找不到它。
