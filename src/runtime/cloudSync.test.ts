@@ -671,6 +671,13 @@ describe('cloudSync end-to-end incremental sync', () => {
       agentConversations: [],
       activeAgentConversationId: 'conv-removed',
       detailTaskId: 't-remote-new',
+      detailTaskSource: { type: 'gallery' },
+      detailTaskImageIndex: 1,
+      lightboxImageId: 'img-remote',
+      lightboxImageList: ['img-remote'],
+      lightboxCommentPrompt: 'comment',
+      lightboxMarkupIds: { 'img-remote': 'markup-1' },
+      lightboxContext: { type: 'task-output', taskId: 't-remote-new' },
       privacyMode: {
         startedAt: now - 10_000,
         hiddenTaskIds: new Set<string>(),
@@ -699,6 +706,13 @@ describe('cloudSync end-to-end incremental sync', () => {
     expect(useStore.getState().privacyMode?.hiddenConversationIds.has('conv-remote-secret')).toBe(true)
     expect(useStore.getState().activeAgentConversationId).toBeNull()
     expect(useStore.getState().detailTaskId).toBeNull()
+    expect(useStore.getState().detailTaskSource).toBeNull()
+    expect(useStore.getState().detailTaskImageIndex).toBe(0)
+    expect(useStore.getState().lightboxImageId).toBeNull()
+    expect(useStore.getState().lightboxImageList).toEqual([])
+    expect(useStore.getState().lightboxCommentPrompt).toBeNull()
+    expect(useStore.getState().lightboxMarkupIds).toEqual({})
+    expect(useStore.getState().lightboxContext).toBeNull()
   })
 
   it('preserves latest local preset parameters while keeping remote apiKey on first sync', async () => {

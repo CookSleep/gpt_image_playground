@@ -207,6 +207,8 @@ export interface AppSettings {
   persistInputOnRestart: boolean
   reuseTaskApiProfileTemporarily: boolean
   alwaysShowRetryButton: boolean
+  /** 在任务详情和全屏预览底部显示跨任务切换条 */
+  showTaskNavigationBar: boolean
   /** 在收藏夹页新建的任务自动加入当前收藏夹 */
   saveTasksToActiveFavoriteCollection: boolean
   retryMode: RetryMode
@@ -482,11 +484,18 @@ export interface AgentMessage {
   createdAt: number
 }
 
-export type LightboxContext = { type: 'input' } | {
-  type: 'history'
-  maskTargetImageId?: string | null
-  maskImageId?: string | null
-}
+export type DetailTaskSource =
+  | { type: 'gallery' }
+  | { type: 'agent-round'; conversationId: string; roundId: string }
+
+export type LightboxContext =
+  | { type: 'input' }
+  | { type: 'task-output'; taskId: string }
+  | {
+      type: 'history'
+      maskTargetImageId?: string | null
+      maskImageId?: string | null
+    }
 
 export interface AgentRound {
   id: string

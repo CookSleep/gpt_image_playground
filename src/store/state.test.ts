@@ -628,6 +628,8 @@ describe('privacy mode', () => {
       filterFavorite: true,
       showSettings: true,
       detailTaskId: 'old-task',
+      detailTaskSource: { type: 'gallery' },
+      detailTaskImageIndex: 2,
       confirmDialog: { title: '确认', message: '内容' },
       showToast: vi.fn(),
     })
@@ -653,6 +655,8 @@ describe('privacy mode', () => {
       filterFavorite: false,
       showSettings: false,
       detailTaskId: null,
+      detailTaskSource: null,
+      detailTaskImageIndex: 0,
       confirmDialog: null,
     })
     const persisted = getPersistedState(state)

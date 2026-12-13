@@ -23,6 +23,7 @@ interface TaskMediaViewerProps extends PaginationProps {
   imageSize: string
   duration: string | null
   rawImageUrls: string[]
+  onOpenOutput: () => void
   onShowUrls: () => void
   onShowResponse: () => void
 }
@@ -56,11 +57,10 @@ function Pagination({ imageIndex, setImageIndex, count }: PaginationProps & { co
 
 export default function TaskMediaViewer({
   task, phase, outputSlots, imageIndex, setImageIndex, previewSrc, imageRatio,
-  imageSize, duration, rawImageUrls, onShowUrls, onShowResponse,
+  imageSize, duration, rawImageUrls, onOpenOutput, onShowUrls, onShowResponse,
 }: TaskMediaViewerProps) {
   useLanguage()
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
-  const setLightboxImageId = useStore((s) => s.setLightboxImageId)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
   const zipDownloadRoutes = useStore((s) => s.settings.zipDownloadRoutes)
@@ -194,9 +194,7 @@ export default function TaskMediaViewer({
             src={previewSrc}
             data-image-id={currentOutputImageId}
             className="saveable-image max-w-[calc(100%-2rem)] max-h-[calc(100%-2rem)] object-contain cursor-pointer"
-            onClick={() =>
-              setLightboxImageId(currentOutputImageId, task.outputImages)
-            }
+            onClick={onOpenOutput}
             alt=""
           />
           <div data-selectable-text className="absolute left-4 top-[15px] flex items-center gap-1.5">

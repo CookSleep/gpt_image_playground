@@ -115,6 +115,9 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
         })()
       : null
 
+    const detailTaskId = s.detailTaskId && visibleTaskIds.has(s.detailTaskId) ? s.detailTaskId : null
+    const shouldClearLightbox = s.lightboxContext?.type === 'task-output' && !visibleTaskIds.has(s.lightboxContext.taskId)
+
     return {
       tasks: finalTasks,
       favoriteCollections: normalizedFavorites.collections,
@@ -124,7 +127,16 @@ export async function applyTaskDomainState(options: ApplyTaskDomainOptions): Pro
         : null,
       selectedTaskIds: nextSelectedTaskIds,
       selectedFavoriteCollectionIds: nextSelectedFavIds,
-      detailTaskId: s.detailTaskId && visibleTaskIds.has(s.detailTaskId) ? s.detailTaskId : null,
+      detailTaskId,
+      detailTaskSource: detailTaskId ? s.detailTaskSource : null,
+      detailTaskImageIndex: detailTaskId ? s.detailTaskImageIndex : 0,
+      ...(shouldClearLightbox ? {
+        lightboxImageId: null,
+        lightboxImageList: [],
+        lightboxCommentPrompt: null,
+        lightboxMarkupIds: {},
+        lightboxContext: null,
+      } : {}),
       favoritePickerTaskIds: nextFavoritePickerTaskIds,
       agentConversations: nextConversations,
       activeAgentConversationId,

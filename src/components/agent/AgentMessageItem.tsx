@@ -355,7 +355,7 @@ export function AgentMessageItem({
                         <TaskCard
                           task={block.task}
                           disableSwipe={true}
-                          onClick={() => setDetailTaskId(block.task.id)}
+                          onClick={() => setDetailTaskId(block.task.id, round ? { type: 'agent-round', conversationId: conversation.id, roundId: round.id } : null)}
                           onReuse={() => handleReuse(block.task)}
                           onEditOutputs={() => editOutputs(block.task)}
                           onDelete={() => setConfirmDialog({ title: t('common.deleteTask'), message: t('agentMessageItem.deleteThisTask'), tone: 'danger', action: () => removeTask(block.task) })}

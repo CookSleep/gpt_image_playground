@@ -820,6 +820,8 @@
     "sendSystemNotificationsWhenGalleryGenerationOr": "Send system notifications when Gallery generation or an Agent reply finishes. If they don’t appear, check this app’s Windows notification settings.",
     "showBatchInTheHomeScreenSettings": "Show Batch in the home screen settings. Separate prompts with two blank lines and run them in a queue or in parallel.",
     "showRetryOnSuccessfulTasks": "Show Retry on successful tasks",
+    "showTaskNavigationBar": "Show task switcher bar",
+    "showTaskNavigationBarDescription": "Show a switcher bar at the bottom of task details and full-screen previews. Use the left and right arrow keys to switch tasks in details, or Ctrl / Shift with arrow keys in full-screen preview. In Agent mode, switching stays within the same turn.",
     "showTheRetryButtonOnTaskCards": "Show the Retry button on task cards even after successful generation.",
     "submitMultiplePromptsInABatch": "Submit multiple prompts in a batch",
     "submitTasksWith": "Submit tasks with",
@@ -1763,6 +1765,19 @@
     "streamingPreview": "Streaming preview",
     "viewImageLinks": "View image links ({{rawImageUrlsCount}})",
     "viewRawResponse": "View raw response"
+  },
+  "taskNavigation": {
+    "navigationLabel": "Task switcher",
+    "nextImage": "Next image",
+    "nextTask": "Next task",
+    "nextTaskModifiedShortcut": "Next task (Ctrl / Shift + → / ↓)",
+    "nextTaskShortcut": "Next task (→)",
+    "previousImage": "Previous image",
+    "previousTask": "Previous task",
+    "previousTaskModifiedShortcut": "Previous task (Ctrl / Shift + ← / ↑)",
+    "previousTaskShortcut": "Previous task (←)",
+    "switcherHint": "Task switcher (← / →)",
+    "switcherModifiedHint": "Task switcher (Ctrl / Shift + Arrow keys)"
   },
   "taskParamSummary": {
     "failed": "failed",

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, BatchProgress, PresetConfig, AppMode, SyncConfig, TaskParams, InputImage, MaskDraft, LightboxContext, SketchBoardRequest, TaskRecord, FavoriteCollection } from '../types'
+import type { AgentConversation, AgentInputDraft, ApiProfile, AppSettings, BatchProgress, DetailTaskSource, PresetConfig, AppMode, SyncConfig, TaskParams, InputImage, MaskDraft, LightboxContext, SketchBoardRequest, TaskRecord, FavoriteCollection } from '../types'
 import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SYNC_CONFIG, normalizeSyncConfig } from '../lib/syncConfig'
 import {
@@ -339,7 +339,10 @@ export interface AppState {
 
   // 界面
   detailTaskId: string | null
-  setDetailTaskId: (id: string | null) => void
+  detailTaskSource: DetailTaskSource | null
+  detailTaskImageIndex: number
+  setDetailTaskId: (id: string | null, source?: DetailTaskSource | null, imageIndex?: number) => void
+  setDetailTaskImageIndex: (index: number) => void
   lightboxImageId: string | null
   lightboxImageList: string[]
   /** 预览参考图时对应的提示词，按图片在列表中的位置取其评论；为空时不显示评论 */
@@ -968,10 +971,17 @@ export const useStore = create<AppState>()(
 
       // 界面
       detailTaskId: null,
-      setDetailTaskId: (detailTaskId) => {
+      detailTaskSource: null,
+      detailTaskImageIndex: 0,
+      setDetailTaskId: (detailTaskId, source = null, imageIndex = 0) => {
         if (detailTaskId) dismissAllTooltips()
-        set({ detailTaskId })
+        set({
+          detailTaskId,
+          detailTaskSource: detailTaskId ? source : null,
+          detailTaskImageIndex: detailTaskId ? Math.max(0, imageIndex) : 0,
+        })
       },
+      setDetailTaskImageIndex: (index) => set({ detailTaskImageIndex: Math.max(0, index) }),
       lightboxImageId: null,
       lightboxImageList: [],
       lightboxCommentPrompt: null,
@@ -1079,6 +1089,8 @@ export const useStore = create<AppState>()(
             settingsModalEpoch: state.settingsModalEpoch + 1,
           }),
           detailTaskId: null,
+          detailTaskSource: null,
+          detailTaskImageIndex: 0,
           lightboxImageId: null,
           lightboxImageList: [],
           lightboxCommentPrompt: null,

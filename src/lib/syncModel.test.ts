@@ -166,6 +166,9 @@ describe('syncModel', () => {
     expect(APP_SETTINGS_SCOPE.language).toBe('sync')
     expect(SYNC_PREFERENCE_SETTING_KEYS).toContain('language')
     expect(LOCAL_ONLY_SETTING_KEYS).not.toContain('language')
+    expect(APP_SETTINGS_SCOPE.showTaskNavigationBar).toBe('sync')
+    expect(SYNC_PREFERENCE_SETTING_KEYS).toContain('showTaskNavigationBar')
+    expect(LOCAL_ONLY_SETTING_KEYS).not.toContain('showTaskNavigationBar')
 
     const prefs = extractSyncSettingsPreferences({ ...DEFAULT_SETTINGS, language: 'en' })
     for (const key of SYNC_PREFERENCE_SETTING_KEYS) {

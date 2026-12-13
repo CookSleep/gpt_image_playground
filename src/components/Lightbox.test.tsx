@@ -3,9 +3,19 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('../lib/imageCache', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/imageCache')>()
+  return {
+    ...actual,
+    ensureImageCached: vi.fn(actual.ensureImageCached),
+  }
+})
+
 import { useStore } from '../store'
 import { useGlobalClickSuppression } from '../lib/clickSuppression'
-import { cacheImage } from '../lib/imageCache'
+import { cacheImage, deleteCachedImage, ensureImageCached } from '../lib/imageCache'
+import { agentConversation, deferred, task } from '../test/storeTestHarness'
 import Lightbox from './Lightbox'
 import ImageContextMenu from './ImageContextMenu'
 
@@ -243,6 +253,464 @@ describe('Lightbox 移动端触控与长按菜单交互', () => {
     })
     act(() => {
       vi.advanceTimersByTime(400)
+    })
+    expect(useStore.getState().lightboxImageId).toBeNull()
+  })
+})
+
+describe('Lightbox 跨任务与组内导航', () => {
+  let root: Root
+  let appLayer: HTMLDivElement
+  let container: HTMLDivElement
+  const sampleUrl = 'data:image/png;base64,aW1hZ2U='
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.now() + 60_000)
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+
+    for (const id of ['img-1a', 'img-1b', 'img-2a', 'img-3a', 'img-3b', 'img-4a']) {
+      cacheImage(id, sampleUrl)
+    }
+
+    const baseSettings = useStore.getState().settings
+    useStore.setState({
+      settings: { ...baseSettings, showTaskNavigationBar: true },
+      tasks: [],
+      agentConversations: [],
+      searchQuery: '',
+      filterStatus: 'all',
+      filterFavorite: false,
+      privacyMode: null,
+      detailTaskId: null,
+      detailTaskSource: null,
+      detailTaskImageIndex: 0,
+      lightboxImageId: null,
+      lightboxImageList: [],
+      lightboxCommentPrompt: null,
+      lightboxMarkupIds: {},
+      lightboxContext: null,
+    })
+
+    appLayer = document.createElement('div')
+    appLayer.id = 'app-layer'
+    container = document.createElement('div')
+    appLayer.appendChild(container)
+    document.body.appendChild(appLayer)
+
+    root = createRoot(container)
+    act(() => root.render(<TestHost />))
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    appLayer.remove()
+    const baseSettings = useStore.getState().settings
+    useStore.setState({
+      settings: { ...baseSettings, showTaskNavigationBar: true },
+      tasks: [],
+      inputImages: [],
+      agentConversations: [],
+      detailTaskId: null,
+      detailTaskSource: null,
+      detailTaskImageIndex: 0,
+      lightboxImageId: null,
+      lightboxImageList: [],
+      lightboxContext: null,
+    })
+    vi.mocked(ensureImageCached).mockReset()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  function setupGalleryTasks() {
+    const multiTask = task({
+      id: 'task-multi',
+      createdAt: 300,
+      outputImages: ['img-1a', 'img-1b'],
+      outputErrors: [{ requestIndex: 0, error: '第一张失败' }],
+    })
+    const failedTask = task({
+      id: 'task-failed',
+      createdAt: 200,
+      status: 'error',
+      error: '请求失败',
+      outputImages: [],
+    })
+    const singleTask = task({
+      id: 'task-single',
+      createdAt: 100,
+      outputImages: ['img-2a'],
+    })
+
+    act(() => {
+      useStore.setState({
+        tasks: [multiTask, failedTask, singleTask],
+        detailTaskId: multiTask.id,
+        detailTaskSource: { type: 'gallery' },
+        detailTaskImageIndex: 1,
+      })
+      useStore.getState().setLightboxImageId('img-1a', multiTask.outputImages, null, {}, {
+        type: 'task-output',
+        taskId: multiTask.id,
+      })
+    })
+    return { multiTask, failedTask, singleTask }
+  }
+
+  it('画廊多任务全屏按当前任务图数显隐组内计数，底部浮条只计入有图任务并跳过失败任务', () => {
+    setupGalleryTasks()
+
+    const nav = container.querySelector('nav[aria-label="跨任务切换"]')!
+    expect(nav).not.toBeNull()
+    expect(nav.querySelector('output')?.textContent).toBe('1 / 2')
+    expect(container.querySelector('button[aria-label="上一张图片"]')).not.toBeNull()
+    expect(container.querySelector('button[aria-label="下一张图片"]')).not.toBeNull()
+    expect(container.textContent).toContain('1 / 2')
+
+    // 切换到单图任务：隐藏顶部组内计数与左右按钮，但保留底部跨任务切换条
+    const nextTaskBtn = nav.querySelector<HTMLButtonElement>('button[aria-label="下一个任务"]')!
+    act(() => nextTaskBtn.click())
+
+    expect(useStore.getState().lightboxImageId).toBe('img-2a')
+    expect(useStore.getState().lightboxContext).toEqual({ type: 'task-output', taskId: 'task-single' })
+    expect(nav.querySelector('output')?.textContent).toBe('2 / 2')
+    expect(container.querySelector('button[aria-label="上一张图片"]')).toBeNull()
+    expect(container.querySelector('button[aria-label="下一张图片"]')).toBeNull()
+  })
+
+  it('点击底部浮条与组内切换同步更新 detailTaskId 和 detailTaskImageIndex', () => {
+    setupGalleryTasks()
+
+    // 组内按钮切换（任务第 0 槽位是错误槽位，img-1b 对应槽位索引 2）
+    const nextImgBtn = container.querySelector<HTMLButtonElement>('button[aria-label="下一张图片"]')!
+    act(() => nextImgBtn.click())
+    expect(useStore.getState().lightboxImageId).toBe('img-1b')
+    expect(useStore.getState().detailTaskId).toBe('task-multi')
+    expect(useStore.getState().detailTaskImageIndex).toBe(2)
+
+    // 普通 ArrowLeft 切回组内第一张图（对应槽位索引 1）
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+    expect(useStore.getState().detailTaskImageIndex).toBe(1)
+
+    // 点击底部浮条切换到下一任务（跳过失败任务，落到单图任务槽位 0）
+    const nav = container.querySelector('nav[aria-label="跨任务切换"]')!
+    act(() => nav.querySelector<HTMLButtonElement>('button[aria-label="下一个任务"]')!.click())
+    expect(useStore.getState().detailTaskId).toBe('task-single')
+    expect(useStore.getState().detailTaskImageIndex).toBe(0)
+
+    // 点击上一任务回到 task-multi，槽位同步到其首张本地图对应的槽位 1
+    act(() => nav.querySelector<HTMLButtonElement>('button[aria-label="上一个任务"]')!.click())
+    expect(useStore.getState().detailTaskId).toBe('task-multi')
+    expect(useStore.getState().detailTaskImageIndex).toBe(1)
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+  })
+
+  it('Ctrl/Shift 方向键跨任务切换（含单图任务），普通左右键仅切组内图片', () => {
+    setupGalleryTasks()
+
+    // 普通 ArrowRight 仅切组内图片
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-1b')
+    expect(useStore.getState().detailTaskId).toBe('task-multi')
+
+    // Ctrl + ArrowRight 切到下一任务（单图任务）
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-2a')
+    expect(useStore.getState().detailTaskId).toBe('task-single')
+
+    // 单图任务下普通左右键不切任务
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-2a')
+
+    // 单图任务下 Shift + ArrowUp 切回上一任务
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+    expect(useStore.getState().detailTaskId).toBe('task-multi')
+
+    // Shift + ArrowDown 切到下一任务
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-2a')
+
+    // Ctrl + ArrowLeft 切回上一任务
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+
+    // 即使前后图片共享同一 dataUrl，切换图片时仍会重置缩放
+    const img = container.querySelector('img')!
+    act(() => {
+      vi.advanceTimersByTime(400)
+      img.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))
+    })
+    expect(container.textContent).toContain('300%')
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-2a')
+    expect(container.textContent).not.toContain('300%')
+  })
+
+  it('Agent 模式下单回合多任务全屏仅在本回合有图任务间切换', () => {
+    const roundTaskA = task({ id: 'round-a', createdAt: 100, outputImages: ['img-1a'] })
+    const roundTaskFailed = task({ id: 'round-failed', createdAt: 150, status: 'error', error: '失败', outputImages: [] })
+    const roundTaskB = task({ id: 'round-b', createdAt: 200, outputImages: ['img-3a', 'img-3b'] })
+    const otherRoundTask = task({ id: 'other-round', createdAt: 300, outputImages: ['img-4a'] })
+    const conv = agentConversation({
+      id: 'conv-1',
+      rounds: [
+        {
+          id: 'round-1',
+          index: 0,
+          userMessageId: 'u1',
+          prompt: 'p1',
+          inputImageIds: [],
+          outputTaskIds: [roundTaskA.id, roundTaskFailed.id, roundTaskB.id],
+          status: 'done',
+          error: null,
+          createdAt: 100,
+          finishedAt: 200,
+        },
+        {
+          id: 'round-2',
+          index: 1,
+          userMessageId: 'u2',
+          prompt: 'p2',
+          inputImageIds: [],
+          outputTaskIds: [otherRoundTask.id],
+          status: 'done',
+          error: null,
+          createdAt: 300,
+          finishedAt: 350,
+        },
+      ],
+    })
+
+    act(() => {
+      useStore.setState({
+        tasks: [roundTaskA, roundTaskFailed, roundTaskB, otherRoundTask],
+        agentConversations: [conv],
+        detailTaskId: roundTaskA.id,
+        detailTaskSource: { type: 'agent-round', conversationId: 'conv-1', roundId: 'round-1' },
+        detailTaskImageIndex: 0,
+      })
+      useStore.getState().setLightboxImageId('img-1a', roundTaskA.outputImages, null, {}, {
+        type: 'task-output',
+        taskId: roundTaskA.id,
+      })
+    })
+
+    const nav = container.querySelector('nav[aria-label="跨任务切换"]')!
+    expect(nav.querySelector('output')?.textContent).toBe('1 / 2')
+
+    act(() => nav.querySelector<HTMLButtonElement>('button[aria-label="下一个任务"]')!.click())
+    expect(useStore.getState().lightboxImageId).toBe('img-3a')
+    expect(useStore.getState().detailTaskId).toBe('round-b')
+    expect(nav.querySelector('output')?.textContent).toBe('2 / 2')
+
+    // 再次点击下一任务循环回到本回合第一项，不会跳到其他回合任务
+    act(() => nav.querySelector<HTMLButtonElement>('button[aria-label="下一个任务"]')!.click())
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+    expect(useStore.getState().detailTaskId).toBe('round-a')
+  })
+
+  it('关闭 showTaskNavigationBar 后隐藏底部浮条且禁用 Ctrl/Shift 方向键跨任务切换', () => {
+    setupGalleryTasks()
+
+    act(() => {
+      useStore.setState((s) => ({
+        settings: { ...s.settings, showTaskNavigationBar: false },
+      }))
+    })
+
+    expect(container.querySelector('nav[aria-label="跨任务切换"]')).toBeNull()
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', ctrlKey: true, bubbles: true, cancelable: true }))
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+    expect(useStore.getState().detailTaskId).toBe('task-multi')
+
+    // 组内普通左右键仍正常工作
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-1b')
+  })
+
+  it('移动端轻点底部浮条计数区域不关闭 Lightbox，轻点按钮正常切换任务', () => {
+    setupGalleryTasks()
+
+    const nav = container.querySelector('nav[aria-label="跨任务切换"]')!
+    const counter = nav.querySelector('output')!
+
+    // 轻点计数区域（非 button）
+    act(() => {
+      counter.dispatchEvent(createTouchEvent('touchstart', [{ clientX: 200, clientY: 600 }]))
+      vi.advanceTimersByTime(60)
+      counter.dispatchEvent(createTouchEvent('touchend', [{ clientX: 200, clientY: 600 }]))
+      counter.click()
+    })
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-1a')
+
+    // 轻点下一个任务按钮
+    const nextBtn = nav.querySelector<HTMLButtonElement>('button[aria-label="下一个任务"]')!
+    act(() => {
+      nextBtn.dispatchEvent(createTouchEvent('touchstart', [{ clientX: 240, clientY: 600 }]))
+      vi.advanceTimersByTime(60)
+      nextBtn.dispatchEvent(createTouchEvent('touchend', [{ clientX: 240, clientY: 600 }]))
+      nextBtn.click()
+    })
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    expect(useStore.getState().lightboxImageId).toBe('img-2a')
+    expect(useStore.getState().detailTaskId).toBe('task-single')
+  })
+
+  it('缓存命中切换（参考图与任务图）不会卸载 LightboxInner 重挂载', () => {
+    // 非 task-output 参考图预览
+    act(() => {
+      useStore.setState({
+        inputImages: [
+          { id: 'img-1a', dataUrl: sampleUrl },
+          { id: 'img-1b', dataUrl: sampleUrl },
+        ],
+      })
+      useStore.getState().setLightboxImageId('img-1a', ['img-1a', 'img-1b'], null, {}, { type: 'input' })
+    })
+    const inputRootEl = container.querySelector('[data-lightbox-root]')!
+    expect(inputRootEl).not.toBeNull()
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="下一张图片"]')!.click()
+    })
+    expect(container.querySelector('[data-lightbox-root]')).toBe(inputRootEl)
+    expect(container.querySelector('img')?.getAttribute('data-image-id')).toBe('img-1b')
+
+    // task-output 跨任务切换
+    setupGalleryTasks()
+    const taskRootEl = container.querySelector('[data-lightbox-root]')!
+    const nav = container.querySelector('nav[aria-label="跨任务切换"]')!
+
+    act(() => {
+      nav.querySelector<HTMLButtonElement>('button[aria-label="下一个任务"]')!.click()
+    })
+    expect(container.querySelector('[data-lightbox-root]')).toBe(taskRootEl)
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull()
+    expect(container.querySelector('img')?.getAttribute('data-image-id')).toBe('img-2a')
+  })
+
+  it('缓存未命中时展示加载态与失败占位，期间禁用缩放且仍可切换任务与关闭', async () => {
+    deleteCachedImage('img-async')
+    deleteCachedImage('img-missing')
+
+    const readyTask = task({ id: 'task-ready', createdAt: 300, outputImages: ['img-1a'] })
+    const asyncTask = task({ id: 'task-async', createdAt: 200, outputImages: ['img-async'] })
+    const missingTask = task({ id: 'task-missing', createdAt: 100, outputImages: ['img-missing'] })
+
+    const pendingLoad = deferred<string | undefined>()
+    vi.mocked(ensureImageCached).mockImplementation((id) => {
+      if (id === 'img-async') return pendingLoad.promise
+      if (id === 'img-missing') return Promise.resolve(undefined)
+      return Promise.resolve(sampleUrl)
+    })
+
+    act(() => {
+      useStore.setState({
+        tasks: [readyTask, asyncTask, missingTask],
+        detailTaskId: readyTask.id,
+        detailTaskSource: { type: 'gallery' },
+        detailTaskImageIndex: 0,
+      })
+      useStore.getState().setLightboxImageId('img-1a', readyTask.outputImages, null, {}, {
+        type: 'task-output',
+        taskId: readyTask.id,
+      })
+    })
+
+    const rootEl = container.querySelector<HTMLElement>('[data-lightbox-root]')!
+    const nav = container.querySelector('nav[aria-label="跨任务切换"]')!
+
+    // 切到未缓存任务：保持 LightboxInner 挂载并显示加载态
+    act(() => {
+      nav.querySelector<HTMLButtonElement>('button[aria-label="下一个任务"]')!.click()
+    })
+    expect(container.querySelector('[data-lightbox-root]')).toBe(rootEl)
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('[role="status"][aria-busy="true"]')).not.toBeNull()
+    expect(container.querySelector('nav[aria-label="跨任务切换"]')).not.toBeNull()
+
+    // 加载中尝试滚轮、双击、双指缩放均不会触发缩放或隐藏浮条
+    act(() => {
+      vi.advanceTimersByTime(400)
+      rootEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+      rootEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))
+      rootEl.dispatchEvent(createTouchEvent('touchstart', [
+        { clientX: 100, clientY: 100 },
+        { clientX: 200, clientY: 100 },
+      ]))
+    })
+    expect(container.querySelector('nav[aria-label="跨任务切换"]')).not.toBeNull()
+    expect(container.textContent).not.toContain('300%')
+
+    // 异步加载完成后平滑渲染图片
+    await act(async () => {
+      pendingLoad.resolve(sampleUrl)
+      await pendingLoad.promise
+    })
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull()
+    expect(container.querySelector('img')?.getAttribute('data-image-id')).toBe('img-async')
+
+    // 切到缺失图片任务：显示失败提示，禁用缩放，仍可切任务与点击背景关闭
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="下一个任务"]')!.click()
+      await Promise.resolve()
+    })
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('图片加载失败')
+    expect(container.querySelector('nav[aria-label="跨任务切换"]')).not.toBeNull()
+
+    act(() => {
+      vi.advanceTimersByTime(400)
+      rootEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+      rootEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))
+    })
+    expect(container.querySelector('nav[aria-label="跨任务切换"]')).not.toBeNull()
+
+    // 失败态下仍可切回有效任务
+    act(() => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="下一个任务"]')!.click()
+    })
+    expect(container.querySelector('img')?.getAttribute('data-image-id')).toBe('img-1a')
+
+    // img onError 触发失败态，点击背景仍可关闭
+    act(() => {
+      container.querySelector('img')!.dispatchEvent(new Event('error'))
+    })
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('图片加载失败')
+
+    act(() => {
+      rootEl.click()
     })
     expect(useStore.getState().lightboxImageId).toBeNull()
   })

@@ -251,6 +251,17 @@ export default function GeneralSettingsTab({
           description={t('generalSettingsTab.overwritingKeepsTheOriginalCreationTimeAnd')}
         />
         <SettingRow
+          label={t('generalSettingsTab.showTaskNavigationBar')}
+          control={(
+            <Switch
+              checked={draft.showTaskNavigationBar}
+              onChange={(checked) => commitSettings({ ...draft, showTaskNavigationBar: checked })}
+              label={t('generalSettingsTab.showTaskNavigationBar')}
+            />
+          )}
+          description={t('generalSettingsTab.showTaskNavigationBarDescription')}
+        />
+        <SettingRow
           label={t('generalSettingsTab.addImageGenerationInstructions')}
           control={(
             <Switch

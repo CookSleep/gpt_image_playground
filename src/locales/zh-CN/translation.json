@@ -800,6 +800,8 @@
     "sendSystemNotificationsWhenGalleryGenerationOr": "开启后，画廊模式图像生成和 Agent 模式回复结束时（无论成功或失败）都会发送系统通知。如果没有收到通知，请检查 Windows 设置中本应用的通知开关。",
     "showBatchInTheHomeScreenSettings": "开启后，首页参数栏会显示“批量”选项，可将空两行分隔的多条提示词一次提交，支持排队或并发执行。",
     "showRetryOnSuccessfulTasks": "成功任务仍然展示重试按钮",
+    "showTaskNavigationBar": "详情与全屏显示跨任务切换条",
+    "showTaskNavigationBarDescription": "开启后，在任务详情和全屏预览底部显示切换条；详情页可用左右方向键切换任务，全屏预览可用 Ctrl 或 Shift 加方向键跨任务切换。Agent 模式仅在同一回合内切换。",
     "showTheRetryButtonOnTaskCards": "开启后，即使任务成功生成，也会在任务卡片上显示重试按钮。",
     "submitMultiplePromptsInABatch": "多提示词批量提交",
     "submitTasksWith": "任务提交方式",
@@ -1716,6 +1718,19 @@
     "streamingPreview": "流式预览",
     "viewImageLinks": "查看图片链接（{{rawImageUrlsCount}}）",
     "viewRawResponse": "查看原始响应"
+  },
+  "taskNavigation": {
+    "navigationLabel": "跨任务切换",
+    "nextImage": "下一张图片",
+    "nextTask": "下一个任务",
+    "nextTaskModifiedShortcut": "下一个任务（Ctrl / Shift + → / ↓）",
+    "nextTaskShortcut": "下一个任务（→）",
+    "previousImage": "上一张图片",
+    "previousTask": "上一个任务",
+    "previousTaskModifiedShortcut": "上一个任务（Ctrl / Shift + ← / ↑）",
+    "previousTaskShortcut": "上一个任务（←）",
+    "switcherHint": "跨任务切换（← / →）",
+    "switcherModifiedHint": "跨任务切换（Ctrl / Shift + 方向键）"
   },
   "taskParamSummary": {
     "failed": "失败",

@@ -1,11 +1,12 @@
-import { useMemo, useRef } from 'react'
+import { useRef } from 'react'
 import { Trans } from 'react-i18next'
-import { useStore, reuseConfig, editOutputs, removeTask, taskMatchesFilterStatus, taskMatchesSearchQuery } from '../store'
-import { ALL_FAVORITES_COLLECTION_ID, getTaskFavoriteCollectionIds } from '../lib/favoriteState'
+import type { TaskRecord } from '../types'
+import { useStore, reuseConfig, editOutputs, removeTask } from '../store'
 import { getPageScrollTop } from '../lib/pageScroll'
 import { isMac, isTauri } from '../lib/platform'
 import { getIndexesInRect } from '../lib/virtualGrid'
 import { useDragSelect } from '../hooks/useDragSelect'
+import { useFilteredGalleryTasks } from '../hooks/useFilteredGalleryTasks'
 import { useVirtualGrid } from '../hooks/useVirtualGrid'
 import { useVisibleTasks } from '../hooks/usePrivacyMode'
 import { ImageIcon } from './icons'
@@ -15,11 +16,9 @@ import { i18n, t, useLanguage } from '../lib/i18n'
 export default function TaskGrid() {
   useLanguage()
   const tasks = useVisibleTasks()
+  const filteredTasks = useFilteredGalleryTasks()
   const searchQuery = useStore((s) => s.searchQuery)
-  const filterStatus = useStore((s) => s.filterStatus)
   const filterFavorite = useStore((s) => s.filterFavorite)
-  const activeFavoriteCollectionId = useStore((s) => s.activeFavoriteCollectionId)
-  const defaultFavoriteCollectionId = useStore((s) => s.defaultFavoriteCollectionId)
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const setShowSettings = useStore((s) => s.setShowSettings)
@@ -30,19 +29,6 @@ export default function TaskGrid() {
   const lastToastTimeRef = useRef(0)
   const suppressClickUntil = useRef(0)
 
-  const filteredTasks = useMemo(() => {
-    const sorted = [...tasks].sort((a, b) => b.createdAt - a.createdAt)
-    const q = searchQuery.trim().toLowerCase()
-
-    return sorted.filter((t) => {
-      if (filterFavorite) {
-        if (!t.isFavorite) return false
-        if (activeFavoriteCollectionId && activeFavoriteCollectionId !== ALL_FAVORITES_COLLECTION_ID && !getTaskFavoriteCollectionIds(t, defaultFavoriteCollectionId).includes(activeFavoriteCollectionId)) return false
-      }
-      if (!taskMatchesFilterStatus(t, filterStatus)) return false
-      return taskMatchesSearchQuery(t, q)
-    })
-  }, [tasks, searchQuery, filterStatus, filterFavorite, activeFavoriteCollectionId, defaultFavoriteCollectionId])
   // 框选回调经由 ref 读取最新列表
   const filteredTasksRef = useRef(filteredTasks)
   filteredTasksRef.current = filteredTasks
@@ -80,7 +66,7 @@ export default function TaskGrid() {
     },
   })
 
-  const handleDelete = (task: typeof tasks[0]) => {
+  const handleDelete = (task: TaskRecord) => {
     setConfirmDialog({
       title: t('common.deleteTask'),
       message: t('common.deleteThisTaskImagesUsedOnlyBy'),
@@ -145,7 +131,7 @@ export default function TaskGrid() {
                   return
                 }
 
-                setDetailTaskId(task.id)
+                setDetailTaskId(task.id, { type: 'gallery' })
               }}
               onReuse={() => reuseConfig(task)}
               onEditOutputs={() => editOutputs(task)}

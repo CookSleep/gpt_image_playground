@@ -9,7 +9,7 @@ import { showBrowserNotification } from '../lib/browserNotification'
 import { cacheImage } from '../lib/imageCache'
 import { t, translateMessage } from '../lib/i18n'
 import { getApiProfileDisplayName } from '../lib/profileDisplay'
-import { normalizeFavoritePatch } from '../lib/favoriteState'
+import { ALL_FAVORITES_COLLECTION_ID, getTaskFavoriteCollectionIds, normalizeFavoritePatch } from '../lib/favoriteState'
 import type { CallApiResult } from '../providers/imagePipeline'
 import type { AgentApiResultImage } from '../lib/agentApi'
 import { removeKeyedBackgroundFromDataUrl } from '../lib/transparentImage'
@@ -126,6 +126,33 @@ export function taskMatchesSearchQuery(task: TaskRecord, query: string) {
   const paramStr = JSON.stringify(task.params).toLowerCase()
   const errorStr = [task.error, ...(task.outputErrors ?? []).map((item) => item.error)].filter(Boolean).join('\n').toLowerCase()
   return prompt.includes(q) || paramStr.includes(q) || errorStr.includes(q)
+}
+
+export type GalleryTaskFilterState = Pick<
+  AppState,
+  'tasks' | 'privacyMode' | 'searchQuery' | 'filterStatus' | 'filterFavorite' | 'activeFavoriteCollectionId' | 'defaultFavoriteCollectionId'
+>
+
+export function getFilteredGalleryTasks(state: GalleryTaskFilterState): TaskRecord[] {
+  const q = state.searchQuery.trim().toLowerCase()
+  const visible = state.privacyMode
+    ? state.tasks.filter((task) => !isPrivacyHiddenTask(state.privacyMode, task))
+    : state.tasks
+
+  return visible
+    .filter((task) => {
+      if (state.filterFavorite) {
+        if (!task.isFavorite) return false
+        if (
+          state.activeFavoriteCollectionId
+          && state.activeFavoriteCollectionId !== ALL_FAVORITES_COLLECTION_ID
+          && !getTaskFavoriteCollectionIds(task, state.defaultFavoriteCollectionId).includes(state.activeFavoriteCollectionId)
+        ) return false
+      }
+      if (!taskMatchesFilterStatus(task, state.filterStatus)) return false
+      return taskMatchesSearchQuery(task, q)
+    })
+    .sort((a, b) => b.createdAt - a.createdAt)
 }
 
 export function showCodexCliPrompt(force = false, reason = '接口返回的提示词已被改写') {
