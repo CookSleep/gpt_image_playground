@@ -17,6 +17,7 @@ use tauri_plugin_dialog::DialogExt;
 use tempfile::NamedTempFile;
 
 use crate::fs_util;
+use crate::i18n::{self, is_en, t};
 use crate::storage::{self, StorageState};
 
 /// 本次运行中用户选择过的保存目录，前端凭序号写入，无法借此写入其他目录
@@ -32,7 +33,7 @@ pub struct SaveDir {
 fn body<'a>(request: &'a Request<'_>) -> Result<&'a [u8], String> {
     match request.body() {
         InvokeBody::Raw(bytes) => Ok(bytes),
-        _ => Err("请求体必须是二进制".into()),
+        _ => Err(t("请求体必须是二进制", "Request body must be binary").into()),
     }
 }
 
@@ -55,12 +56,17 @@ fn is_plain_file_name(name: &str) -> bool {
 
 fn check_name(name: &str) -> Result<(), String> {
     if !is_plain_file_name(name) {
-        return Err(format!("文件名不合法：{name}"));
+        return Err(i18n::err("文件名不合法", "Invalid file name", name));
     }
     Ok(())
 }
 
-const IN_DATA_DIR: &str = "不能选择应用数据目录。";
+fn in_data_dir_error() -> &'static str {
+    t(
+        "不能选择应用数据目录。",
+        "Cannot choose the app data folder.",
+    )
+}
 
 /// 保存位置不能落在数据目录内，否则可能覆盖 data.db 或混入孤儿清理的范围。
 /// 无法消解的“..”一律视为在数据目录内
@@ -80,7 +86,7 @@ fn data_root(state: &State<'_, StorageState>) -> Option<PathBuf> {
 
 fn check_outside(path: &Path, data_dir: Option<&Path>) -> Result<(), String> {
     match data_dir {
-        Some(dir) if in_data_dir(path, dir) => Err(IN_DATA_DIR.into()),
+        Some(dir) if in_data_dir(path, dir) => Err(in_data_dir_error().into()),
         _ => Ok(()),
     }
 }
@@ -124,24 +130,33 @@ impl Writes {
     /// 追加一块；写入失败时丢弃整个记录
     fn write(&self, id: u32, bytes: &[u8]) -> Result<(), String> {
         let mut guard = self.lock();
-        let pending = guard.1.get_mut(&id).ok_or(WRITE_GONE)?;
+        let pending = guard.1.get_mut(&id).ok_or_else(write_gone)?;
         if let Err(err) = pending.tmp.write_all(bytes) {
             guard.1.remove(&id);
-            return Err(format!("写入失败：{err}"));
+            return Err(i18n::err("写入失败", "Write failed", err));
         }
         Ok(())
     }
 
     /// 把临时文件改名为目标文件，返回实际写入的路径；失败时临时文件随之删除，用户原有的同名文件不受影响
     fn commit(&self, id: u32) -> Result<PathBuf, String> {
-        let pending = self.lock().1.remove(&id).ok_or(WRITE_GONE)?;
+        let pending = self.lock().1.remove(&id).ok_or_else(write_gone)?;
         match pending.target {
             Target::Replace(path) => match pending.tmp.persist(&path) {
                 Ok(_) => Ok(path),
-                Err(err) => Err(format!("写入 {} 失败：{}", path.display(), err.error)),
+                Err(err) => Err(if is_en() {
+                    format!("Failed to write {}: {}", path.display(), err.error)
+                } else {
+                    format!("写入 {} 失败：{}", path.display(), err.error)
+                }),
             },
-            Target::Unique(dir, name) => persist_unique(pending.tmp, &dir, &name)
-                .map_err(|err| format!("写入 {name} 失败：{err}")),
+            Target::Unique(dir, name) => persist_unique(pending.tmp, &dir, &name).map_err(|err| {
+                if is_en() {
+                    format!("Failed to write {name}: {err}")
+                } else {
+                    format!("写入 {name} 失败：{err}")
+                }
+            }),
         }
     }
 
@@ -155,7 +170,12 @@ impl Writes {
     }
 }
 
-const WRITE_GONE: &str = "保存已中断，请重试";
+fn write_gone() -> &'static str {
+    t(
+        "保存已中断，请重试",
+        "Save was interrupted. Please try again.",
+    )
+}
 
 /// 目录中已有同名文件时依次改用“名称 (2).扩展名”“名称 (3).扩展名”……，不覆盖用户已有的文件。
 /// 改名本身拒绝覆盖，挑选名称与写入之间不会被其他程序抢先
@@ -167,7 +187,10 @@ fn persist_unique(mut tmp: NamedTempFile, dir: &Path, name: &str) -> io::Result<
             Err(err) => return Err(err.error),
         }
     }
-    Err(io::Error::new(ErrorKind::AlreadyExists, "同名文件过多"))
+    Err(io::Error::new(
+        ErrorKind::AlreadyExists,
+        t("同名文件过多", "Too many files with the same name"),
+    ))
 }
 
 /// 弹出保存对话框，在所选位置开始一次分块写入，返回写入序号；用户取消时返回 None。对话框自带覆盖确认
@@ -179,6 +202,7 @@ pub async fn save_file(
     name: String,
 ) -> Result<Option<u32>, String> {
     check_name(&name)?;
+    let filter_suffix = t("文件", "File");
     let picked = tauri::async_runtime::spawn_blocking(move || {
         let ext = Path::new(&name)
             .extension()
@@ -190,13 +214,15 @@ pub async fn save_file(
             .set_parent(&window)
             .set_file_name(&name);
         match ext {
-            Some(ext) => dialog.add_filter(format!("{} 文件", ext.to_uppercase()), &[&ext]),
+            Some(ext) => {
+                dialog.add_filter(format!("{} {filter_suffix}", ext.to_uppercase()), &[&ext])
+            }
             None => dialog,
         }
         .blocking_save_file()
     })
     .await
-    .map_err(|err| format!("保存对话框异常结束：{err}"))?;
+    .map_err(|err| i18n::err("保存对话框异常结束", "Save dialog exited unexpectedly", err))?;
     let Some(path) = fs_util::into_path(picked)? else {
         return Ok(None);
     };
@@ -204,9 +230,16 @@ pub async fn save_file(
     let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
     tokio::task::block_in_place(|| {
         check_outside(&dir, data_dir.as_deref())?;
-        writes
-            .begin(&dir, Target::Replace(path))
-            .map_err(|err| format!("无法在 {} 中创建临时文件：{err}", dir.display()))
+        writes.begin(&dir, Target::Replace(path)).map_err(|err| {
+            if is_en() {
+                format!(
+                    "Could not create temporary file in {}: {err}",
+                    dir.display()
+                )
+            } else {
+                format!("无法在 {} 中创建临时文件：{err}", dir.display())
+            }
+        })
     })
     .map(Some)
 }
@@ -216,7 +249,7 @@ fn register_dir(dirs: &SaveDirs, path: PathBuf) -> Result<SaveDir, String> {
     let mut list = dirs
         .0
         .lock()
-        .map_err(|_| "保存目录列表不可用".to_string())?;
+        .map_err(|_| t("保存目录列表不可用", "Save folder list is unavailable").to_string())?;
     let token = match list.iter().position(|p| *p == path) {
         Some(idx) => idx,
         None => {
@@ -239,7 +272,13 @@ pub async fn save_dir_pick(
 ) -> Result<Option<SaveDir>, String> {
     let picked = tauri::async_runtime::spawn_blocking(move || fs_util::pick_folder(window, None))
         .await
-        .map_err(|err| format!("目录选择框异常结束：{err}"))??;
+        .map_err(|err| {
+            i18n::err(
+                "目录选择框异常结束",
+                "Folder picker exited unexpectedly",
+                err,
+            )
+        })??;
     let Some(path) = picked else {
         return Ok(None);
     };
@@ -263,11 +302,17 @@ pub async fn save_dir_begin(
         .lock()
         .ok()
         .and_then(|list| list.get(token).cloned())
-        .ok_or_else(|| "保存目录无效".to_string())?;
+        .ok_or_else(|| t("保存目录无效", "Invalid save folder").to_string())?;
     tokio::task::block_in_place(|| {
         writes
             .begin(&dir, Target::Unique(dir.clone(), name.clone()))
-            .map_err(|err| format!("创建 {name} 失败：{err}"))
+            .map_err(|err| {
+                if is_en() {
+                    format!("Failed to create {name}: {err}")
+                } else {
+                    format!("创建 {name} 失败：{err}")
+                }
+            })
     })
 }
 
@@ -277,7 +322,7 @@ pub async fn save_write(writes: State<'_, Writes>, request: Request<'_>) -> Resu
     let bytes = body(&request)?;
     let id = crate::ipc_header(&request, "x-id")
         .parse::<u32>()
-        .map_err(|_| WRITE_GONE.to_string())?;
+        .map_err(|_| write_gone().to_string())?;
     // 请求体借用自 IPC 消息，block_in_place 原地写入，不必再复制一份
     tokio::task::block_in_place(|| writes.write(id, bytes))
 }
@@ -361,8 +406,8 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(entries(dir.path()), ["a.zip"]);
         // 提交后序号失效
-        assert_eq!(writes.write(id, b"x").unwrap_err(), WRITE_GONE);
-        assert_eq!(writes.commit(id).unwrap_err(), WRITE_GONE);
+        assert_eq!(writes.write(id, b"x").unwrap_err(), write_gone());
+        assert_eq!(writes.commit(id).unwrap_err(), write_gone());
     }
 
     #[test]
@@ -380,8 +425,8 @@ mod tests {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
         writes.clear();
         assert!(entries(dir.path()).is_empty());
-        assert_eq!(writes.commit(b).unwrap_err(), WRITE_GONE);
-        assert_eq!(writes.write(c, b"x").unwrap_err(), WRITE_GONE);
+        assert_eq!(writes.commit(b).unwrap_err(), write_gone());
+        assert_eq!(writes.write(c, b"x").unwrap_err(), write_gone());
     }
 
     #[test]
@@ -419,7 +464,7 @@ mod tests {
         assert!(!in_data_dir(&dir.path().join("data2"), &data));
         assert_eq!(
             check_outside(&data.join("images"), Some(&data)).unwrap_err(),
-            IN_DATA_DIR
+            in_data_dir_error()
         );
         assert!(check_outside(&data, None).is_ok());
     }

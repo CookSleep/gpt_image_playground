@@ -1,9 +1,9 @@
 use super::transfer::{sync_file, COMMITTED};
+use super::validate::{cloud, in_install, nested, not_empty, same, write_pointer};
 #[cfg(windows)]
 use super::validate::{
-    is_network, is_removable_drive, target_block, KNOWN, NETWORK, PROTECTED, ROOT, SYSTEM,
+    is_network, is_removable_drive, known, network, protected, root, system, target_block,
 };
-use super::validate::{write_pointer, CLOUD, IN_INSTALL, NESTED, NOT_EMPTY, SAME};
 use super::*;
 
 fn base_with_data() -> (tempfile::TempDir, PathBuf) {
@@ -64,15 +64,15 @@ fn resolves_pointer() {
     fs::create_dir_all(&inside).unwrap();
     fs::write(base.join(POINTER), inside.display().to_string()).unwrap();
     assert!(
-        matches!(resolve(base, &none()), Err(Problem::Invalid { reason, .. }) if reason.contains(IN_INSTALL))
+        matches!(resolve(base, &none()), Err(Problem::Invalid { reason, .. }) if reason.contains(in_install()))
     );
     fs::write(base.join(POINTER), other.display().to_string()).unwrap();
-    let cloud = SystemDirs {
+    let cloud_dirs = SystemDirs {
         cloud: vec![fs_util::normalize(other.parent().unwrap())],
         ..SystemDirs::default()
     };
     assert!(
-        matches!(resolve(base, &cloud), Err(Problem::Invalid { reason, .. }) if reason.contains(CLOUD))
+        matches!(resolve(base, &cloud_dirs), Err(Problem::Invalid { reason, .. }) if reason.contains(cloud()))
     );
 }
 
@@ -155,7 +155,7 @@ fn rejects_network_locations() {
             &none()
         )
         .unwrap_err(),
-        NETWORK
+        network()
     );
     fs::write(root.path().join(POINTER), r"\\server\share\gip").unwrap();
     assert!(matches!(
@@ -176,18 +176,21 @@ fn checks_target_rules() {
     fs::write(new.join("a.txt"), b"a").unwrap();
     assert_eq!(
         check_target(&new, &data, base, &none()).unwrap_err(),
-        NOT_EMPTY
+        not_empty()
     );
     assert_eq!(
         check_target(&new.join("a.txt"), &data, base, &none()).unwrap_err(),
         "请选择一个文件夹。"
     );
     assert!(check_target(Path::new("relative"), &data, base, &none()).is_err());
-    assert_eq!(check_target(&data, &data, base, &none()).unwrap_err(), SAME);
-    for nested in [data.join("images"), data.join("new")] {
+    assert_eq!(
+        check_target(&data, &data, base, &none()).unwrap_err(),
+        same()
+    );
+    for sub in [data.join("images"), data.join("new")] {
         assert_eq!(
-            check_target(&nested, &data, base, &none()).unwrap_err(),
-            NESTED
+            check_target(&sub, &data, base, &none()).unwrap_err(),
+            nested()
         );
     }
     // 安装目录及其中除默认数据目录外的位置
@@ -195,11 +198,11 @@ fn checks_target_rules() {
     fs::create_dir_all(&other).unwrap();
     assert_eq!(
         check_target(base, &other, base, &none()).unwrap_err(),
-        IN_INSTALL
+        in_install()
     );
     assert_eq!(
         check_target(&base.join("other"), &other, base, &none()).unwrap_err(),
-        IN_INSTALL
+        in_install()
     );
     // 当前在其他位置时可以改回默认位置（为空或不存在）
     fs::remove_dir_all(&data).unwrap();
@@ -228,22 +231,22 @@ fn blocks_system_locations() {
     let current = Path::new(r"C:\Users\me\AppData\Local\GIP\data");
     let base = Path::new(r"C:\Users\me\AppData\Local\GIP");
     let cases = [
-        (r"C:\", Some(ROOT)),
-        (r"\\?\D:\", Some(ROOT)),
-        (r"\\?\UNC\server\share\x", Some(NETWORK)),
-        (r"C:\Users", Some(PROTECTED)),
-        (r"C:\Users\me", Some(PROTECTED)),
-        (r"C:\Users\me\AppData", Some(PROTECTED)),
-        (r"C:\Users\me\AppData\Local", Some(PROTECTED)),
-        (r"C:\Users\me\Pictures", Some(KNOWN)),
-        (r"D:\Shell", Some(KNOWN)),
-        (r"C:\Windows\x", Some(SYSTEM)),
-        (r"C:\Program Files\GIP", Some(SYSTEM)),
-        (r"C:\Users\me\OneDrive", Some(CLOUD)),
-        (r"C:\Users\me\OneDrive\GIP", Some(CLOUD)),
-        (r"C:\Users\me\AppData\Local\GIP\data", Some(SAME)),
-        (r"C:\Users\me\AppData\Local\GIP\data\images", Some(NESTED)),
-        (r"C:\Users\me\AppData\Local\GIP\other", Some(IN_INSTALL)),
+        (r"C:\", Some(root())),
+        (r"\\?\D:\", Some(root())),
+        (r"\\?\UNC\server\share\x", Some(network())),
+        (r"C:\Users", Some(protected())),
+        (r"C:\Users\me", Some(protected())),
+        (r"C:\Users\me\AppData", Some(protected())),
+        (r"C:\Users\me\AppData\Local", Some(protected())),
+        (r"C:\Users\me\Pictures", Some(known())),
+        (r"D:\Shell", Some(known())),
+        (r"C:\Windows\x", Some(system())),
+        (r"C:\Program Files\GIP", Some(system())),
+        (r"C:\Users\me\OneDrive", Some(cloud())),
+        (r"C:\Users\me\OneDrive\GIP", Some(cloud())),
+        (r"C:\Users\me\AppData\Local\GIP\data", Some(same())),
+        (r"C:\Users\me\AppData\Local\GIP\data\images", Some(nested())),
+        (r"C:\Users\me\AppData\Local\GIP\other", Some(in_install())),
         (r"C:\Users\me\Pictures\GIP 数据", None),
         (r"C:\Users\me\AppData\Local\其他", None),
         (r"D:\GIP 数据", None),
@@ -335,7 +338,7 @@ fn change_rejects_non_empty_target() {
         &Progress::default(),
     )
     .unwrap_err();
-    assert_eq!(err, Failure::new(NOT_EMPTY));
+    assert_eq!(err, Failure::new(not_empty()));
     assert_eq!(fs::read(outside.path().join("keep.txt")).unwrap(), b"keep");
     assert!(data.join("data.db").exists());
     assert!(!root.path().join(POINTER).exists());
@@ -635,4 +638,46 @@ fn run_pending_switches_or_keeps() {
     assert!(!data.exists());
     assert_eq!(resolve(base, &none()), Ok(new));
     assert!(!base.join(PENDING).exists() && !base.join(RUNNING).exists());
+}
+
+#[test]
+fn english_notices_and_validation_messages() {
+    crate::i18n::with_lang(crate::i18n::Lang::En, || {
+        let (root, data) = base_with_data();
+        let base = root.path();
+        let outside = tempfile::tempdir().unwrap();
+        let new = outside.path().join("new-data");
+        assert_eq!(
+            check_target(&data, &data, base, &none()).unwrap_err(),
+            "This is already the current data folder."
+        );
+        fs::write(
+            base.join(POINTER),
+            base.join("x").join("missing").display().to_string(),
+        )
+        .unwrap();
+        let (_dir, notices) = startup(base, &none(), &mut |_: &Problem| Choice::Skip);
+        assert_eq!(
+            notices[0].title,
+            "Using default data folder for this session"
+        );
+        assert_eq!(notices[0].paths[0].0, "Previous data folder");
+        assert_eq!(notices[0].paths[1].0, "Default folder");
+        fs::remove_file(base.join(POINTER)).unwrap();
+
+        fs::write(
+            base.join(PENDING),
+            format!(
+                "{}\n{}\n0\n{}",
+                data.display(),
+                new.display(),
+                pointer_text(base, &new, false).unwrap()
+            ),
+        )
+        .unwrap();
+        let (_dir, notice) = run_pending(base, &data);
+        let notice = notice.unwrap();
+        assert_eq!(notice.kind, "success");
+        assert_eq!(notice.message, "Data folder changed");
+    });
 }

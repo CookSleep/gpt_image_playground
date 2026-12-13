@@ -23,6 +23,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::fs_util::{self, SystemDirs};
+use crate::i18n::{self, is_en, t};
 use crate::migrate;
 
 use transfer::{change, wait_previous, with_progress, Failure, Progress};
@@ -79,9 +80,12 @@ pub fn base_dir() -> io::Result<PathBuf> {
         return Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
     }
     let exe = std::env::current_exe()?;
-    exe.parent()
-        .map(Path::to_path_buf)
-        .ok_or_else(|| io::Error::other("无法确定程序所在目录"))
+    exe.parent().map(Path::to_path_buf).ok_or_else(|| {
+        io::Error::other(t(
+            "无法确定程序所在目录",
+            "Could not determine application folder",
+        ))
+    })
 }
 
 fn default_dir(base: &Path) -> PathBuf {
@@ -103,15 +107,30 @@ pub fn current() -> io::Result<PathBuf> {
 fn run_pending(base: &Path, current: &Path) -> (PathBuf, Option<Notice>) {
     let failed = |failure: Failure, to: &Path| {
         let (title, mut details) = match failure.reason {
-            None => ("已取消更改数据目录", vec![]),
-            Some(reason) => ("更改数据目录失败", vec![format!("原因：{reason}")]),
+            None => (
+                t("已取消更改数据目录", "Data folder change canceled"),
+                vec![],
+            ),
+            Some(reason) => (
+                t("更改数据目录失败", "Failed to change data folder"),
+                vec![i18n::err("原因", "Reason", reason)],
+            ),
         };
         details.extend(failure.leftover);
-        let mut rows = vec![("原目录", current)];
+        let mut rows = vec![(t("原目录", "Previous folder"), current)];
         if !to.as_os_str().is_empty() {
-            rows.push(("新目录", to));
+            rows.push((t("新目录", "New folder"), to));
         }
-        let notice = notice("warning", title, "数据仍在原目录。", &rows, details);
+        let notice = notice(
+            "warning",
+            title,
+            t(
+                "数据仍在原目录。",
+                "Your data remains in the previous folder.",
+            ),
+            &rows,
+            details,
+        );
         (current.to_path_buf(), notice)
     };
     let (pending, running) = (base.join(PENDING), base.join(RUNNING));
@@ -138,7 +157,10 @@ fn run_pending(base: &Path, current: &Path) -> (PathBuf, Option<Notice>) {
         || to.as_os_str().is_empty()
         || fs_util::normalize(&from) != fs_util::normalize(current)
     {
-        Err(Failure::new("数据目录在确认更改后发生了变化"))
+        Err(Failure::new(t(
+            "数据目录在确认更改后发生了变化",
+            "The data folder changed after the move was confirmed",
+        )))
     } else {
         let progress = Progress::default();
         with_progress(&progress, || {
@@ -149,16 +171,23 @@ fn run_pending(base: &Path, current: &Path) -> (PathBuf, Option<Notice>) {
     let _ = fs::remove_file(&running);
     match result {
         Ok(None) => {
-            let notice = notice("success", "数据目录已更改", "数据目录已更改", &[], vec![]);
+            let msg = t("数据目录已更改", "Data folder changed");
+            let notice = notice("success", msg, msg, &[], vec![]);
             (to, notice)
         }
         Ok(Some(detail)) => {
             log::warn!("原数据目录未能完全删除：{detail}");
             let notice = notice(
                 "warning",
-                "数据目录已更改",
-                "原目录未能清理完成，可以手动删除。",
-                &[("新目录", &to), ("原目录", &from)],
+                t("数据目录已更改", "Data folder changed"),
+                t(
+                    "原目录未能清理完成，可以手动删除。",
+                    "The previous folder could not be completely removed and can be deleted manually.",
+                ),
+                &[
+                    (t("新目录", "New folder"), &to),
+                    (t("原目录", "Previous folder"), &from),
+                ],
                 vec![],
             );
             (to, notice)
@@ -180,13 +209,22 @@ fn interrupted(
     let from = Path::new(lines.next().unwrap_or_default());
     let to = Path::new(lines.next().unwrap_or_default());
     let expected = lines.nth(1);
-    let rows = [("原目录", from), ("新目录", to)];
-    let title = "上次更改数据目录未完成";
+    let rows = [
+        (t("原目录", "Previous folder"), from),
+        (t("新目录", "New folder"), to),
+    ];
+    let title = t(
+        "上次更改数据目录未完成",
+        "Previous data folder change did not finish",
+    );
     let (Some(expected), Ok(raw)) = (expected, pointer) else {
         return notice(
             "warning",
             title,
-            "无法确定是否已复制完成。请比较两个目录中的文件，确认新目录完整后再删除原目录。",
+            t(
+                "无法确定是否已复制完成。请比较两个目录中的文件，确认新目录完整后再删除原目录。",
+                "Could not confirm whether copying finished. Compare both folders and make sure the new folder is complete before deleting the previous one.",
+            ),
             &rows,
             vec![],
         );
@@ -199,7 +237,10 @@ fn interrupted(
         return notice(
             "warning",
             title,
-            "数据仍在原目录，新目录可以删除。",
+            t(
+                "数据仍在原目录，新目录可以删除。",
+                "Your data remains in the previous folder. The new folder can be deleted.",
+            ),
             &rows,
             vec![],
         );
@@ -212,8 +253,11 @@ fn interrupted(
     if same_path(dir, &recorded) {
         return notice(
             "warning",
-            "数据目录已更改",
-            "已切换到新目录，原目录可以删除。",
+            t("数据目录已更改", "Data folder changed"),
+            t(
+                "已切换到新目录，原目录可以删除。",
+                "Switched to the new folder. The previous folder can be deleted.",
+            ),
             &rows,
             vec![],
         );
@@ -221,7 +265,10 @@ fn interrupted(
     notice(
         "warning",
         title,
-        "数据已复制到新目录，但新目录现在无法访问。请勿删除原目录。",
+        t(
+            "数据已复制到新目录，但新目录现在无法访问。请勿删除原目录。",
+            "Data was copied to the new folder, but it is currently inaccessible. Do not delete the previous folder.",
+        ),
         &rows,
         vec![],
     )
@@ -267,8 +314,8 @@ fn startup(
         _ => PathBuf::new(),
     };
     let rows: Vec<(&str, &Path)> = [
-        ("原数据目录", recorded.as_path()),
-        ("默认目录", default.as_path()),
+        (t("原数据目录", "Previous data folder"), recorded.as_path()),
+        (t("默认目录", "Default folder"), default.as_path()),
     ]
     .into_iter()
     .filter(|(_, path)| !path.as_os_str().is_empty())
@@ -282,8 +329,11 @@ fn startup(
                     let _ = fs::remove_file(base.join(POINTER));
                     notices.extend(notice(
                         "warning",
-                        "已改用默认数据目录",
-                        "原目录中的图片和设置不会转移。",
+                        t("已改用默认数据目录", "Switched to default data folder"),
+                        t(
+                            "原目录中的图片和设置不会转移。",
+                            "Images and settings in the previous folder will not be moved.",
+                        ),
                         &rows,
                         vec![],
                     ));
@@ -292,12 +342,19 @@ fn startup(
                 Choice::Skip => {
                     notices.extend(notice(
                         "warning",
-                        "本次使用默认数据目录",
+                        t(
+                            "本次使用默认数据目录",
+                            "Using default data folder for this session",
+                        ),
                         match problem {
-                            Problem::Missing(_) => {
-                                "找不到原数据目录，本次使用默认目录。重新连接存储设备后，重启即可恢复。"
-                            }
-                            Problem::Invalid { .. } => "原数据目录设置无效，本次使用默认目录。",
+                            Problem::Missing(_) => t(
+                                "找不到原数据目录，本次使用默认目录。重新连接存储设备后，重启即可恢复。",
+                                "Could not find the previous data folder, so the default folder is used for this session. Reconnect the storage device and restart to restore it.",
+                            ),
+                            Problem::Invalid { .. } => t(
+                                "原数据目录设置无效，本次使用默认目录。",
+                                "The previous data folder setting is invalid, so the default folder is used for this session.",
+                            ),
                         },
                         &rows,
                         vec![],
@@ -308,6 +365,8 @@ fn startup(
             },
         }
     };
+    // 数据目录确定后，若其中已有 data.db，以库中保存的语言设置为准（支持便携版跨设备）
+    i18n::refresh_from_db(&dir);
     let running = base.join(RUNNING);
     if !base.join(PENDING).exists() && !running.exists() {
         return (dir, notices);
@@ -317,12 +376,20 @@ fn startup(
         Err(err) if cfg!(windows) && err.raw_os_error() == Some(32) => std::process::exit(0),
         Err(err) => {
             let _ = fs::remove_file(base.join(PENDING));
+            let detail = if is_en() {
+                format!("Reason: Cannot write to installation folder ({err})")
+            } else {
+                format!("原因：无法写入安装目录（{err}）")
+            };
             notices.extend(notice(
                 "warning",
-                "更改数据目录失败",
-                "数据仍在原目录。",
-                &[("原目录", &dir)],
-                vec![format!("原因：无法写入安装目录（{err}）")],
+                t("更改数据目录失败", "Failed to change data folder"),
+                t(
+                    "数据仍在原目录。",
+                    "Your data remains in the previous folder.",
+                ),
+                &[(t("原目录", "Previous folder"), &dir)],
+                vec![detail],
             ));
         }
         Ok(_lock) => {
@@ -342,6 +409,7 @@ fn startup(
 
 /// 启动时最先调用
 pub fn prepare() {
+    i18n::init_from_saved();
     let Ok(base) = base_dir() else {
         return;
     };
@@ -418,13 +486,26 @@ pub async fn data_dir_pick(
         .lock()
         .unwrap_or_else(|err| err.into_inner())
         .take();
-    let base = base_dir().map_err(|err| format!("无法定位安装目录：{err}"))?;
-    let from = current().map_err(|err| format!("无法定位数据目录：{err}"))?;
+    let base = base_dir().map_err(|err| {
+        i18n::err(
+            "无法定位安装目录",
+            "Could not locate installation folder",
+            err,
+        )
+    })?;
+    let from = current()
+        .map_err(|err| i18n::err("无法定位数据目录", "Could not locate data folder", err))?;
     let dirs = fs_util::system_dirs(window.app_handle());
     let start = from.parent().map(Path::to_path_buf);
     let chosen = tauri::async_runtime::spawn_blocking(move || fs_util::pick_folder(window, start))
         .await
-        .map_err(|err| format!("目录选择框异常结束：{err}"))??;
+        .map_err(|err| {
+            i18n::err(
+                "目录选择框异常结束",
+                "Folder picker exited unexpectedly",
+                err,
+            )
+        })??;
     let Some(to) = chosen else {
         return Ok(None);
     };
@@ -455,9 +536,22 @@ pub async fn data_dir_change(app: AppHandle, picked: State<'_, PickedDir>) -> Re
         .lock()
         .unwrap_or_else(|err| err.into_inner())
         .take()
-        .ok_or("没有待确认的新数据目录，请重新选择。")?;
-    let base = base_dir().map_err(|err| format!("无法定位安装目录：{err}"))?;
-    let from = current().map_err(|err| format!("无法定位数据目录：{err}"))?;
+        .ok_or_else(|| {
+            t(
+                "没有待确认的新数据目录，请重新选择。",
+                "No pending data folder change. Please choose a folder again.",
+            )
+            .to_string()
+        })?;
+    let base = base_dir().map_err(|err| {
+        i18n::err(
+            "无法定位安装目录",
+            "Could not locate installation folder",
+            err,
+        )
+    })?;
+    let from = current()
+        .map_err(|err| i18n::err("无法定位数据目录", "Could not locate data folder", err))?;
     let dirs = fs_util::system_dirs(&app);
     tokio::task::block_in_place(|| {
         check_target(&to, &from, &base, &dirs)?;
@@ -468,8 +562,15 @@ pub async fn data_dir_change(app: AppHandle, picked: State<'_, PickedDir>) -> Re
             std::process::id(),
             pointer_text(&base, &to, removable_base(&base)).unwrap_or_default()
         );
-        write_atomic(&base.join(PENDING), &text)
-            .map_err(|err| format!("无法开始更改数据目录，请确认安装目录可以写入后重试。（{err}）"))
+        write_atomic(&base.join(PENDING), &text).map_err(|err| {
+            if is_en() {
+                format!(
+                    "Could not start changing the data folder. Make sure the installation folder is writable and try again. ({err})"
+                )
+            } else {
+                format!("无法开始更改数据目录，请确认安装目录可以写入后重试。（{err}）")
+            }
+        })
     })?;
     // 触发正常退出流程（单实例锁、未完成的保存等在 Exit 事件中清理），随后启动新进程
     app.request_restart();

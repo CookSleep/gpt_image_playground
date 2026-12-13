@@ -7,13 +7,12 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::fs_util::{self, SystemDirs};
+use crate::i18n::{self, is_en, t};
 use crate::migrate;
 
 #[cfg(windows)]
 use super::dialog;
 use super::validate::{check_target, write_pointer};
-
-const CANCELLED: &str = "已取消";
 
 /// Progress::cancel 的取值：0 进行中，1 已取消，2 已开始切换、不能再取消
 pub(super) const COMMITTED: i32 = 2;
@@ -34,7 +33,7 @@ impl Progress {
 }
 
 fn cancelled() -> io::Error {
-    io::Error::new(ErrorKind::Interrupted, CANCELLED)
+    io::Error::new(ErrorKind::Interrupted, t("已取消", "Canceled"))
 }
 
 /// 复制单个文件，目标已存在时报错；复制过程中按字节更新进度，单个大文件也不会长时间停在同一进度
@@ -132,10 +131,15 @@ fn copy_tree(from: &Path, to: &Path, progress: &Progress) -> io::Result<()> {
         let (src, dst) = (entry.path(), to.join(entry.file_name()));
         let meta = fs::symlink_metadata(&src)?;
         if meta.file_type().is_symlink() {
-            return Err(io::Error::other(format!(
-                "数据目录中有符号链接，无法复制：{}",
-                fs_util::shown(&src)
-            )));
+            let msg = if is_en() {
+                format!(
+                    "Cannot copy symbolic link in data folder: {}",
+                    fs_util::shown(&src)
+                )
+            } else {
+                format!("数据目录中有符号链接，无法复制：{}", fs_util::shown(&src))
+            };
+            return Err(io::Error::other(msg));
         }
         if meta.is_dir() {
             fs::create_dir(&dst)?;
@@ -145,19 +149,30 @@ fn copy_tree(from: &Path, to: &Path, progress: &Progress) -> io::Result<()> {
         let start = progress.done.load(Ordering::Relaxed);
         copy_file(&src, &dst, progress).map_err(|err| match err.kind() {
             ErrorKind::Interrupted => err,
-            kind => io::Error::new(kind, format!("复制 {} 失败：{err}", fs_util::shown(&src))),
+            kind => {
+                let msg = if is_en() {
+                    format!("Failed to copy {}: {err}", fs_util::shown(&src))
+                } else {
+                    format!("复制 {} 失败：{err}", fs_util::shown(&src))
+                };
+                io::Error::new(kind, msg)
+            }
         })?;
         if fs::metadata(&dst)?.len() != meta.len() {
-            return Err(io::Error::other(format!(
-                "{} 复制后大小不一致",
-                fs_util::shown(&src)
-            )));
+            let msg = if is_en() {
+                format!("File size mismatch after copying {}", fs_util::shown(&src))
+            } else {
+                format!("{} 复制后大小不一致", fs_util::shown(&src))
+            };
+            return Err(io::Error::other(msg));
         }
         sync_file(&dst).map_err(|err| {
-            io::Error::new(
-                err.kind(),
-                format!("{} 写入磁盘失败：{err}", fs_util::shown(&dst)),
-            )
+            let msg = if is_en() {
+                format!("Failed to flush {} to disk: {err}", fs_util::shown(&dst))
+            } else {
+                format!("{} 写入磁盘失败：{err}", fs_util::shown(&dst))
+            };
+            io::Error::new(err.kind(), msg)
         })?;
         progress.done.store(start + meta.len(), Ordering::Relaxed);
     }
@@ -181,7 +196,11 @@ fn discard(to: &Path, created: &[PathBuf]) -> Option<String> {
     }
     result.err().map(|err| {
         log::warn!("新目录中未复制完的文件未能删除：{err}");
-        "新目录中有未复制完的文件，可以删除。".to_string()
+        t(
+            "新目录中有未复制完的文件，可以删除。",
+            "Incomplete files remain in the new folder and can be deleted.",
+        )
+        .to_string()
     })
 }
 
@@ -229,13 +248,21 @@ fn copy_verified(
         .map(Path::to_path_buf)
         .collect();
     if let Err(err) = fs::create_dir_all(to) {
-        return Err(Failure::new(format!("无法创建新目录：{err}")).discarding(to, &created));
+        return Err(Failure::new(i18n::err(
+            "无法创建新目录",
+            "Could not create the new folder",
+            err,
+        ))
+        .discarding(to, &created));
     }
     // 规范化为带 \\?\ 前缀的绝对路径，支持超过 260 个字符的长路径
     let result = from.canonicalize().and_then(|src| {
         copy_tree(&src, &to.canonicalize()?, progress)?;
         if migrate::dir_stats(to, false) != stats {
-            return Err(io::Error::other("复制结果与原目录不一致"));
+            return Err(io::Error::other(t(
+                "复制结果与原目录不一致",
+                "Copied data does not match the original folder",
+            )));
         }
         Ok(())
     });
@@ -267,7 +294,11 @@ pub(super) fn change(
         return Err(Failure::cancelled().discarding(to, &created));
     }
     if let Err(err) = write_pointer(base, pointer) {
-        let failure = Failure::new(format!("无法写入数据目录设置：{err}"));
+        let failure = Failure::new(i18n::err(
+            "无法写入数据目录设置",
+            "Could not save data folder setting",
+            err,
+        ));
         return Err(failure.discarding(to, &created));
     }
     Ok(fs::remove_dir_all(from).err().map(|err| err.to_string()))
@@ -307,7 +338,10 @@ pub(super) fn wait_previous(
         }
         if !exited {
             log::warn!("原来的客户端进程 30 秒内没有退出");
-            return Err(Failure::new("客户端未能及时退出"));
+            return Err(Failure::new(t(
+                "客户端未能及时退出",
+                "The previous app instance did not exit in time",
+            )));
         }
     }
     let lockfile = from.join("webview").join("EBWebView").join("lockfile");
@@ -328,7 +362,10 @@ pub(super) fn wait_previous(
         }
     }
     log::warn!("WebView2 15 秒内没有释放原数据目录");
-    Err(Failure::new("原数据目录仍被占用"))
+    Err(Failure::new(t(
+        "原数据目录仍被占用",
+        "The previous data folder is still in use",
+    )))
 }
 
 #[cfg(not(windows))]
@@ -361,8 +398,11 @@ pub(super) fn with_progress(
         if !worker.is_finished() {
             dialog::progress(progress);
         }
-        worker
-            .join()
-            .unwrap_or_else(|_| Err(Failure::new("迁移线程异常结束")))
+        worker.join().unwrap_or_else(|_| {
+            Err(Failure::new(t(
+                "迁移线程异常结束",
+                "Migration thread exited unexpectedly",
+            )))
+        })
     })
 }

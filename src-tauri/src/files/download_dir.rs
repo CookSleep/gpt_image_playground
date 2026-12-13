@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::data_dir;
 use crate::fs_util::{self, SystemDirs};
+use crate::i18n::{self, is_en, t};
 use crate::migrate::{self, MoveReport};
 use crate::storage::{Storage, StorageState};
 
@@ -52,7 +53,13 @@ fn download_dir(storage: &Storage) -> Result<PathBuf, String> {
     if let Some(dir) = saved {
         return Ok(PathBuf::from(dir));
     }
-    let base = data_dir::base_dir().map_err(|err| format!("无法定位安装目录：{err}"))?;
+    let base = data_dir::base_dir().map_err(|err| {
+        i18n::err(
+            "无法定位安装目录",
+            "Could not locate installation folder",
+            err,
+        )
+    })?;
     Ok(initial_download_dir(storage.root(), &base))
 }
 
@@ -74,9 +81,24 @@ pub async fn download_dir_get(state: State<'_, StorageState>) -> Result<String, 
 #[derive(Default)]
 pub struct MigrateSource(Mutex<Option<PathBuf>>);
 
-const NESTED: &str = "新旧地址不能互相包含。";
-const CONTAINS_DATA: &str = "原地址里有应用数据或程序文件。";
-const SYSTEM_DIR: &str = "原地址是磁盘根目录、用户文件夹或系统文件夹。";
+fn nested() -> &'static str {
+    t(
+        "新旧地址不能互相包含。",
+        "The old and new locations cannot be inside each other.",
+    )
+}
+fn contains_data() -> &'static str {
+    t(
+        "原地址里有应用数据或程序文件。",
+        "The previous location contains app data or program files.",
+    )
+}
+fn system_dir() -> &'static str {
+    t(
+        "原地址是磁盘根目录、用户文件夹或系统文件夹。",
+        "The previous location is a drive root, user folder, or system folder.",
+    )
+}
 
 /// 不能迁移的原因，参数均已规范化；数据目录只按包含关系判断（原地址在数据目录内另由 check_outside 拦截）
 fn migration_block(
@@ -92,13 +114,13 @@ fn migration_block(
             .iter()
             .any(|dir| dir != from && dir.starts_with(from))
     {
-        return Some(SYSTEM_DIR);
+        return Some(system_dir());
     }
     if fs_util::is_nested(from, data_dir) {
-        return Some(CONTAINS_DATA);
+        return Some(contains_data());
     }
     if fs_util::is_nested(from, to) {
-        return Some(NESTED);
+        return Some(nested());
     }
     None
 }
@@ -188,7 +210,13 @@ pub async fn download_dir_pick(
     let start = Some(old.clone()).filter(|d| d.is_dir());
     let picked = tauri::async_runtime::spawn_blocking(move || fs_util::pick_folder(window, start))
         .await
-        .map_err(|err| format!("目录选择框异常结束：{err}"))??;
+        .map_err(|err| {
+            i18n::err(
+                "目录选择框异常结束",
+                "Folder picker exited unexpectedly",
+                err,
+            )
+        })??;
     let Some(path) = picked else {
         return Ok(None);
     };
@@ -196,7 +224,13 @@ pub async fn download_dir_pick(
         check_outside(&path, Some(storage.root()))?;
         storage
             .meta_set(DOWNLOAD_DIR_KEY, &path.display().to_string())
-            .map_err(|err| format!("保存默认保存地址失败：{}", err.message))?;
+            .map_err(|err| {
+                i18n::err(
+                    "保存默认保存地址失败",
+                    "Failed to save default save location",
+                    err.message,
+                )
+            })?;
         Ok::<_, String>(previous_dir(&old, &path, storage.root(), &dirs))
     })?;
     *source.0.lock().unwrap_or_else(|err| err.into_inner()) = previous
@@ -222,7 +256,13 @@ pub async fn download_dir_migrate(
         .lock()
         .unwrap_or_else(|err| err.into_inner())
         .take()
-        .ok_or("没有待迁移的原地址，请重新更改默认保存地址")?;
+        .ok_or_else(|| {
+            t(
+                "没有待迁移的原地址，请重新更改默认保存地址",
+                "No previous location to move from. Please choose the default save location again.",
+            )
+            .to_string()
+        })?;
     let dirs = fs_util::system_dirs(&app);
     let (to, keep_source) = tokio::task::block_in_place(|| {
         let to = download_dir(storage)?;
@@ -231,8 +271,8 @@ pub async fn download_dir_migrate(
     })?;
     tauri::async_runtime::spawn_blocking(move || migrate::move_contents(&from, &to, keep_source))
         .await
-        .map_err(|err| format!("迁移异常结束：{err}"))?
-        .map_err(|err| format!("迁移失败：{err}"))
+        .map_err(|err| i18n::err("迁移异常结束", "Move exited unexpectedly", err))?
+        .map_err(|err| i18n::err("迁移失败", "Move failed", err))
 }
 
 /// “默认地址”模式下保存前调用：确认默认保存地址可写，并像 save_dir_pick 一样登记，之后用 save_dir_begin 写入
@@ -248,10 +288,17 @@ pub async fn download_dir_use(
         check_outside(&dir, Some(storage.root()))?;
         ensure_writable(&dir).map_err(|err| {
             log::warn!("默认保存地址不可用（{}）：{err}", dir.display());
-            format!(
-                "默认保存地址不可用：{}。请在「设置 → 习惯配置」中重新选择，或改为“每次询问”。",
-                dir.display()
-            )
+            if is_en() {
+                format!(
+                    "Default save location is unavailable: {}. Choose another folder in “Settings → Preferences”, or switch to “Ask each time”.",
+                    dir.display()
+                )
+            } else {
+                format!(
+                    "默认保存地址不可用：{}。请在「设置 → 习惯配置」中重新选择，或改为“每次询问”。",
+                    dir.display()
+                )
+            }
         })?;
         Ok::<_, String>(dir)
     })?;
@@ -264,17 +311,34 @@ pub async fn download_dir_open(state: State<'_, StorageState>) -> Result<(), Str
     let storage = Arc::clone(state.0.as_ref().map_err(|err| err.message.clone())?);
     tauri::async_runtime::spawn_blocking(move || {
         let dir = download_dir(&storage)?;
-        fs::create_dir_all(&dir).map_err(|err| format!("无法创建 {}：{err}", dir.display()))?;
-        tauri_plugin_opener::open_path(&dir, None::<&str>)
-            .map_err(|err| format!("打开默认保存地址失败：{err}"))
+        fs::create_dir_all(&dir).map_err(|err| {
+            if is_en() {
+                format!("Could not create {}: {err}", dir.display())
+            } else {
+                format!("无法创建 {}：{err}", dir.display())
+            }
+        })?;
+        tauri_plugin_opener::open_path(&dir, None::<&str>).map_err(|err| {
+            i18n::err(
+                "打开默认保存地址失败",
+                "Could not open default save location",
+                err,
+            )
+        })
     })
     .await
-    .map_err(|err| format!("打开默认保存地址异常结束：{err}"))?
+    .map_err(|err| {
+        i18n::err(
+            "打开默认保存地址异常结束",
+            "Opening default save location exited unexpectedly",
+            err,
+        )
+    })?
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::IN_DATA_DIR;
+    use super::super::in_data_dir_error;
     use super::*;
 
     #[test]
@@ -340,35 +404,35 @@ mod tests {
         fs::write(old2.join("b.png"), b"b").unwrap();
         assert_eq!(
             previous_dir(&old, &inner, &data, &dirs).unwrap().blocked,
-            Some(NESTED)
+            Some(nested())
         );
         assert_eq!(
             previous_dir(&old2, &outer, &data, &dirs).unwrap().blocked,
-            Some(NESTED)
+            Some(nested())
         );
         assert_eq!(
             check_migration(&old, &inner, &data, &dirs).unwrap_err(),
-            NESTED
+            nested()
         );
         assert_eq!(
             check_migration(&old2, &outer, &data, &dirs).unwrap_err(),
-            NESTED
+            nested()
         );
         assert_eq!(
             check_migration(&old, &old, &data, &dirs).unwrap_err(),
-            NESTED
+            nested()
         );
         // 原地址是数据目录的上级（例如安装目录）：拒绝，且不遍历统计
         let prev = previous_dir(root.path(), &new, &data, &dirs).unwrap();
-        assert_eq!((prev.blocked, prev.files), (Some(CONTAINS_DATA), 0));
+        assert_eq!((prev.blocked, prev.files), (Some(contains_data()), 0));
         assert_eq!(
             check_migration(root.path(), &new, &data, &dirs).unwrap_err(),
-            CONTAINS_DATA
+            contains_data()
         );
         // 数据目录内的位置不参与迁移
         assert_eq!(
             check_migration(&old, &data.join("images"), &data, &dirs).unwrap_err(),
-            IN_DATA_DIR
+            in_data_dir_error()
         );
         fs::write(data.join("x.png"), b"x").unwrap();
         assert!(previous_dir(&data, &new, &data, &dirs).is_none());
@@ -381,11 +445,11 @@ mod tests {
         };
         assert_eq!(
             previous_dir(&old, &new, &data, &sys).unwrap().blocked,
-            Some(SYSTEM_DIR)
+            Some(system_dir())
         );
         assert_eq!(
             check_migration(&old, &new, &data, &sys).unwrap_err(),
-            SYSTEM_DIR
+            system_dir()
         );
         let prev = previous_dir(&old2, &new, &data, &sys).unwrap();
         assert_eq!((prev.blocked, prev.keep_source), (None, true));
@@ -419,14 +483,14 @@ mod tests {
         ] {
             assert_eq!(
                 migration_block(Path::new(from), to, data, &dirs),
-                Some(SYSTEM_DIR),
+                Some(system_dir()),
                 "{from}"
             );
         }
         for from in [r"D:\Apps", r"D:\Apps\GIP"] {
             assert_eq!(
                 migration_block(Path::new(from), to, data, &dirs),
-                Some(CONTAINS_DATA),
+                Some(contains_data()),
                 "{from}"
             );
         }

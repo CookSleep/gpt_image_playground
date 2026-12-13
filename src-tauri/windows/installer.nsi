@@ -86,7 +86,7 @@ Var AddToPathCheckbox
 ; 这时还在运行的只有正在启动或读取输入的进程
 !macro KillCliProcesses
   !insertmacro RestartManager_ShutdownFile "$INSTDIR\bin\gpt-image-playground.exe" $0
-  ${IfThen} $0 <> 0 ${|} DetailPrint "无法结束 ${PRODUCTNAME} CLI（错误码 $0）。" ${|}
+  ${IfThen} $0 <> 0 ${|} DetailPrint "$(killCliFailed)" ${|}
 !macroend
 
 Name "${PRODUCTNAME}"
@@ -424,7 +424,8 @@ Function InstallDirPageShow
   ; 说明文字（1006）的区域原本一直延伸到分组框，收短到复选框上方，避免重叠时互相覆盖
   GetDlgItem $0 $1 1006
   System::Call "user32::SetWindowPos(p r0, p 0, i 0, i 0, i r6, i r5, i 0x16)"
-  System::Call 'user32::CreateWindowEx(i ${__NSD_CheckBox_EXSTYLE}, w "${__NSD_CheckBox_CLASS}", w "添加到 PATH（可在命令行中直接运行 gpt-image-playground）", i ${__NSD_CheckBox_STYLE}, i 0, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
+  StrCpy $0 "$(addToPathCheckbox)"
+  System::Call 'user32::CreateWindowEx(i ${__NSD_CheckBox_EXSTYLE}, w "${__NSD_CheckBox_CLASS}", w r0, i ${__NSD_CheckBox_STYLE}, i 0, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
   Pop $AddToPathCheckbox
   SendMessage $HWNDPARENT ${WM_GETFONT} 0 0 $0
   SendMessage $AddToPathCheckbox ${WM_SETFONT} $0 1
@@ -446,7 +447,7 @@ Function InstallDirPageLeave
     ${If} $1 != "."
     ${AndIf} $1 != ".."
       FindClose $0
-      MessageBox MB_ICONEXCLAMATION "所选文件夹中已有一个不属于 ${PRODUCTNAME} 的 data 文件夹，请改选其他文件夹。"
+      MessageBox MB_ICONEXCLAMATION "$(foreignDataDirExists)"
       Abort
     ${EndIf}
     FindNext $0 $1
@@ -467,11 +468,11 @@ Function ${un}UpdateUserPath
     ; 没有 Path 时新建，类型与系统默认一致
     StrCpy $R0 2
   ${ElseIf} $R2 <> 0
-    DetailPrint "无法读取 PATH（错误码 $R2），未修改。"
+    DetailPrint "$(pathReadFailed)"
     Return
   ${ElseIf} $R0 <> 1
   ${AndIf} $R0 <> 2
-    DetailPrint "PATH 不是字符串类型，未修改。"
+    DetailPrint "$(pathInvalidType)"
     Return
   ${Else}
     StrLen $R4 "$INSTDIR\bin"
@@ -479,7 +480,7 @@ Function ${un}UpdateUserPath
     IntOp $R5 $R5 + $R4
     IntOp $R5 $R5 + 2
     ${If} $R5 > ${NSIS_MAX_STRLEN}
-      DetailPrint "PATH 过长，未修改。"
+      DetailPrint "$(pathTooLong)"
       Return
     ${EndIf}
     ReadRegStr $R3 HKCU "Environment" "Path"
@@ -568,22 +569,22 @@ Function DownloadDirPageShow
   ${EndIf}
   StrCpy $DownloadDirDefault "$INSTDIR\downloads"
 
-  !insertmacro MUI_HEADER_TEXT "选择默认保存地址" "选择图片和备份默认保存到的文件夹。"
+  !insertmacro MUI_HEADER_TEXT "$(downloadDirTitle)" "$(downloadDirSubtitle)"
   nsDialogs::Create 1018
   Pop $0
   ${IfThen} $(^RTL) = 1 ${|} nsDialogs::SetRTL $(^RTL) ${|}
-  ${NSD_CreateLabel} 0 0 100% 40u "客户端的“文件保存位置”为“默认地址”时，下载的图片和导出的备份会直接保存到下面的文件夹。安装后也可以在客户端的设置中修改。$\r$\n$\r$\n卸载时不会删除该文件夹。"
+  ${NSD_CreateLabel} 0 0 100% 42u "$(downloadDirDescription)"
   Pop $0
-  ${NSD_CreateDirRequest} 0 48u -62u 13u $DownloadDir
+  ${NSD_CreateDirRequest} 0 50u -62u 13u $DownloadDir
   Pop $DownloadDirInput
-  ${NSD_CreateBrowseButton} -57u 47u 57u 15u "浏览(&R)..."
+  ${NSD_CreateBrowseButton} -57u 49u 57u 15u "$(downloadDirBrowse)"
   Pop $0
   ${NSD_OnClick} $0 DownloadDirPageBrowse
   nsDialogs::Show
 FunctionEnd
 Function DownloadDirPageBrowse
   ${NSD_GetText} $DownloadDirInput $0
-  nsDialogs::SelectFolderDialog "选择默认保存地址" $0
+  nsDialogs::SelectFolderDialog "$(downloadDirTitle)" $0
   Pop $0
   ${If} $0 != error
     ${NSD_SetText} $DownloadDirInput $0
@@ -598,13 +599,13 @@ Function DownloadDirPageLeave
   ${IfThen} $2 == "/" ${|} StrCpy $2 "\" ${|}
   ${If} "$1$2" != ":\"
   ${AndIf} $3 != "\\"
-    MessageBox MB_ICONEXCLAMATION "请填写完整的文件夹路径，例如 D:\Pictures。"
+    MessageBox MB_ICONEXCLAMATION "$(downloadDirNeedFullPath)"
     Abort
   ${EndIf}
   ; 规范化 /、. 和 ..，并去掉末尾的反斜杠后再比较
   System::Call 'kernel32::GetFullPathNameW(w r0, i ${NSIS_MAX_STRLEN}, w .r1, p 0) i .r2'
   ${If} $2 = 0
-    MessageBox MB_ICONEXCLAMATION "文件夹路径无效，请重新选择。"
+    MessageBox MB_ICONEXCLAMATION "$(downloadDirInvalidPath)"
     Abort
   ${EndIf}
   StrCpy $3 $1 1 -1
@@ -616,7 +617,7 @@ Function DownloadDirPageLeave
   ${EndIf}
   ${If} ${FileExists} $1
   ${AndIfNot} ${FileExists} "$1\*.*"
-    MessageBox MB_ICONEXCLAMATION "所选路径是一个文件，请选择文件夹。"
+    MessageBox MB_ICONEXCLAMATION "$(downloadDirIsFile)"
     Abort
   ${EndIf}
   ; 不能落在应用数据目录及其子目录中（客户端同样会忽略），比较不区分大小写
@@ -628,7 +629,7 @@ Function DownloadDirPageLeave
   ${If} $6 == $5
     ${If} $7 == ""
     ${OrIf} $7 == "\"
-      MessageBox MB_ICONEXCLAMATION "不能选择 ${PRODUCTNAME} 的 data 文件夹或其中的文件夹，请改选其他文件夹。"
+      MessageBox MB_ICONEXCLAMATION "$(downloadDirInDataDir)"
       Abort
     ${EndIf}
   ${EndIf}
@@ -697,7 +698,8 @@ Function un.ConfirmShow ; Add add a `Delete app data` check box
   IntOp $5 $5 / 96
   IntOp $6 $6 / 96
   IntOp $7 $7 / 96
-  System::Call 'user32::CreateWindowEx(i r3, w "${__NSD_CheckBox_CLASS}", w "删除应用数据（不会删除已保存的图片和备份）", i ${__NSD_CheckBox_STYLE}, i r4, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
+  StrCpy $0 "$(deleteAppDataCheckbox)"
+  System::Call 'user32::CreateWindowEx(i r3, w "${__NSD_CheckBox_CLASS}", w r0, i ${__NSD_CheckBox_STYLE}, i r4, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
   Pop $DeleteAppDataCheckbox
   SendMessage $HWNDPARENT ${WM_GETFONT} 0 0 $1
   SendMessage $DeleteAppDataCheckbox ${WM_SETFONT} $1 1
@@ -720,6 +722,46 @@ FunctionEnd
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+
+; GPT Image Playground：自定义界面与日志文案的双语定义（需位于 MUI_LANGUAGE 之后）
+!ifdef LANG_ENGLISH
+  LangString killCliFailed ${LANG_ENGLISH} "Failed to stop ${PRODUCTNAME} CLI (error code $0)."
+  LangString addToPathCheckbox ${LANG_ENGLISH} "Add to PATH (run gpt-image-playground directly from the command line)"
+  LangString foreignDataDirExists ${LANG_ENGLISH} "The selected folder already contains a data folder that does not belong to ${PRODUCTNAME}. Please choose another folder."
+  LangString pathReadFailed ${LANG_ENGLISH} "Failed to read PATH (error code $R2); left unchanged."
+  LangString pathInvalidType ${LANG_ENGLISH} "PATH is not a string value; left unchanged."
+  LangString pathTooLong ${LANG_ENGLISH} "PATH is too long; left unchanged."
+  LangString downloadDirTitle ${LANG_ENGLISH} "Choose Default Save Location"
+  LangString downloadDirSubtitle ${LANG_ENGLISH} "Choose the default folder for saved images and backups."
+  LangString downloadDirDescription ${LANG_ENGLISH} "When “File save location” is set to “Default location”, downloaded images and exported backups are saved directly to this folder. You can change it later in Settings.$\r$\n$\r$\nThis folder will not be deleted when uninstalling."
+  LangString downloadDirBrowse ${LANG_ENGLISH} "B&rowse..."
+  LangString downloadDirNeedFullPath ${LANG_ENGLISH} "Please enter a full folder path, such as D:\Pictures."
+  LangString downloadDirInvalidPath ${LANG_ENGLISH} "Invalid folder path. Please choose another folder."
+  LangString downloadDirIsFile ${LANG_ENGLISH} "The selected path is a file. Please choose a folder."
+  LangString downloadDirInDataDir ${LANG_ENGLISH} "Cannot choose ${PRODUCTNAME}'s data folder or a subfolder inside it. Please choose another folder."
+  LangString deleteAppDataCheckbox ${LANG_ENGLISH} "Delete app data (saved images and backups will be kept)"
+  LangString downloadDirWriteFailed ${LANG_ENGLISH} "Failed to write default save location: $INSTDIR\data\download-dir.txt"
+  LangString uninstallSkipForeignDataDir ${LANG_ENGLISH} "Data folder $3 does not contain ${PRODUCTNAME} data (data.db and webview); skipped."
+!endif
+!ifdef LANG_SIMPCHINESE
+  LangString killCliFailed ${LANG_SIMPCHINESE} "无法结束 ${PRODUCTNAME} CLI（错误码 $0）。"
+  LangString addToPathCheckbox ${LANG_SIMPCHINESE} "添加到 PATH（可在命令行中直接运行 gpt-image-playground）"
+  LangString foreignDataDirExists ${LANG_SIMPCHINESE} "所选文件夹中已有一个不属于 ${PRODUCTNAME} 的 data 文件夹，请改选其他文件夹。"
+  LangString pathReadFailed ${LANG_SIMPCHINESE} "无法读取 PATH（错误码 $R2），未修改。"
+  LangString pathInvalidType ${LANG_SIMPCHINESE} "PATH 不是字符串类型，未修改。"
+  LangString pathTooLong ${LANG_SIMPCHINESE} "PATH 过长，未修改。"
+  LangString downloadDirTitle ${LANG_SIMPCHINESE} "选择默认保存地址"
+  LangString downloadDirSubtitle ${LANG_SIMPCHINESE} "选择图片和备份默认保存到的文件夹。"
+  LangString downloadDirDescription ${LANG_SIMPCHINESE} "客户端的“文件保存位置”为“默认地址”时，下载的图片和导出的备份会直接保存到下面的文件夹。安装后也可以在客户端的设置中修改。$\r$\n$\r$\n卸载时不会删除该文件夹。"
+  LangString downloadDirBrowse ${LANG_SIMPCHINESE} "浏览(&R)..."
+  LangString downloadDirNeedFullPath ${LANG_SIMPCHINESE} "请填写完整的文件夹路径，例如 D:\Pictures。"
+  LangString downloadDirInvalidPath ${LANG_SIMPCHINESE} "文件夹路径无效，请重新选择。"
+  LangString downloadDirIsFile ${LANG_SIMPCHINESE} "所选路径是一个文件，请选择文件夹。"
+  LangString downloadDirInDataDir ${LANG_SIMPCHINESE} "不能选择 ${PRODUCTNAME} 的 data 文件夹或其中的文件夹，请改选其他文件夹。"
+  LangString deleteAppDataCheckbox ${LANG_SIMPCHINESE} "删除应用数据（不会删除已保存的图片和备份）"
+  LangString downloadDirWriteFailed ${LANG_SIMPCHINESE} "无法写入默认保存地址：$INSTDIR\data\download-dir.txt"
+  LangString uninstallSkipForeignDataDir ${LANG_SIMPCHINESE} "数据目录 $3 中没有本应用的数据（data.db 和 webview 文件夹），未删除。"
+!endif
 
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
@@ -1020,7 +1062,7 @@ Section Install
     ClearErrors
     FileOpen $0 "$INSTDIR\data\download-dir.txt" w
     ${If} ${Errors}
-      DetailPrint "无法写入默认保存地址：$INSTDIR\data\download-dir.txt"
+      DetailPrint "$(downloadDirWriteFailed)"
     ${Else}
       StrCpy $4 $DownloadDir
       System::Call 'kernel32::WideCharToMultiByte(i 65001, i 0, w r4, i -1, p 0, i 0, p 0, p 0) i .r1'
@@ -1065,7 +1107,10 @@ Function un.onInit
     !insertmacro MULTIUSER_UNINIT
   !endif
 
-  !insertmacro MUI_UNGETLANGUAGE
+  ; GPT Image Playground：未启用语言选择弹窗时卸载直接跟随系统语言，避免注册表缺少记录时意外弹出语言选择框
+  !if "${DISPLAYLANGUAGESELECTOR}" == "true"
+    !insertmacro MUI_UNGETLANGUAGE
+  !endif
 
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
@@ -1337,7 +1382,7 @@ Section Uninstall
           !insertmacro RmDirSafe "$3\updates"
           RMDir "$3"
         ${Else}
-          DetailPrint "数据目录 $3 中没有本应用的数据（data.db 和 webview 文件夹），未删除。"
+          DetailPrint "$(uninstallSkipForeignDataDir)"
         ${EndIf}
       ${EndIf}
       Delete "$INSTDIR\data-dir"

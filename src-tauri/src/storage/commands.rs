@@ -12,6 +12,7 @@ use super::{
     Doc, FileMeta, ImageStat, Kind, Result, Storage, StorageError, StorageInfo, StorageState,
     CONVERSATIONS, TASKS,
 };
+use crate::i18n;
 
 const SOURCES: [&str; 3] = ["upload", "generated", "mask"];
 
@@ -22,7 +23,12 @@ async fn run<T: Send + 'static>(
     let storage: Arc<Storage> = state.0.clone()?;
     tauri::async_runtime::spawn_blocking(move || f(&storage))
         .await
-        .map_err(|err| StorageError::new("io", format!("存储任务异常结束：{err}")))?
+        .map_err(|err| {
+            StorageError::new(
+                "io",
+                i18n::err("存储任务异常结束", "Storage task exited unexpectedly", err),
+            )
+        })?
 }
 
 fn header(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -251,8 +257,12 @@ pub async fn storage_info(state: State<'_, StorageState>) -> Result<StorageInfo>
 #[tauri::command]
 pub async fn storage_open_dir(state: State<'_, StorageState>) -> Result<()> {
     run(state, |s| {
-        tauri_plugin_opener::open_path(s.root(), None::<&str>)
-            .map_err(|err| StorageError::new("io", format!("打开数据目录失败：{err}")))
+        tauri_plugin_opener::open_path(s.root(), None::<&str>).map_err(|err| {
+            StorageError::new(
+                "io",
+                i18n::err("打开数据目录失败", "Could not open data folder", err),
+            )
+        })
     })
     .await
 }

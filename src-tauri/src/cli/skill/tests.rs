@@ -91,3 +91,15 @@ fn skill_swap_dirs_follow_real_skills_location() {
     // skills 文件夹还不存在时没有临时文件夹可用
     assert!(swap_dirs(&tmp.path().join(".agents").join("skills").join(NAME)).is_err());
 }
+
+#[test]
+fn skill_subpath_selects_language_dir() {
+    let zh = PathBuf::from("skills").join(NAME);
+    let en = PathBuf::from("skills").join("en").join(NAME);
+    assert_eq!(skill_subpath(lang_for(None)), zh);
+    assert_eq!(skill_subpath(lang_for(Some("zh-CN"))), zh);
+    assert_eq!(skill_subpath(lang_for(Some("en"))), en);
+    assert_eq!(skill_subpath(lang_for(Some("en-US"))), en);
+    assert_eq!(skill_subpath(lang_for(Some("EN"))), en);
+    assert_eq!(skill_subpath(lang_for(Some("fr"))), zh);
+}

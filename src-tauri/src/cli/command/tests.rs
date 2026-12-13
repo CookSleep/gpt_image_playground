@@ -296,3 +296,21 @@ fn ascii_json_escapes_non_ascii() {
     assert!(out.is_ascii());
     assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), value);
 }
+
+#[test]
+fn parse_errors_localize_in_english() {
+    crate::i18n::with_lang(crate::i18n::Lang::En, || {
+        assert_eq!(run_parse(&[]).unwrap_err(), "Please specify a command");
+        assert_eq!(
+            run_parse(&["generate"]).unwrap_err(),
+            "Please provide a prompt"
+        );
+        assert_eq!(
+            run_parse(&["draw", "x"]).unwrap_err(),
+            "Unrecognized command: draw"
+        );
+        assert!(run_parse(&["history", "--limit", "0"])
+            .unwrap_err()
+            .contains("must be an integer between 1 and 50"));
+    });
+}

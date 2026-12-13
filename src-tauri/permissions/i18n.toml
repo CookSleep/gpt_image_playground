@@ -1,0 +1,7 @@
+[[permission]]
+identifier = "i18n"
+description = "允许主窗口将当前界面语言同步到 Rust 侧"
+commands.allow = [
+  "set_language",
+]
+

@@ -85,8 +85,13 @@ pub(crate) fn unique_candidates<'a>(
 pub(crate) fn into_path(picked: Option<FilePath>) -> Result<Option<PathBuf>, String> {
     picked
         .map(|p| {
-            p.into_path()
-                .map_err(|err| format!("无法识别所选路径：{err}"))
+            p.into_path().map_err(|err| {
+                crate::i18n::err(
+                    "无法识别所选路径",
+                    "Could not recognize the selected path",
+                    err,
+                )
+            })
         })
         .transpose()
 }

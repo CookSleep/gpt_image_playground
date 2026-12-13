@@ -55,6 +55,7 @@ windows-registry = "0.6"
 # 更改数据目录：等待旧进程退出、启动时的迁移进度框（TaskDialog）、判断安装目录是否在 U 盘等可移动设备上
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Storage_FileSystem",

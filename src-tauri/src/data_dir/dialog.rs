@@ -7,10 +7,10 @@ use windows_sys::core::HRESULT;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, S_FALSE, S_OK, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::UI::Controls::{
-    TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDCBF_CANCEL_BUTTON, TDE_CONTENT, TDF_CALLBACK_TIMER,
-    TDF_SHOW_PROGRESS_BAR, TDM_CLICK_BUTTON, TDM_ENABLE_BUTTON, TDM_SET_PROGRESS_BAR_POS,
-    TDM_SET_PROGRESS_BAR_RANGE, TDM_UPDATE_ELEMENT_TEXT, TDN_BUTTON_CLICKED, TDN_CREATED,
-    TDN_TIMER, TD_WARNING_ICON,
+    TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDE_CONTENT, TDF_ALLOW_DIALOG_CANCELLATION,
+    TDF_CALLBACK_TIMER, TDF_SHOW_PROGRESS_BAR, TDM_CLICK_BUTTON, TDM_ENABLE_BUTTON,
+    TDM_SET_PROGRESS_BAR_POS, TDM_SET_PROGRESS_BAR_RANGE, TDM_UPDATE_ELEMENT_TEXT,
+    TDN_BUTTON_CLICKED, TDN_CREATED, TDN_TIMER, TD_WARNING_ICON,
 };
 use windows_sys::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
@@ -18,9 +18,10 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SendMessageW, IDCANCEL};
 
 use crate::fs_util::wide;
+use crate::i18n::{is_en, t};
 
 use super::transfer::{Progress, COMMITTED};
-use super::validate::Problem;
+use super::validate::{InvalidKind, Problem};
 use super::Choice;
 
 const TITLE: &str = "GPT Image Playground";
@@ -100,12 +101,21 @@ unsafe extern "system" fn callback(
             }
             let permille = (done.min(total) * 1000 / total) as usize;
             unsafe { SendMessageW(hwnd, TDM_SET_PROGRESS_BAR_POS as u32, permille, 0) };
-            let text = format!(
-                "已复制 {} / {}（{}%）",
-                size(done),
-                size(total),
-                permille / 10
-            );
+            let text = if is_en() {
+                format!(
+                    "Copied {} / {} ({}%)",
+                    size(done),
+                    size(total),
+                    permille / 10
+                )
+            } else {
+                format!(
+                    "已复制 {} / {}（{}%）",
+                    size(done),
+                    size(total),
+                    permille / 10
+                )
+            };
             set_content(hwnd, &text);
         }
         TDN_BUTTON_CLICKED => {
@@ -119,7 +129,7 @@ unsafe extern "system" fn callback(
                 .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed)
                 .is_ok()
             {
-                set_content(hwnd, "正在取消…");
+                set_content(hwnd, t("正在取消…", "Canceling..."));
             }
             return S_FALSE;
         }
@@ -133,17 +143,26 @@ pub(super) fn progress(progress: &Progress) {
         return;
     };
     let title = wide(TITLE);
-    let heading = wide("正在更改数据目录");
-    let content = wide("正在准备…");
-    let footer = wide("完成后自动打开。");
+    let heading = wide(t("正在更改数据目录", "Changing Data Folder"));
+    let content = wide(t("正在准备…", "Preparing..."));
+    let footer = wide(t(
+        "完成后自动打开。",
+        "The app will open automatically when finished.",
+    ));
+    let cancel_label = wide(t("取消", "Cancel"));
+    let buttons = [TASKDIALOG_BUTTON {
+        nButtonID: IDCANCEL,
+        pszButtonText: cancel_label.as_ptr(),
+    }];
     let config = TASKDIALOGCONFIG {
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
-        dwFlags: TDF_SHOW_PROGRESS_BAR | TDF_CALLBACK_TIMER,
-        dwCommonButtons: TDCBF_CANCEL_BUTTON,
+        dwFlags: TDF_SHOW_PROGRESS_BAR | TDF_CALLBACK_TIMER | TDF_ALLOW_DIALOG_CANCELLATION,
         pszWindowTitle: title.as_ptr(),
         pszMainInstruction: heading.as_ptr(),
         pszContent: content.as_ptr(),
         pszFooter: footer.as_ptr(),
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
         pfCallback: Some(callback),
         lpCallbackData: progress as *const Progress as isize,
         ..Default::default()
@@ -206,29 +225,37 @@ fn choose(heading: &str, content: &str, footer: &str, buttons: &[&str]) -> Optio
 
 /// 指向的目录无法使用：重试、改用默认目录（再确认一次）或退出
 pub(super) fn ask(problem: &Problem, default: &Path) -> Choice {
+    let sep = t("：", ": ");
     let (heading, content, footer) = match problem {
         Problem::Missing(dir) => (
-            "找不到数据目录",
-            "存储设备可能未连接。".to_string(),
-            format!("数据目录：{}", dir.display()),
+            t("找不到数据目录", "Data Folder Not Found"),
+            t(
+                "存储设备可能未连接。",
+                "The storage device may be disconnected.",
+            )
+            .to_string(),
+            format!("{}{sep}{}", t("数据目录", "Data folder"), dir.display()),
         ),
-        Problem::Invalid {
-            reason,
-            label,
-            path,
-        } => (
-            "数据目录设置无效",
-            reason.clone(),
-            format!("{label}：{}", path.display()),
-        ),
+        Problem::Invalid { reason, kind, path } => {
+            let label = match kind {
+                InvalidKind::Pointer => t("设置文件", "Settings file"),
+                InvalidKind::DataDir => t("数据目录", "Data folder"),
+            };
+            (
+                t("数据目录设置无效", "Invalid Data Folder Setting"),
+                reason.clone(),
+                format!("{label}{sep}{}", path.display()),
+            )
+        }
     };
+    let buttons = [
+        t("重试", "Retry"),
+        t("改用默认目录", "Use Default Folder"),
+        t("退出", "Exit"),
+    ];
+    let confirm_buttons = [t("改用默认目录", "Use Default Folder"), t("返回", "Back")];
     loop {
-        match choose(
-            heading,
-            &content,
-            &footer,
-            &["重试", "改用默认目录", "退出"],
-        ) {
+        match choose(heading, &content, &footer, &buttons) {
             // 无法显示对话框：本次使用默认目录，指向文件不动
             None if task_dialog().is_none() => return Choice::Skip,
             Some(0) => return Choice::Retry,
@@ -236,7 +263,7 @@ pub(super) fn ask(problem: &Problem, default: &Path) -> Choice {
                 let old = match problem {
                     Problem::Missing(dir) => Some(dir),
                     Problem::Invalid {
-                        label: "数据目录",
+                        kind: InvalidKind::DataDir,
                         path,
                         ..
                     } => Some(path),
@@ -244,17 +271,26 @@ pub(super) fn ask(problem: &Problem, default: &Path) -> Choice {
                 };
                 let footer = match old {
                     Some(old) => format!(
-                        "原数据目录：{}\n默认目录：{}",
+                        "{}{sep}{}\n{}{sep}{}",
+                        t("原数据目录", "Previous data folder"),
                         old.display(),
+                        t("默认目录", "Default folder"),
                         default.display()
                     ),
-                    None => format!("默认目录：{}", default.display()),
+                    None => format!(
+                        "{}{sep}{}",
+                        t("默认目录", "Default folder"),
+                        default.display()
+                    ),
                 };
                 let confirm = choose(
-                    "改用默认目录？",
-                    "原目录中的图片和设置不会转移。",
+                    t("改用默认目录？", "Use Default Folder?"),
+                    t(
+                        "原目录中的图片和设置不会转移。",
+                        "Images and settings in the previous folder will not be moved.",
+                    ),
                     &footer,
-                    &["改用默认目录", "返回"],
+                    &confirm_buttons,
                 );
                 if confirm == Some(0) {
                     return Choice::UseDefault;

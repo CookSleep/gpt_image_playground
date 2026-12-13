@@ -19,6 +19,7 @@
     "files",
     "app-update",
     "http-request",
+    "i18n",
     "network-proxy",
     "close-watch",
     "cli",

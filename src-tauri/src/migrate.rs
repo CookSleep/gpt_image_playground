@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::fs_util;
+use crate::i18n::{self, t};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct DirStats {
@@ -121,7 +122,10 @@ fn create_target(src: &Path, dst: &Path, meta: &fs::Metadata) -> io::Result<()> 
     if meta.file_type().is_symlink() {
         return Err(io::Error::new(
             ErrorKind::Unsupported,
-            "不支持跨盘移动快捷链接",
+            t(
+                "不支持跨盘移动快捷链接",
+                "Moving symbolic links across drives is not supported",
+            ),
         ));
     }
     if meta.is_dir() {
@@ -147,7 +151,10 @@ fn create_target(src: &Path, dst: &Path, meta: &fs::Metadata) -> io::Result<()> 
 fn copy_into(src: &Path, dst: &Path, meta: &fs::Metadata) -> io::Result<()> {
     if !meta.is_dir() {
         if fs::metadata(dst)?.len() != meta.len() {
-            return Err(io::Error::other("复制后大小不一致"));
+            return Err(io::Error::other(t(
+                "复制后大小不一致",
+                "File size mismatch after copying",
+            )));
         }
         return Ok(());
     }
@@ -241,7 +248,7 @@ pub fn move_contents(from: &Path, to: &Path, keep_source: bool) -> io::Result<Mo
             Err(err) => {
                 report.failed.push(MoveIssue {
                     path: shown.display().to_string(),
-                    error: format!("读取条目失败：{err}"),
+                    error: i18n::err("读取条目失败", "Failed to read entry", err),
                 });
                 continue;
             }
@@ -272,7 +279,13 @@ pub fn move_contents(from: &Path, to: &Path, keep_source: bool) -> io::Result<Mo
                     report.renamed += 1;
                 }
             }
-            Err(MoveError::Taken) => report.failed.push(issue("新地址中同名条目过多".into())),
+            Err(MoveError::Taken) => report.failed.push(issue(
+                t(
+                    "新地址中同名条目过多",
+                    "Too many items with the same name in the new location",
+                )
+                .into(),
+            )),
             Err(MoveError::Failed(err)) => report.failed.push(issue(err.to_string())),
             Err(MoveError::NotRemoved(err)) => report.not_removed.push(issue(err.to_string())),
         }

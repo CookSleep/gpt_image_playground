@@ -19,6 +19,8 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::i18n::{self, t};
+
 /// 等待前端回复的命令：最终结果，以及转给命令行的进度
 struct Waiting {
     done: oneshot::Sender<Result<Value, String>>,
@@ -92,7 +94,9 @@ async fn serve(app: AppHandle, conn: tokio::net::windows::named_pipe::NamedPipeS
     let reply = async {
         match serde_json::from_slice::<Value>(&line) {
             Ok(request) => call(&app, request, tx).await,
-            Err(err) => json!({ "error": format!("无法识别的请求：{err}") }),
+            Err(err) => {
+                json!({ "error": i18n::err("无法识别的请求", "Unrecognized request", err) })
+            }
         }
     };
     tokio::pin!(reply);
@@ -115,7 +119,12 @@ async fn serve(app: AppHandle, conn: tokio::net::windows::named_pipe::NamedPipeS
 async fn call(app: &AppHandle, request: Value, progress: mpsc::UnboundedSender<String>) -> Value {
     let cli = app.state::<Cli>();
     if !cli.ready.load(Ordering::SeqCst) {
-        return json!({ "error": "GPT Image Playground 还没有加载完成，请稍后重试" });
+        return json!({
+            "error": t(
+                "GPT Image Playground 还没有加载完成，请稍后重试",
+                "GPT Image Playground is still loading. Please try again shortly."
+            )
+        });
     }
     let id = cli.next_id.fetch_add(1, Ordering::SeqCst);
     let (tx, rx) = oneshot::channel();
@@ -129,13 +138,18 @@ async fn call(app: &AppHandle, request: Value, progress: mpsc::UnboundedSender<S
             .lock()
             .unwrap_or_else(|err| err.into_inner())
             .remove(&id);
-        return json!({ "error": format!("无法联系应用主窗口：{err}") });
+        return json!({ "error": i18n::err("无法联系应用主窗口", "Could not reach the app window", err) });
     }
     match rx.await {
         Ok(Ok(result)) => result,
         Ok(Err(message)) => json!({ "error": message }),
         Err(_) => {
-            json!({ "error": "应用页面重新加载，命令已中断；已开始的任务可能仍在继续，可用 history 查看" })
+            json!({
+                "error": t(
+                    "应用页面重新加载，命令已中断；已开始的任务可能仍在继续，可用 history 查看",
+                    "The app reloaded and interrupted the command. Started tasks may still be running; check with `history`."
+                )
+            })
         }
     }
 }
@@ -170,7 +184,9 @@ pub fn cli_respond(id: u64, result: Option<Value>, error: Option<String>, cli: S
     if let Some(waiting) = waiting {
         let _ = waiting.done.send(match (result, error) {
             (Some(result), None) => Ok(result),
-            (_, error) => Err(error.unwrap_or_else(|| "前端没有返回结果".into())),
+            (_, error) => Err(error.unwrap_or_else(|| {
+                t("前端没有返回结果", "The app UI did not return a result").into()
+            })),
         });
     }
 }

@@ -1,7 +1,7 @@
 //! 设置“Skill”页的命令：把随安装包附带的 Skill 安装到 AI 工具读取 Skill 的目录。
 //! - 复制到 `~\.claude\skills\gpt-image-playground`（Claude Code）或 `~\.agents\skills\gpt-image-playground`
 //!   （Codex 等；Cursor、VS Code、OpenCode 两处都读）。目标文件夹的 SKILL.md 不是本应用的时不覆盖、不删除。
-//! - 安装包中的 Skill 在资源目录下的 `skills\gpt-image-playground`；开发版没有打包资源，直接用仓库中的。
+//! - 安装包中的 Skill 在资源目录下的 `skills\gpt-image-playground`（中文）和 `skills\en\gpt-image-playground`（英文）；开发版没有打包资源，直接用 `src-tauri/resources/` 中的。
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
+
+use crate::i18n::{lang_for, Lang};
 
 /// Skill 的文件夹名
 const NAME: &str = "gpt-image-playground";
@@ -63,18 +65,29 @@ fn home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn bundled_skill(app: &AppHandle) -> Result<PathBuf, String> {
+fn skill_subpath(lang: Lang) -> PathBuf {
+    if lang.is_en() {
+        PathBuf::from("skills").join("en").join(NAME)
+    } else {
+        PathBuf::from("skills").join(NAME)
+    }
+}
+
+fn bundled_skill(app: &AppHandle, lang: Lang) -> Result<PathBuf, String> {
+    let subpath = skill_subpath(lang);
     if cfg!(debug_assertions) {
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("src-tauri 在仓库根目录下");
-        return Ok(repo.join("skills").join(NAME));
+        let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources");
+        return Ok(resources.join(subpath));
     }
     let res = app.path().resource_dir().map_err(|err| {
         log::warn!("无法取得资源目录：{err}");
-        "找不到 Skill 所在的目录，请重新安装 GPT Image Playground".to_string()
+        lang.pick(
+            "找不到 Skill 所在的目录，请重新安装 GPT Image Playground",
+            "Could not find the Skill folder. Please reinstall GPT Image Playground.",
+        )
+        .to_string()
     })?;
-    Ok(res.join("skills").join(NAME))
+    Ok(res.join(subpath))
 }
 
 fn skill_path(target: SkillTarget) -> Option<PathBuf> {
@@ -232,13 +245,22 @@ fn dir_state(src: &Path, dst: &Path) -> State {
     }
 }
 
-fn edit_skill(target: SkillTarget, src: &Path, install: bool) -> Result<(), String> {
+fn edit_skill(target: SkillTarget, src: &Path, install: bool, lang: Lang) -> Result<(), String> {
     let _guard = EDIT_LOCK.lock().unwrap_or_else(|err| err.into_inner());
-    let dst = skill_path(target).ok_or("找不到用户文件夹，请手动复制 Skill")?;
+    let dst = skill_path(target).ok_or_else(|| {
+        lang.pick(
+            "找不到用户文件夹，请手动复制 Skill",
+            "Could not find your user home folder. Please copy the Skill manually.",
+        )
+    })?;
     if dst.exists() && !is_ours(&dst) {
-        return Err(format!(
-            "这个位置已有另一个名为 {NAME} 的 Skill，请先手动处理"
-        ));
+        return Err(if lang.is_en() {
+            format!(
+                "Another Skill named {NAME} already exists at this location. Please resolve it manually."
+            )
+        } else {
+            format!("这个位置已有另一个名为 {NAME} 的 Skill，请先手动处理")
+        });
     }
     let result = if install {
         fs::create_dir_all(dst.parent().expect("skill_path 带有上级目录"))
@@ -260,9 +282,17 @@ fn edit_skill(target: SkillTarget, src: &Path, install: bool) -> Result<(), Stri
             dst.display()
         );
         if install {
-            "无法安装 Skill，请稍后重试，或打开 Skill 文件夹手动复制".to_string()
+            lang.pick(
+                "无法安装 Skill，请稍后重试，或打开 Skill 文件夹手动复制",
+                "Could not install the Skill. Try again later, or open the Skill folder to copy it manually.",
+            )
+            .to_string()
         } else {
-            "无法移除 Skill，请稍后重试".to_string()
+            lang.pick(
+                "无法移除 Skill，请稍后重试",
+                "Could not remove the Skill. Please try again later.",
+            )
+            .to_string()
         }
     })
 }
@@ -270,11 +300,13 @@ fn edit_skill(target: SkillTarget, src: &Path, install: bool) -> Result<(), Stri
 /// 在阻塞线程中执行修改（可为空），再读出最新状态
 async fn run(
     app: AppHandle,
-    edit: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
+    language: Option<String>,
+    edit: impl FnOnce(&Path, Lang) -> Result<(), String> + Send + 'static,
 ) -> Result<Info, String> {
-    let src = bundled_skill(&app)?;
+    let lang = lang_for(language.as_deref());
+    let src = bundled_skill(&app, lang)?;
     tauri::async_runtime::spawn_blocking(move || {
-        edit(&src)?;
+        edit(&src, lang)?;
         Ok(Info {
             skills: [SkillTarget::Claude, SkillTarget::Agents]
                 .iter()
@@ -284,33 +316,64 @@ async fn run(
         })
     })
     .await
-    .map_err(|err| format!("读取 Skill 的安装状态时出错：{err}"))?
+    .map_err(|err| {
+        if lang.is_en() {
+            format!("Error reading Skill installation status: {err}")
+        } else {
+            format!("读取 Skill 的安装状态时出错：{err}")
+        }
+    })?
 }
 
 #[tauri::command]
-pub async fn skill_info(app: AppHandle) -> Result<Info, String> {
-    run(app, |_| Ok(())).await
+pub async fn skill_info(app: AppHandle, language: Option<String>) -> Result<Info, String> {
+    run(app, language, |_, _| Ok(())).await
 }
 
 #[tauri::command]
-pub async fn skill_install(app: AppHandle, target: SkillTarget) -> Result<Info, String> {
-    run(app, move |src| edit_skill(target, src, true)).await
+pub async fn skill_install(
+    app: AppHandle,
+    target: SkillTarget,
+    language: Option<String>,
+) -> Result<Info, String> {
+    run(app, language, move |src, lang| {
+        edit_skill(target, src, true, lang)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn skill_remove(app: AppHandle, target: SkillTarget) -> Result<Info, String> {
-    run(app, move |src| edit_skill(target, src, false)).await
+pub async fn skill_remove(
+    app: AppHandle,
+    target: SkillTarget,
+    language: Option<String>,
+) -> Result<Info, String> {
+    run(app, language, move |src, lang| {
+        edit_skill(target, src, false, lang)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn skill_open_dir(app: AppHandle) -> Result<(), String> {
-    let dir = bundled_skill(&app)?;
+pub async fn skill_open_dir(app: AppHandle, language: Option<String>) -> Result<(), String> {
+    let lang = lang_for(language.as_deref());
+    let dir = bundled_skill(&app, lang)?;
     tauri::async_runtime::spawn_blocking(move || tauri_plugin_opener::open_path(&dir, None::<&str>))
         .await
-        .map_err(|err| format!("打开 Skill 文件夹时出错：{err}"))?
+        .map_err(|err| {
+            if lang.is_en() {
+                format!("Error opening Skill folder: {err}")
+            } else {
+                format!("打开 Skill 文件夹时出错：{err}")
+            }
+        })?
         .map_err(|err| {
             log::warn!("无法打开 Skill 文件夹：{err}");
-            "无法打开 Skill 所在的文件夹，请重新安装 GPT Image Playground".to_string()
+            lang.pick(
+                "无法打开 Skill 所在的文件夹，请重新安装 GPT Image Playground",
+                "Could not open the Skill folder. Please reinstall GPT Image Playground.",
+            )
+            .to_string()
         })
 }
 

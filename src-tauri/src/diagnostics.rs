@@ -65,11 +65,21 @@ pub fn log_set_enabled(enabled: bool) {
 #[tauri::command]
 pub async fn log_open_dir() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let dir = logs_dir().map_err(|err| format!("无法定位日志目录：{err}"))?;
-        fs::create_dir_all(&dir).map_err(|err| format!("创建日志目录失败：{err}"))?;
+        let dir = logs_dir().map_err(|err| {
+            crate::i18n::err("无法定位日志目录", "Could not locate log folder", err)
+        })?;
+        fs::create_dir_all(&dir).map_err(|err| {
+            crate::i18n::err("创建日志目录失败", "Failed to create log folder", err)
+        })?;
         tauri_plugin_opener::open_path(&dir, None::<&str>)
-            .map_err(|err| format!("打开日志目录失败：{err}"))
+            .map_err(|err| crate::i18n::err("打开日志目录失败", "Could not open log folder", err))
     })
     .await
-    .map_err(|err| format!("打开日志目录异常结束：{err}"))?
+    .map_err(|err| {
+        crate::i18n::err(
+            "打开日志目录异常结束",
+            "Opening log folder exited unexpectedly",
+            err,
+        )
+    })?
 }

@@ -64,6 +64,7 @@
 | `zipDownloadRoutes` | 用压缩包批量下载的途径：`task-selection`（任务多选）、`favorite-collection-selection`（收藏夹多选）、`image-context-menu-all`（图片右键“下载全部”）、`task-detail-all`（任务详情“下载全部”）、`task-detail-partial`（任务详情中间步骤图）、`agent-round-all`（Agent 对话一轮的全部图片） |
 | `privacyModeShortcut` | 切换隐私模式的快捷键，如 `Ctrl+Shift+H`；空字符串为禁用 |
 | `colorMode` | `system`、`light`、`dark` |
+| `language` | 界面语言：`auto` 跟随系统、`zh-CN` 简体中文、`en` English |
 | `uiFont`、`monoFont` | 界面、代码字体：`default`、`builtin`、`system`、`custom`；`custom` 时字体名写在 `uiFontName`、`monoFontName` |
 | `providerOrder` | 服务商下拉列表的顺序（服务商 id 数组） |
 | `agentApiConfigMode` | 应用内 Agent 对话使用的 API 配置：`off` 用当前配置、`native` 用独立的 Responses API 配置、`hybrid` 文本模型与图像模型分开（文本模型支持 Responses API、Google 或 New API 文本模型配置） |

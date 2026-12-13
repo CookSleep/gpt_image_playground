@@ -7,13 +7,23 @@ use reqwest::{ClientBuilder, NoProxy, Url};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::i18n::{self, is_en, t};
 use crate::storage::{Storage, StorageState};
 
 const META_KEY: &str = "proxy";
-const SOCKS: &str = "暂不支持 SOCKS 代理，请使用代理软件提供的 HTTP 端口";
-const EXAMPLE: &str = "例如 http://127.0.0.1:7890";
 /// 自定义代理时本机地址仍直连，代理服务器通常访问不到本机上的服务
 const LOOPBACK: &str = "localhost,127.0.0.1,::1";
+
+fn socks_error() -> &'static str {
+    t(
+        "暂不支持 SOCKS 代理，请使用代理软件提供的 HTTP 端口",
+        "SOCKS proxies are not supported yet. Use the HTTP proxy port provided by your proxy app.",
+    )
+}
+
+fn example() -> &'static str {
+    t("例如 http://127.0.0.1:7890", "e.g. http://127.0.0.1:7890")
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -106,30 +116,46 @@ fn read(storage: &Storage) -> Setting {
 pub fn parse(input: &str) -> Result<(String, Url), String> {
     let text = input.trim().trim_end_matches('/');
     if text.is_empty() {
-        return Err("请填写代理地址".into());
+        return Err(t("请填写代理地址", "Please enter a proxy URL").into());
     }
+    let ex = example();
     let text = match text.split_once("://") {
         None => format!("http://{text}"),
         Some((scheme, _)) if scheme.eq_ignore_ascii_case("http") => text.to_string(),
         Some((scheme, _)) if scheme.to_ascii_lowercase().starts_with("socks") => {
-            return Err(SOCKS.into())
+            return Err(socks_error().into())
         }
         Some(_) => {
-            return Err(format!(
-                "只支持 HTTP 代理，地址需以 http:// 开头，{EXAMPLE}"
-            ))
+            return Err(if is_en() {
+                format!("Only HTTP proxies are supported. The URL must start with http://, {ex}.")
+            } else {
+                format!("只支持 HTTP 代理，地址需以 http:// 开头，{ex}")
+            })
         }
     };
     let url = Url::parse(&text).map_err(|_| {
-        let hint = if text.contains('@') {
-            "。用户名或密码含特殊字符时请使用百分号编码"
+        if is_en() {
+            let hint = if text.contains('@') {
+                ". Percent-encode special characters in the username or password."
+            } else {
+                ""
+            };
+            format!("Invalid proxy URL format, {ex}{hint}")
         } else {
-            ""
-        };
-        format!("代理地址格式不正确，{EXAMPLE}{hint}")
+            let hint = if text.contains('@') {
+                "。用户名或密码含特殊字符时请使用百分号编码"
+            } else {
+                ""
+            };
+            format!("代理地址格式不正确，{ex}{hint}")
+        }
     })?;
     if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
-        return Err(format!("代理地址只需填写主机和端口，{EXAMPLE}"));
+        return Err(if is_en() {
+            format!("Proxy URL should only include host and port, {ex}")
+        } else {
+            format!("代理地址只需填写主机和端口，{ex}")
+        });
     }
     // Url 会省略默认端口 80，从原文判断是否写了端口；IPv6 地址形如 [::1]:7890
     let authority = text["http://".len()..]
@@ -144,7 +170,11 @@ pub fn parse(input: &str) -> Result<(String, Url), String> {
         .is_some_and(|(_, port)| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
         && url.port() != Some(0);
     if !has_port {
-        return Err(format!("代理地址需包含端口，{EXAMPLE}"));
+        return Err(if is_en() {
+            format!("Proxy URL must include a port, {ex}")
+        } else {
+            format!("代理地址需包含端口，{ex}")
+        });
     }
     Ok((text, url))
 }
@@ -173,8 +203,13 @@ pub async fn proxy_set(
     let raw = serde_json::to_string(&setting).map_err(|err| err.to_string())?;
     // 持写锁期间写库再替换，并发保存时数据库和内存中的设置保持一致
     let mut route = proxy.0.write().unwrap_or_else(|err| err.into_inner());
-    tokio::task::block_in_place(|| storage.meta_set(META_KEY, &raw))
-        .map_err(|err| format!("保存代理设置失败：{}", err.message))?;
+    tokio::task::block_in_place(|| storage.meta_set(META_KEY, &raw)).map_err(|err| {
+        i18n::err(
+            "保存代理设置失败",
+            "Failed to save proxy settings",
+            err.message,
+        )
+    })?;
     *route = Route::from_setting(&setting);
     Ok(setting)
 }
@@ -201,8 +236,8 @@ mod tests {
     fn rejects_invalid_proxy() {
         let err = |input: &str| parse(input).unwrap_err();
         assert_eq!(err(" "), "请填写代理地址");
-        assert_eq!(err("socks5://127.0.0.1:7891"), SOCKS);
-        assert_eq!(err("SOCKS5H://127.0.0.1:7891"), SOCKS);
+        assert_eq!(err("socks5://127.0.0.1:7891"), socks_error());
+        assert_eq!(err("SOCKS5H://127.0.0.1:7891"), socks_error());
         assert!(err("https://127.0.0.1:7890").contains("只支持 HTTP 代理"));
         assert!(err("127.0.0.1").contains("端口"));
         assert!(err("http://127.0.0.1:").contains("端口"));
@@ -232,5 +267,18 @@ mod tests {
         assert!(!route.proxies(&Url::parse("http://localhost:8080/v1").unwrap()));
         assert!(!route.proxies(&Url::parse("http://[::1]:8080/").unwrap()));
         assert!(!Route::System.proxies(&Url::parse("https://api.github.com/").unwrap()));
+    }
+
+    #[test]
+    fn rejects_invalid_proxy_in_english() {
+        crate::i18n::with_lang(crate::i18n::Lang::En, || {
+            let err = |input: &str| parse(input).unwrap_err();
+            assert_eq!(err(" "), "Please enter a proxy URL");
+            assert!(err("socks5://127.0.0.1:7891").contains("SOCKS proxies are not supported"));
+            assert!(err("https://127.0.0.1:7890").contains("Only HTTP proxies are supported"));
+            assert!(err("127.0.0.1").contains("must include a port"));
+            assert!(err("http://127.0.0.1:7890/path").contains("only include host and port"));
+            assert!(err("http://u:p@ss:w@rd@h:99999").contains("Percent-encode"));
+        });
     }
 }

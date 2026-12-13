@@ -5,21 +5,63 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use crate::fs_util::{self, SystemDirs};
+use crate::i18n::{self, is_en, t};
 
 use super::default_dir;
 
 pub(super) const POINTER: &str = "data-dir";
 
-pub(super) const NETWORK: &str = "不支持网络位置。";
-pub(super) const ROOT: &str = "不能使用磁盘根目录。";
-pub(super) const PROTECTED: &str = "不能使用用户文件夹或 AppData。";
-pub(super) const KNOWN: &str = "不能直接使用下载、图片、文档等系统文件夹，可以在里面新建一个。";
-pub(super) const SYSTEM: &str = "不能使用 Windows、Program Files 等系统位置。";
-pub(super) const CLOUD: &str = "不能使用 OneDrive 等云同步文件夹。";
-pub(super) const IN_INSTALL: &str = "不能使用安装目录，卸载时可能被删除。";
-pub(super) const SAME: &str = "与当前数据目录相同。";
-pub(super) const NESTED: &str = "不能与当前数据目录互相包含。";
-pub(super) const NOT_EMPTY: &str = "请选择一个空文件夹。";
+pub(super) fn network() -> &'static str {
+    t("不支持网络位置。", "Network locations are not supported.")
+}
+pub(super) fn root() -> &'static str {
+    t("不能使用磁盘根目录。", "Cannot use a drive root.")
+}
+pub(super) fn protected() -> &'static str {
+    t(
+        "不能使用用户文件夹或 AppData。",
+        "Cannot use the user profile folder or AppData.",
+    )
+}
+pub(super) fn known() -> &'static str {
+    t(
+        "不能直接使用下载、图片、文档等系统文件夹，可以在里面新建一个。",
+        "Cannot use system folders like Downloads, Pictures, or Documents directly; create a subfolder inside instead.",
+    )
+}
+pub(super) fn system() -> &'static str {
+    t(
+        "不能使用 Windows、Program Files 等系统位置。",
+        "Cannot use system locations such as Windows or Program Files.",
+    )
+}
+pub(super) fn cloud() -> &'static str {
+    t(
+        "不能使用 OneDrive 等云同步文件夹。",
+        "Cannot use cloud-synced folders such as OneDrive.",
+    )
+}
+pub(super) fn in_install() -> &'static str {
+    t(
+        "不能使用安装目录，卸载时可能被删除。",
+        "Cannot use the installation folder because it may be deleted on uninstall.",
+    )
+}
+pub(super) fn same() -> &'static str {
+    t(
+        "与当前数据目录相同。",
+        "This is already the current data folder.",
+    )
+}
+pub(super) fn nested() -> &'static str {
+    t(
+        "不能与当前数据目录互相包含。",
+        "Cannot be inside or contain the current data folder.",
+    )
+}
+pub(super) fn not_empty() -> &'static str {
+    t("请选择一个空文件夹。", "Please choose an empty folder.")
+}
 
 fn disk(path: &Path) -> Option<u8> {
     match path.components().next() {
@@ -184,15 +226,22 @@ pub(super) fn read_pointer(base: &Path) -> io::Result<Option<String>> {
     }
 }
 
+/// 无效指向涉及的对象类型，供启动对话框区分展示标签和是否展示原目录
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum InvalidKind {
+    Pointer,
+    DataDir,
+}
+
 /// 指向文件指向的目录无法使用的原因
 #[derive(Debug, PartialEq)]
 pub(super) enum Problem {
     /// 目录不存在或无法访问，例如存储设备未连接
     Missing(PathBuf),
-    /// 指向文件损坏，或指向的位置不能用作数据目录；label、path 说明涉及的文件或目录
+    /// 指向文件损坏，或指向的位置不能用作数据目录；kind、path 说明涉及的文件或目录
     Invalid {
         reason: String,
-        label: &'static str,
+        kind: InvalidKind,
         path: PathBuf,
     },
 }
@@ -200,9 +249,9 @@ pub(super) enum Problem {
 /// 读取 data-dir 确定数据目录；不存在时为默认位置
 pub(super) fn resolve(base: &Path, dirs: &SystemDirs) -> Result<PathBuf, Problem> {
     let pointer = base.join(POINTER);
-    let invalid = |reason: String, label, path: &Path| Problem::Invalid {
+    let invalid = |reason: String, kind, path: &Path| Problem::Invalid {
         reason,
-        label,
+        kind,
         path: path.to_path_buf(),
     };
     let line = match read_pointer(base) {
@@ -210,24 +259,36 @@ pub(super) fn resolve(base: &Path, dirs: &SystemDirs) -> Result<PathBuf, Problem
         Ok(Some(line)) => line,
         Err(err) => {
             return Err(invalid(
-                format!("无法读取数据目录设置：{err}"),
-                "设置文件",
+                i18n::err(
+                    "无法读取数据目录设置",
+                    "Could not read data folder setting",
+                    err,
+                ),
+                InvalidKind::Pointer,
                 &pointer,
-            ))
+            ));
         }
     };
     let dir = parse_pointer(base, &line);
     if !dir.is_absolute() {
         return Err(invalid(
-            "数据目录设置中记录的不是有效的文件夹路径。".into(),
-            "设置文件",
+            t(
+                "数据目录设置中记录的不是有效的文件夹路径。",
+                "The saved data folder setting does not contain a valid folder path.",
+            )
+            .into(),
+            InvalidKind::Pointer,
             &pointer,
         ));
     }
     if is_network(&dir) {
         return Err(invalid(
-            "数据目录位于网络位置，不支持。".into(),
-            "数据目录",
+            t(
+                "数据目录位于网络位置，不支持。",
+                "Network locations are not supported for the data folder.",
+            )
+            .into(),
+            InvalidKind::DataDir,
             &dir,
         ));
     }
@@ -236,11 +297,12 @@ pub(super) fn resolve(base: &Path, dirs: &SystemDirs) -> Result<PathBuf, Problem
     }
     let real = fs_util::normalize(&dir);
     if let Some(reason) = location_block(&real, &fs_util::normalize(base), dirs) {
-        return Err(invalid(
-            format!("数据目录位于不支持的位置。{reason}"),
-            "数据目录",
-            &dir,
-        ));
+        let msg = if is_en() {
+            format!("The data folder is in an unsupported location. {reason}")
+        } else {
+            format!("数据目录位于不支持的位置。{reason}")
+        };
+        return Err(invalid(msg, InvalidKind::DataDir, &dir));
     }
     Ok(dir)
 }
@@ -277,25 +339,25 @@ pub(super) fn write_pointer(base: &Path, text: Option<&str>) -> io::Result<()> {
 /// 位置本身不能作为数据目录的原因，参数均已规范化；不检查是否为空，也不涉及当前数据目录
 fn location_block(dir: &Path, base: &Path, dirs: &SystemDirs) -> Option<&'static str> {
     if is_network(dir) {
-        return Some(NETWORK);
+        return Some(network());
     }
     if dir.parent().is_none() {
-        return Some(ROOT);
+        return Some(root());
     }
     if dirs.protected.iter().any(|d| d.starts_with(dir)) {
-        return Some(PROTECTED);
+        return Some(protected());
     }
     if dirs.known.iter().any(|d| d.starts_with(dir)) {
-        return Some(KNOWN);
+        return Some(known());
     }
     if dirs.system.iter().any(|d| fs_util::is_nested(d, dir)) {
-        return Some(SYSTEM);
+        return Some(system());
     }
     if dirs.cloud.iter().any(|d| fs_util::is_nested(d, dir)) {
-        return Some(CLOUD);
+        return Some(cloud());
     }
     if fs_util::is_nested(dir, base) && dir != default_dir(base) {
-        return Some(IN_INSTALL);
+        return Some(in_install());
     }
     None
 }
@@ -308,11 +370,13 @@ pub(super) fn target_block(
     dirs: &SystemDirs,
 ) -> Option<&'static str> {
     if to == current {
-        return Some(SAME);
+        return Some(same());
     }
     // 当前数据目录可能在安装目录下（默认位置），这时优先说明包含关系
+    let install_msg = in_install();
     match location_block(to, base, dirs) {
-        Some(IN_INSTALL) | None if fs_util::is_nested(to, current) => Some(NESTED),
+        Some(reason) if reason == install_msg && fs_util::is_nested(to, current) => Some(nested()),
+        None if fs_util::is_nested(to, current) => Some(nested()),
         other => other,
     }
 }
@@ -326,22 +390,26 @@ pub(super) fn check_target(
 ) -> Result<(), String> {
     let real = fs_util::normalize(to);
     if !to.is_absolute() || real.components().any(|c| c == Component::ParentDir) {
-        return Err("请选择一个文件夹。".into());
+        return Err(t("请选择一个文件夹。", "Please choose a folder.").into());
     }
     if is_network(to) {
-        return Err(NETWORK.into());
+        return Err(network().into());
     }
     let base = fs_util::normalize(base);
     if let Some(reason) = target_block(&real, &fs_util::normalize(current), &base, dirs) {
         return Err(reason.into());
     }
     if to.exists() && !to.is_dir() {
-        return Err("请选择一个文件夹。".into());
+        return Err(t("请选择一个文件夹。", "Please choose a folder.").into());
     }
     match fs::read_dir(to).map(|mut entries| entries.next().is_none()) {
         Ok(true) => Ok(()),
-        Ok(false) => Err(NOT_EMPTY.into()),
+        Ok(false) => Err(not_empty().into()),
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(format!("无法读取所选文件夹：{err}")),
+        Err(err) => Err(i18n::err(
+            "无法读取所选文件夹",
+            "Could not read the selected folder",
+            err,
+        )),
     }
 }
