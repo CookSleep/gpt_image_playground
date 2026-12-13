@@ -8,6 +8,7 @@ import { buildAgentApiInput } from '../lib/agentInputBuilder'
 import { collectAgentRoundOutputImageSlots } from '../lib/agentImageReferences'
 import { agentDraftKey } from '../lib/inputDraftState'
 import { getTaskOutputSlots } from '../lib/taskState'
+import { setLanguage } from '../lib/i18n'
 
 vi.mock('../lib/db', async () => (await import('../test/storeTestHarness')).dbMock)
 vi.mock('../providers/registry', async (importOriginal) => ({
@@ -1438,6 +1439,34 @@ describe('task deletion', () => {
     expect(state.selectedTaskIds).toEqual([])
     expect((await getAllTasks()).map((item) => item.id)).toEqual([remaining.id])
     expect(state.showToast).toHaveBeenCalledWith('已删除 1 个任务', 'success')
+  })
+
+  it('uses singular and plural English toasts for batch deletion and partial failure clearing', async () => {
+    setLanguage('en')
+    try {
+      const t1 = task({ id: 'en-del-1' })
+      const t2 = task({ id: 'en-del-2' })
+      const t3 = task({ id: 'en-del-3' })
+      const partial1 = task({ id: 'en-partial-1', status: 'done', outputImages: ['img-1'], outputErrors: [{ requestIndex: 1, error: 'err' }] })
+      const partial2 = task({ id: 'en-partial-2', status: 'done', outputImages: ['img-2'], outputErrors: [{ requestIndex: 1, error: 'err' }] })
+      const partial3 = task({ id: 'en-partial-3', status: 'done', outputImages: ['img-3'], outputErrors: [{ requestIndex: 1, error: 'err' }] })
+      const showToast = vi.fn()
+      useStore.setState({ tasks: [t1, t2, t3, partial1, partial2, partial3], showToast })
+
+      await removeMultipleTasks([t1.id])
+      expect(showToast).toHaveBeenLastCalledWith('Deleted 1 task', 'success')
+
+      await removeMultipleTasks([t2.id, t3.id])
+      expect(showToast).toHaveBeenLastCalledWith('Deleted 2 tasks', 'success')
+
+      await clearFailedTasks([partial1.id])
+      expect(showToast).toHaveBeenLastCalledWith('Cleared failures from 1 task', 'success')
+
+      await clearFailedTasks([partial2.id, partial3.id])
+      expect(showToast).toHaveBeenLastCalledWith('Cleared failures from 2 tasks', 'success')
+    } finally {
+      setLanguage('zh-CN')
+    }
   })
 
   it('does not show a success toast when no task id exists', async () => {

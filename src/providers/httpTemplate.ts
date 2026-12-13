@@ -15,6 +15,7 @@ import {
   PROMPT_REWRITE_GUARD_PREFIX, type CallApiOptions, type CallApiResult,
 } from './imagePipeline'
 import { isRecord } from '../lib/isRecord'
+import { t } from '../i18n'
 import { apiFetch, FetchConnectError } from '../lib/platform'
 
 type ImageOutputOptions = ReturnType<typeof resolveImageSpec>['output']
@@ -354,7 +355,7 @@ export async function getCustomQueuedImageResult(
   apiVersion: ProviderApiVersion = 'v1',
 ): Promise<CallApiResult> {
   customProvider = resolveCustomProviderModel(customProvider, profile.model)
-  if (!customProvider.poll) throw new Error('自定义异步任务缺少 poll 配置')
+  if (!customProvider.poll) throw new Error(t('runtimeErrors.customAsyncTaskMissingPoll'))
   const mime = MIME_MAP[getProviderOutputFormat(profile) ?? params.output_format] || 'image/png'
   return pollCustomTaskResult(profile, customProvider.poll, taskId, mime, signal, apiVersion)
 }
@@ -374,13 +375,13 @@ export async function callCustomHttpImageApi(
     const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
     const submitMapping = request.submit
     if (useApiProxy && (submitMapping.taskIdPath || request.poll)) {
-      throw new Error('API 代理暂不支持使用异步任务的自定义服务商。请关闭 API 代理，或改用同步返回图片的自定义服务商配置。')
+      throw new Error(t('runtimeErrors.apiProxyDoesNotSupportAsyncCustomProvider'))
     }
     const submitPayload = await submitCustomRequest(request, opts, profile, controller, proxyConfig, useApiProxy, context)
     const taskIdValue = submitMapping.taskIdPath ? getByPath(submitPayload, submitMapping.taskIdPath) : undefined
     const taskId = typeof taskIdValue === 'string' ? taskIdValue.trim() : String(taskIdValue ?? '').trim()
     if (submitMapping.taskIdPath && !taskId) {
-      throw Object.assign(new Error('无法从响应中提取异步任务 ID，请查看原始响应内容确认接口实际返回的数据结构，并根据 API 文档调整「自定义服务商」配置中的 taskIdPath。'), {
+      throw Object.assign(new Error(t('runtimeErrors.couldNotExtractAsyncTaskId')), {
         rawResponsePayload: JSON.stringify(submitPayload, null, 2),
       })
     }
@@ -389,7 +390,7 @@ export async function callCustomHttpImageApi(
       opts.onResultReceived?.()
       return await extractCustomImages(submitPayload, submitMapping.result ?? {}, mime, opts.signal, profile.timeout)
     }
-    if (!request.poll) throw new Error('异步接口返回了 task_id，但服务商配置缺少 poll')
+    if (!request.poll) throw new Error(t('runtimeErrors.asyncApiReturnedTaskIdWithoutPoll'))
     clearTimeout(timeoutId)
     opts.onCustomTaskEnqueued?.({ taskId })
     return await pollCustomTaskResult(profile, request.poll, taskId, mime, controller.signal)

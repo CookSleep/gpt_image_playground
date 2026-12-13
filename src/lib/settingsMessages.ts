@@ -14,7 +14,6 @@ const SETTINGS_MESSAGES = new Map([
   ['apiMode 格式无效，应为 images 或 responses', () => t('settingsMessages.apimodeMustBeImagesOrResponses')],
   ['自定义服务商尚未配置模型列表映射', () => t('settingsMessages.thisCustomProviderHasNoModelList')],
   ['模型列表分页映射需要同时填写 nextCursorPath 和 cursorParam', () => t('settingsMessages.modelListPaginationNeedsBothNextcursorpathAnd')],
-  ['接口未返回有效的模型列表', () => t('settingsMessages.theApiReturnedAnInvalidModelList')],
   ['未能从列表项中读取模型 ID，请检查模型列表映射的 idPath', () => t('settingsMessages.couldNotReadTheModelIdCheck')],
   ['模型列表分页游标无效', () => t('settingsMessages.invalidModelListPaginationCursor')],
   ['模型列表分页游标重复', () => t('settingsMessages.duplicateModelListPaginationCursor')],
@@ -67,7 +66,8 @@ const SETTINGS_MESSAGE_PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => str
   [/^自定义服务商「(.+)」配置了 taskIdPath，但缺少 poll$/u, (match) => t('settingsMessages.customProviderHasTaskidpathButIsMissing', { provider: match[1] })],
   [/^API 配置「(.*)」引用了不存在的自定义服务商「(.*)」$/u, (match) => t('settingsMessages.apiConfigurationReferencesUnknownCustomProvider', { profile: match[1], provider: match[2] })],
   [/^API 配置引用了不存在的自定义服务商「(.*)」$/u, (match) => t('settingsMessages.apiConfigurationReferencesUnknownCustomProvider2', { provider: match[1] })],
-  [/^API 配置(.*?)的 id「(.+)」重复$/u, (match) => t('settingsMessages.duplicateApiConfigurationId', { profileId: match[2] })],
+  [/^API 配置「(.+)」的 id「(.+)」重复$/u, (match) => t('settingsMessages.duplicateApiConfigurationIdWithName', { profile: match[1], profileId: match[2] })],
+  [/^API 配置的 id「(.+)」重复$/u, (match) => t('settingsMessages.duplicateApiConfigurationId', { profileId: match[1] })],
   ...(['WebDAV 地址', 'S3 服务端点'] as const).flatMap((label): Array<[RegExp, (match: RegExpMatchArray) => string]> => {
     const address = () => label === 'WebDAV 地址' ? t('settingsMessages.webdavUrl') : t('settingsMessages.s3Endpoint')
     return [
@@ -88,11 +88,11 @@ const SETTINGS_MESSAGE_PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => str
   [/^备份中的配置「(.+)」与当前预置配置目标不一致$/u, (match) => t('settingsMessages.backupConfigurationUsesADifferentTargetFrom', { profile: match[1] })],
   [/^云端配置「(.+)」的服务商或接口地址与当前部署锁定的预置配置不一致，无法覆盖$/u, (match) => t('settingsMessages.cloudConfigurationCannotOverwriteTheLockedPreset', { profile: match[1] })],
   [/^ZIP 中缺少 (.+)$/u, (match) => t('settingsMessages.zipIsMissing', { file: match[1] })],
-  [/^分卷不全，请一次选择全部 (\d+) 个 ZIP$/u, (match) => t('settingsMessages.theBackupIsIncompleteSelectAllZip', { partCount: match[1] })],
-  [/^上传 (\d+) 个任务$/u, (match) => t('settingsMessages.uploadedTasks', { taskCount: match[1] })],
-  [/^拉取 (\d+) 个任务$/u, (match) => t('settingsMessages.fetchedTasks', { taskCount: match[1] })],
-  [/^上传 (\d+) 张图片$/u, (match) => t('settingsMessages.uploadedImages', { imageCount: match[1] })],
-  [/^下载 (\d+) 张图片$/u, (match) => t('settingsMessages.downloadedImages', { imageCount: match[1] })],
+  [/^分卷不全，请一次选择全部 (\d+) 个 ZIP$/u, (match) => t('settingsMessages.theBackupIsIncompleteSelectAllZip', { count: Number(match[1]) })],
+  [/^上传 (\d+) 个任务$/u, (match) => t('settingsMessages.uploadedTasks', { count: Number(match[1]) })],
+  [/^拉取 (\d+) 个任务$/u, (match) => t('settingsMessages.fetchedTasks', { count: Number(match[1]) })],
+  [/^上传 (\d+) 张图片$/u, (match) => t('settingsMessages.uploadedImages', { count: Number(match[1]) })],
+  [/^下载 (\d+) 张图片$/u, (match) => t('settingsMessages.downloadedImages', { count: Number(match[1]) })],
 ]
 
 export function translateSettingsMessage(message: string) {

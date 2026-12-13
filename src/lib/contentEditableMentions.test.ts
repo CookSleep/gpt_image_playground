@@ -76,6 +76,19 @@ describe('contentEditable mentions', () => {
     expect(getContentEditablePlainText(el)).toBe('前\u2063@图1\u2064后')
   })
 
+  it('round-trips canonical cursor offsets when displayed mention text differs in length', () => {
+    const el = document.createElement('div')
+    el.contentEditable = 'true'
+    el.innerHTML = 'A<span contenteditable="false" class="mention-tag" data-mention-text="\u2063@图1\u2064">@Image 1</span>B'
+    document.body.append(el)
+
+    for (const offset of [0, 1, 4, 5]) {
+      setContentEditableCursor(el, offset)
+      expect(getContentEditableCursor(el)).toBe(offset)
+    }
+    expect(getContentEditablePlainText(el)).toBe('A\u2063@图1\u2064B')
+  })
+
   it('marks only mentions intersecting the selection as selected', () => {
     const el = document.createElement('div')
     el.contentEditable = 'true'

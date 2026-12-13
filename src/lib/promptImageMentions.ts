@@ -1,4 +1,5 @@
-import type { ImageComment, InputImage } from '../types'
+import type { ImageComment, InputImage, Language } from '../types'
+import { getLanguage } from '../i18n'
 
 const MENTION_START = '\u2063'
 const MENTION_END = '\u2064'
@@ -15,6 +16,23 @@ export interface AtImageQuery {
 
 export function getImageMentionLabel(index: number) {
   return `@图${index + 1}`
+}
+
+export function formatMentionDisplayLabel(text: string, language: Language = 'zh-CN') {
+  if (language === 'zh-CN') return text
+  const commentMatch = /^@图(\d+) 评论$/.exec(text)
+  if (commentMatch) return `@Image ${commentMatch[1]} notes`
+  const imageMatch = /^@图(\d+)$/.exec(text)
+  if (imageMatch) return `@Image ${imageMatch[1]}`
+  const agentMatch = /^@(?:第)?(\d+)轮图(\d+)$/.exec(text)
+  if (agentMatch) return `@Turn ${agentMatch[1]} Image ${agentMatch[2]}`
+  return text
+}
+
+/** 将含内部提及标记的文本转为当前语言的可见纯文本，供剪贴板复制等场景使用 */
+export function formatPromptMentionsForDisplay(prompt: string, language: Language = 'zh-CN') {
+  const replaced = prompt.replace(SELECTED_MENTION_RE, (_, label: string) => formatMentionDisplayLabel(label, language))
+  return stripImageMentionMarkers(replaced)
 }
 
 export function getSelectedImageMentionLabel(index: number) {
@@ -72,8 +90,8 @@ export function imageMentionMatches(query: string, index: number) {
   if (!normalized) return true
 
   const oneBasedIndex = String(index + 1)
-  const label = `图${oneBasedIndex}`
-  return oneBasedIndex.includes(normalized) || label.toLowerCase().includes(normalized)
+  const candidates = [oneBasedIndex, `图${oneBasedIndex}`, `image ${oneBasedIndex}`, `image${oneBasedIndex}`, `img${oneBasedIndex}`, `img ${oneBasedIndex}`]
+  return candidates.some((candidate) => candidate.includes(normalized))
 }
 
 export function insertImageMentionAtVisibleRange(prompt: string, start: number, cursor: number, imageIndex: number) {
@@ -112,7 +130,7 @@ export function remapImageMentionsForOrder(
     .replace(SELECTED_IMAGE_MENTION_RE, (text, n) => {
       const nextIndex = getNextIndex(n)
       if (nextIndex == null) return text
-      return nextIndex >= 0 ? getSelectedImageMentionLabel(nextIndex) : '@已移除图片'
+      return nextIndex >= 0 ? getSelectedImageMentionLabel(nextIndex) : (getLanguage() === 'en' ? '@Removed image' : '@已移除图片')
     })
 }
 

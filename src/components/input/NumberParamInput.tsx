@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { DEFAULT_PARAMS } from '../../types'
 import type { resolveImageSpec } from '../../domain/image'
 import { useStore } from '../../store'
@@ -7,6 +7,7 @@ import { useStore } from '../../store'
 type NumberField = 'n' | 'output_compression' | 'frame_count' | 'frame_duration_ms'
 
 export function useNumberParam(spec: ReturnType<typeof resolveImageSpec>, field: NumberField, auto = false) {
+  useLanguage()
   const saved = spec.params[field]
   const control = spec.controls[field]
   const savedText = auto ? 'auto' : String(saved ?? '')

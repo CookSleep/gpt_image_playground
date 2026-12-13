@@ -3,7 +3,7 @@ import type { FontMode } from '../../types'
 import { buildFontStack, getFontLabel, resolveFont, resolveSlotFont, type FontSlot, type ResolvedFont } from '../../lib/fonts'
 import Select from '../Select'
 import { SETTING_SELECT_SM_CLASS } from './settingFields'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 interface FontSettingFieldProps {
   slot: FontSlot
@@ -41,6 +41,7 @@ function loadLocalFamilies() {
 }
 
 export default function FontSettingField({ slot, label, description, mode, name, onChange }: FontSettingFieldProps) {
+  useLanguage()
   const [nameInput, setNameInput] = useState(name)
   const [localFamilies, setLocalFamilies] = useState<string[]>([])
   const [listOpen, setListOpen] = useState(false)
@@ -87,7 +88,7 @@ export default function FontSettingField({ slot, label, description, mode, name,
     <div className="block">
       <div className="mb-1 flex items-center justify-between gap-3">
         <span className="block text-sm text-fg-secondary">{label}</span>
-        <div className="w-28 shrink-0">
+        <div className="w-40 shrink-0">
           <Select
             value={mode !== 'custom' && mode === deployFont.source ? 'default' : mode}
             onChange={(val) => onChange(val as FontMode, name)}

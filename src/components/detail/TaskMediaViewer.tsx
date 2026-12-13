@@ -7,7 +7,7 @@ import type { getTaskLifecycle, getTaskOutputSlots } from '../../lib/taskState'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
 import { CodeIcon, CopyIcon, DownloadIcon, ExclamationIcon, HistoryIcon, LinkIcon, RefreshIcon, SpinnerIcon, TrashIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
-import { t, translateMessage } from '../../lib/i18n'
+import { t, translateMessage, useLanguage } from '../../lib/i18n'
 
 interface PaginationProps {
   imageIndex: number
@@ -58,6 +58,7 @@ export default function TaskMediaViewer({
   task, phase, outputSlots, imageIndex, setImageIndex, previewSrc, imageRatio,
   imageSize, duration, rawImageUrls, onShowUrls, onShowResponse,
 }: TaskMediaViewerProps) {
+  useLanguage()
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
   const setLightboxImageId = useStore((s) => s.setLightboxImageId)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
@@ -102,7 +103,7 @@ export default function TaskMediaViewer({
   }
 
   const handleCopyError = async () => {
-    const errorText = task.error || t('taskMediaViewer.generationFailed')
+    const errorText = task.error ? translateMessage(task.error) : t('taskMediaViewer.generationFailed')
     try {
       await copyTextToClipboard(errorText)
       showToast(t('common.errorDetailsCopied'), 'success')
@@ -133,7 +134,7 @@ export default function TaskMediaViewer({
       const result = zipDownloadRoutes.includes(route)
         ? await downloadImageEntriesAsZip(getImageZipEntries(ids, fileNameBase), fileNameBase)
         : await downloadImageIds(ids, fileNameBase)
-      notifyDownloadResult(result, showToast, partial ? (n) => t('taskMediaViewer.downloadedIntermediateImages', { n }) : undefined)
+      notifyDownloadResult(result, showToast, partial ? (n) => t('taskMediaViewer.downloadedIntermediateImages', { count: n }) : undefined)
     } catch (err) {
       console.error(err)
       showToast(getDownloadErrorMessage(err), 'error')

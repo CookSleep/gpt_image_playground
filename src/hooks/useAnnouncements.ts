@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Announcement, AnnouncementContext } from '../lib/announcements'
-import { detectOs, filterAnnouncements, parseAnnouncements, parseDismissedAnnouncements } from '../lib/announcements'
+import { detectOs, filterAnnouncements, localizeAnnouncement, parseAnnouncements, parseDismissedAnnouncements } from '../lib/announcements'
+import { getLanguage, useLanguage } from '../lib/i18n'
 import { readLocal, writeLocal } from '../lib/localRecord'
 import { isTauri } from '../lib/platform'
 import { countSuccessfulOutputImages, isAgentTask, useStore } from '../store'
@@ -16,7 +17,7 @@ function getContext(): AnnouncementContext {
   return {
     platform: isTauri ? 'client' : 'web',
     os: detectOs(nav.userAgent, nav.userAgentData?.platform, nav.maxTouchPoints),
-    language: nav.language,
+    language: getLanguage(),
     version: __APP_VERSION__,
     // 与赞助提示同一口径，直接用已加载到内存的任务列表计算
     imageCount: countSuccessfulOutputImages(tasks),
@@ -30,6 +31,7 @@ let loaded = false
 
 /** 任务加载完成（ready）后读取一次公告，返回待显示的未读公告和标记已读的方法；读取失败时静默 */
 export function useAnnouncements(ready: boolean) {
+  const language = useLanguage()
   const [list, setList] = useState<Announcement[]>([])
   const [dismissed, setDismissed] = useState(() => parseDismissedAnnouncements(readLocal(DISMISSED_KEY)))
 
@@ -50,7 +52,9 @@ export function useAnnouncements(ready: boolean) {
     })()
   }, [ready])
 
-  const pending = list.filter((item) => !dismissed.includes(item.id))
+  const pending = list
+    .filter((item) => !dismissed.includes(item.id))
+    .map((item) => localizeAnnouncement(item, language))
   const dismiss = (ids: string[]) => {
     const next = [...dismissed, ...ids]
     writeLocal(DISMISSED_KEY, JSON.stringify(next))

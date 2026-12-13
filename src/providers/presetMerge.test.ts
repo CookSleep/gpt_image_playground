@@ -433,6 +433,7 @@ describe('mergeImportedSettings', () => {
   it('imports portable preferences when importPreferences is enabled even if local profiles already exist', () => {
     const current = normalizeSettings({
       colorMode: 'light',
+      language: 'en',
       enterSubmit: false,
       saveLocationMode: 'default',
       writeLogFile: false,
@@ -441,6 +442,7 @@ describe('mergeImportedSettings', () => {
     })
     const backup = normalizeSettings({
       colorMode: 'dark',
+      language: 'zh-CN',
       enterSubmit: true,
       agentWebSearch: true,
       saveLocationMode: 'ask',
@@ -451,11 +453,37 @@ describe('mergeImportedSettings', () => {
 
     const merged = mergeImportedSettings(current, backup, { preserveInternalIds: true, importPreferences: true })
     expect(merged.colorMode).toBe('dark')
+    expect(merged.language).toBe('zh-CN')
     expect(merged.enterSubmit).toBe(true)
     expect(merged.agentWebSearch).toBe(true)
     expect(merged.saveLocationMode).toBe('default')
     expect(merged.writeLogFile).toBe(false)
     expect(merged.profiles.map((p) => p.id)).toEqual(['local-1', 'backup-1'])
+
+    // 导入不含 language 的旧版备份时，无论本地是否已有自定义配置，都保留本机当前语言
+    const legacyBackup = {
+      colorMode: 'dark' as const,
+      profiles: [createDefaultOpenAIProfile({ id: 'legacy-1', apiKey: 'sk-legacy' })],
+      activeProfileId: 'legacy-1',
+    }
+    const mergedLegacyWithLocal = mergeImportedSettings(current, legacyBackup, { preserveInternalIds: true, importPreferences: true })
+    expect(mergedLegacyWithLocal.colorMode).toBe('dark')
+    expect(mergedLegacyWithLocal.language).toBe('en')
+
+    const freshLocal = normalizeSettings({ ...DEFAULT_SETTINGS, language: 'en', colorMode: 'light' })
+    const mergedLegacyOnDefault = mergeImportedSettings(freshLocal, legacyBackup, { preserveInternalIds: true, importPreferences: true })
+    expect(mergedLegacyOnDefault.colorMode).toBe('dark')
+    expect(mergedLegacyOnDefault.language).toBe('en')
+
+    // 未启用偏好导入时，无论本地是否为初始默认配置，都不覆盖本机 language 与其他偏好
+    const withoutPrefsWithLocal = mergeImportedSettings(current, backup, { preserveInternalIds: true, importPreferences: false })
+    expect(withoutPrefsWithLocal.language).toBe('en')
+    expect(withoutPrefsWithLocal.colorMode).toBe('light')
+
+    const withoutPrefsOnDefault = mergeImportedSettings(freshLocal, backup, { preserveInternalIds: true, importPreferences: false })
+    expect(withoutPrefsOnDefault.language).toBe('en')
+    expect(withoutPrefsOnDefault.colorMode).toBe('light')
+    expect(withoutPrefsOnDefault.profiles.map((p) => p.id)).toEqual(['backup-1'])
   })
 
   it('连接相同但能力规则不同的自定义服务商可分别导入', () => {

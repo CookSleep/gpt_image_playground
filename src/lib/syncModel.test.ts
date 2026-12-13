@@ -163,10 +163,15 @@ describe('syncModel', () => {
     ].sort()
     expect(combined).toEqual(schemaKeys)
 
-    const prefs = extractSyncSettingsPreferences(DEFAULT_SETTINGS)
+    expect(APP_SETTINGS_SCOPE.language).toBe('sync')
+    expect(SYNC_PREFERENCE_SETTING_KEYS).toContain('language')
+    expect(LOCAL_ONLY_SETTING_KEYS).not.toContain('language')
+
+    const prefs = extractSyncSettingsPreferences({ ...DEFAULT_SETTINGS, language: 'en' })
     for (const key of SYNC_PREFERENCE_SETTING_KEYS) {
       expect(prefs).toHaveProperty(key)
     }
+    expect(prefs.language).toBe('en')
     expect(prefs.profileOrder).toEqual(DEFAULT_SETTINGS.profiles.map((p) => p.id))
     for (const key of [...LOCAL_ONLY_SETTING_KEYS, ...LEGACY_ACTIVE_PROFILE_SETTING_KEYS, ...entityKeys]) {
       expect(prefs).not.toHaveProperty(key)

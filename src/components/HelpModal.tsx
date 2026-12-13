@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { t } from '../lib/i18n'
+import { Trans } from 'react-i18next'
+import { i18n, t, useLanguage } from '../lib/i18n'
 import type { AppMode } from '../types'
 import { useDialogLayer } from '../hooks/useDialogLayer'
 import { isTauri } from '../lib/platform'
@@ -23,10 +24,38 @@ function useIsMobile() {
 }
 
 export default function HelpModal({ appMode, isFavoriteCollectionOverview = false, onClose }: HelpModalProps) {
+  useLanguage()
   const isMobile = useIsMobile()
   const isAgentMode = appMode === 'agent'
   const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
   const layer = useDialogLayer(onClose, 'app-dialogs', hasDialogRoot)
+
+  const taskBatchActionsContent = (
+    <p>
+      <Trans
+        i18n={i18n}
+        i18nKey="helpModal.taskBatchActionsGuide"
+        components={{
+          clear: <strong className="text-fg-muted font-medium" />,
+          all: <strong className="text-tone-blue font-medium" />,
+          invert: <strong className="text-tone-purple font-medium" />,
+          collections: <strong className="text-tone-yellow font-medium" />,
+          download: <strong className="text-tone-green font-medium" />,
+          delete: <strong className="text-tone-red font-medium" />,
+        }}
+      />
+    </p>
+  )
+  const ctrlClickToggleContent = (
+    <Trans
+      i18n={i18n}
+      i18nKey="helpModal.ctrlClickToggleGuide"
+      components={{
+        ctrl: <kbd className="kbd-key" />,
+        cmd: <kbd className="kbd-key" />,
+      }}
+    />
+  )
 
   const content = (
     <div
@@ -61,9 +90,30 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
               <section>
                 <div className="space-y-4">
                   <ul className="list-disc pl-4 space-y-2">
-                    <li>{t('helpModal.nativeModeUsesTheResponsesApiTo')}<strong className="font-semibold">{t('helpModal.settingsAgent')}</strong>{t('helpModal.andSwitchTheIndependentApiConfigurationTo')}<strong className="font-semibold">{t('helpModal.hybrid')}</strong>{t('helpModal.modeATextModelCanThenDrive')}</li>
-                    <li>{t('helpModal.toLetAgentSearchTheWebAnd')}<strong className="font-semibold">{t('helpModal.settingsAgent')}</strong>{t('helpModal.andEnableWebSearchYourModelAnd')}</li>
-                    <li>{t('helpModal.enter')}<strong className="text-tone-blue font-medium">@</strong>{t('helpModal.toReferenceImagesYouAddedOrGenerated')}</li>
+                    <li>
+                      <Trans
+                        i18n={i18n}
+                        i18nKey="helpModal.agentNativeAndHybridGuide"
+                        components={{
+                          settings: <strong className="font-semibold" />,
+                          hybrid: <strong className="font-semibold" />,
+                        }}
+                      />
+                    </li>
+                    <li>
+                      <Trans
+                        i18n={i18n}
+                        i18nKey="helpModal.agentWebSearchGuide"
+                        components={{ settings: <strong className="font-semibold" /> }}
+                      />
+                    </li>
+                    <li>
+                      <Trans
+                        i18n={i18n}
+                        i18nKey="helpModal.agentMentionGuide"
+                        components={{ at: <strong className="text-tone-blue font-medium" /> }}
+                      />
+                    </li>
                     <li>{t('helpModal.afterResendingOrEditingAMessageSwitch')}</li>
                     <li>{t('helpModal.generatedImagesAppearInTheGalleryBy')}</li>
                   </ul>
@@ -81,11 +131,23 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                 </h4>
                 <div className="space-y-4">
                   {isMobile ? (
-                    <p>{t('helpModal.onACollectionCard')}<strong className="text-tone-blue font-medium">{t('helpModal.swipeLeftOrRight')}</strong>{t('helpModal.toSelectOrDeselectIt')}</p>
+                    <p>
+                      <Trans
+                        i18n={i18n}
+                        i18nKey="helpModal.collectionCardSwipeGuide"
+                        components={{ accent: <strong className="text-tone-blue font-medium" /> }}
+                      />
+                    </p>
                   ) : (
                     <ul className="list-disc pl-4 space-y-2">
-                      <li>{t('helpModal.inABlankArea')}<strong className="text-tone-blue font-medium">{t('helpModal.dragASelectionBox')}</strong>{t('helpModal.aroundTheCollectionCards')}</li>
-                      <li>{t('helpModal.hold')}<kbd className="kbd-key">{t('common.controlKey')}</kbd>{t('common.or')}<kbd className="kbd-key">⌘</kbd>{t('helpModal.andClickACardToToggleSelection')}</li>
+                      <li>
+                        <Trans
+                          i18n={i18n}
+                          i18nKey="helpModal.collectionDragBoxGuide"
+                          components={{ accent: <strong className="text-tone-blue font-medium" /> }}
+                        />
+                      </li>
+                      <li>{ctrlClickToggleContent}</li>
                       <li>{t('helpModal.drawingAnotherBoxAroundSelectedCardsDeselects')}</li>
                       <li>{t('helpModal.clickTheBlankAreaOutsideTheCards')}</li>
                     </ul>
@@ -98,7 +160,19 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                   {t('helpModal.batchActions')}
                 </h4>
                 <div className="space-y-4">
-                  <p>{t('helpModal.selectOneOrMoreCollectionsToOpen')}<strong className="text-fg-muted font-medium">{t('common.clearSelection')}</strong>{t('common.separator')}<strong className="text-tone-blue font-medium">{t('common.selectAllCollections')}</strong>{t('common.separator')}<strong className="text-tone-purple font-medium">{t('common.invertCollectionSelection')}</strong>{t('common.separator')}<strong className="text-tone-green font-medium">{t('common.downloadSelected')}</strong>{t('helpModal.and')}<strong className="text-tone-red font-medium">{t('common.deleteSelected')}</strong>{t('common.separator2')}</p>
+                  <p>
+                    <Trans
+                      i18n={i18n}
+                      i18nKey="helpModal.collectionBatchActionsGuide"
+                      components={{
+                        clear: <strong className="text-fg-muted font-medium" />,
+                        all: <strong className="text-tone-blue font-medium" />,
+                        invert: <strong className="text-tone-purple font-medium" />,
+                        download: <strong className="text-tone-green font-medium" />,
+                        delete: <strong className="text-tone-red font-medium" />,
+                      }}
+                    />
+                  </p>
                 </div>
               </section>
             </>
@@ -112,7 +186,13 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                   {t('helpModal.selectMultipleTasks')}
                 </h4>
                 <div className="space-y-4">
-                  <p>{t('helpModal.onATaskCard')}<strong className="text-tone-blue font-medium">{t('helpModal.swipeLeftOrRight')}</strong>{t('helpModal.toSelectOrDeselectIt')}</p>
+                  <p>
+                    <Trans
+                      i18n={i18n}
+                      i18nKey="helpModal.taskCardSwipeGuide"
+                      components={{ accent: <strong className="text-tone-blue font-medium" /> }}
+                    />
+                  </p>
                 </div>
               </section>
               <section>
@@ -121,7 +201,7 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                   {t('helpModal.batchActions')}
                 </h4>
                 <div className="space-y-4">
-                  <p>{t('helpModal.selectOneOrMoreTasksToOpen')}<strong className="text-fg-muted font-medium">{t('common.clearSelection')}</strong>{t('common.separator')}<strong className="text-tone-blue font-medium">{t('common.selectAllTasks')}</strong>{t('common.separator')}<strong className="text-tone-purple font-medium">{t('common.invertTaskSelection')}</strong>{t('common.separator')}<strong className="text-tone-yellow font-medium">{t('common.editCollections')}</strong>{t('common.separator')}<strong className="text-tone-green font-medium">{t('common.downloadSelected')}</strong>{t('helpModal.and')}<strong className="text-tone-red font-medium">{t('common.deleteSelected')}</strong>{t('common.separator2')}</p>
+                  {taskBatchActionsContent}
                 </div>
               </section>
             </>
@@ -136,8 +216,14 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                 </h4>
                 <div className="space-y-4">
                   <ul className="list-disc pl-4 space-y-2">
-                    <li>{t('helpModal.inABlankArea')}<strong className="text-tone-blue font-medium">{t('helpModal.dragASelectionBox')}</strong>{t('common.separator2')}</li>
-                    <li>{t('helpModal.hold')}<kbd className="kbd-key">{t('common.controlKey')}</kbd>{t('common.or')}<kbd className="kbd-key">⌘</kbd>{t('helpModal.andClickACardToToggleSelection')}</li>
+                    <li>
+                      <Trans
+                        i18n={i18n}
+                        i18nKey="helpModal.taskDragBoxGuide"
+                        components={{ accent: <strong className="text-tone-blue font-medium" /> }}
+                      />
+                    </li>
+                    <li>{ctrlClickToggleContent}</li>
                     <li>{t('helpModal.drawingAnotherBoxAroundSelectedCardsDeselects')}</li>
                     <li>{t('helpModal.clickTheBlankAreaOutsideTheCards')}</li>
                   </ul>
@@ -149,7 +235,7 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                   {t('helpModal.batchActions')}
                 </h4>
                 <div className="space-y-4">
-                  <p>{t('helpModal.selectOneOrMoreTasksToOpen')}<strong className="text-fg-muted font-medium">{t('common.clearSelection')}</strong>{t('common.separator')}<strong className="text-tone-blue font-medium">{t('common.selectAllTasks')}</strong>{t('common.separator')}<strong className="text-tone-purple font-medium">{t('common.invertTaskSelection')}</strong>{t('common.separator')}<strong className="text-tone-yellow font-medium">{t('common.editCollections')}</strong>{t('common.separator')}<strong className="text-tone-green font-medium">{t('common.downloadSelected')}</strong>{t('helpModal.and')}<strong className="text-tone-red font-medium">{t('common.deleteSelected')}</strong>{t('common.separator2')}</p>
+                  {taskBatchActionsContent}
                 </div>
               </section>
             </>
@@ -161,8 +247,20 @@ export default function HelpModal({ appMode, isFavoriteCollectionOverview = fals
                 {t('helpModal.importConfigurationLinks')}
               </h4>
               <ul className="list-disc pl-4 space-y-2">
-                <li>{t('helpModal.fromTheBrowserOrAnotherApp')}<strong className="text-tone-blue font-medium">{t('helpModal.copyTheImportLink')}</strong>{t('helpModal.andReturnToTheClientConfirmThe')}</li>
-                <li>{t('helpModal.clickALinkThatStartsWith')}<code className="inline-code text-[0.85em]">gpt-image-playground://</code>{t('helpModal.toOpenTheClientAndConfirmThe')}</li>
+                <li>
+                  <Trans
+                    i18n={i18n}
+                    i18nKey="helpModal.importLinkClipboardGuide"
+                    components={{ accent: <strong className="text-tone-blue font-medium" /> }}
+                  />
+                </li>
+                <li>
+                  <Trans
+                    i18n={i18n}
+                    i18nKey="helpModal.importLinkProtocolGuide"
+                    components={{ code: <code className="inline-code text-[0.85em]" /> }}
+                  />
+                </li>
               </ul>
             </section>
           )}

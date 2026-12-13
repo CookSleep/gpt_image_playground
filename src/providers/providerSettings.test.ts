@@ -167,6 +167,15 @@ describe('normalizeSettings', () => {
     expect(normalizeSettings({ colorMode: 'bogus' }).colorMode).toBe('system')
   })
 
+  it('defaults language to auto and drops invalid values', () => {
+    expect(DEFAULT_SETTINGS.language).toBe('auto')
+    expect(normalizeSettings({}).language).toBe('auto')
+    expect(normalizeSettings({ language: 'zh-CN' }).language).toBe('zh-CN')
+    expect(normalizeSettings({ language: 'en' }).language).toBe('en')
+    expect(normalizeSettings({ language: 'auto' }).language).toBe('auto')
+    expect(normalizeSettings({ language: 'ja-JP' }).language).toBe('auto')
+  })
+
   it('defaults font settings to following the deployment for old data', () => {
     const settings = normalizeSettings({ enterSubmit: true })
 

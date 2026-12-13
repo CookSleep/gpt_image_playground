@@ -8,14 +8,14 @@ import { isRecord } from '../../lib/isRecord'
 import { isTauri } from '../../lib/platform'
 import { getPresetProfileIds, isPresetConfigOnlyEnabled, isPresetProviderLocked } from '../../lib/presetConfig'
 import { buildCustomProvider } from '../../lib/settingsActions'
-import { CUSTOM_PROVIDER_LLM_PROMPT, DEFAULT_CUSTOM_PROVIDER_JSON, serializeCustomProviderManifest } from '../../lib/settingsCustomProvider'
+import { getCustomProviderLlmPrompt, getDefaultCustomProviderJson, serializeCustomProviderManifest } from '../../lib/settingsCustomProvider'
 import { findEquivalentApiProfile, importCustomProviderSettingsFromJson, mergeImportedSettings } from '../../providers/presetMerge'
 import { isPristineNewOpenAIProfile, switchApiProfileProvider } from '../../providers/profileConfig'
 import { useStore } from '../../store'
 import { normalizeSettings } from '../../store/settingsSchema'
 import { CloseIcon, LinkIcon, SpinnerIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { createSettingsErrorDialog } from '../../lib/settingsMessages'
 
 interface CustomProviderModalProps {
@@ -43,10 +43,11 @@ function getImportedProfileFromMergedSettings(
 export default function CustomProviderModal({
   draft, activeProfile, provider, commitSettings, onImportSettings, onClose,
 }: CustomProviderModalProps) {
+  const language = useLanguage()
   const restorePresetProvider = useStore((s) => s.restorePresetProvider)
   const showToast = useStore((s) => s.showToast)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
-  const [json, setJson] = useState(() => provider ? serializeCustomProviderManifest(provider) : DEFAULT_CUSTOM_PROVIDER_JSON)
+  const [json, setJson] = useState(() => provider ? serializeCustomProviderManifest(provider) : getDefaultCustomProviderJson(language))
   const [isImportingJson, setIsImportingJson] = useState(false)
   const editingCustomProviderId = provider?.id ?? null
 
@@ -83,7 +84,7 @@ export default function CustomProviderModal({
 
   const copyCustomProviderLlmPrompt = async () => {
     try {
-      await copyTextToClipboard(CUSTOM_PROVIDER_LLM_PROMPT)
+      await copyTextToClipboard(getCustomProviderLlmPrompt(language))
       showToast(t('customProviderModal.promptCopied'), 'success')
     } catch (err) {
       showToast(getClipboardFailureMessage(t('customProviderModal.couldNotCopyThePrompt'), err), 'error')

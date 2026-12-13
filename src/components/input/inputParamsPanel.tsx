@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
-import { t, translateMessage } from '../../lib/i18n'
+import { t, translateMessage, useLanguage } from '../../lib/i18n'
 import { formatBackgroundLabel } from '../../lib/paramDisplay'
 import type { ApiProfile, BatchPromptMode, TaskParams } from '../../types'
 import { stopBatchPrompts, useStore } from '../../store'
@@ -126,6 +126,7 @@ export default function InputParamsPanel({
   spec, activeProfile, modelGroups, getModelUnsupportedReason, canSwitchProfile, onModelChange, onOpenSettings,
   autoSizeReason, onOpenSizePicker, showBatch, batchEnabled, batchPromptCount,
 }: Props) {
+  useLanguage()
   const params = spec.params
   const parameterControls = spec.controls
   const valueReason = spec.output.valueReason
@@ -589,18 +590,18 @@ export default function InputParamsPanel({
               )}
               {batchMode === 'concurrent' && !batchConcurrencyLimited && (
                 <p className="rounded-lg bg-amber-500/[0.1] px-2.5 py-2 text-[11px] leading-relaxed text-amber-700 dark:bg-amber-500/[0.14] dark:text-amber-400/90">
-                  {t('inputParamsPanel.withNoLimitAllRequestsRunIn')}{isTauri ? t('inputParamsPanel.client') : t('inputParamsPanel.browser')}{t('inputParamsPanel.andMayTriggerProviderRateLimits')}
+                  {isTauri ? t('inputParamsPanel.unlimitedConcurrencyWarningDesktop') : t('inputParamsPanel.unlimitedConcurrencyWarningWeb')}
                 </p>
               )}
               <p className="text-[11px] leading-relaxed text-fg-faint">
-                {t('inputParamsPanel.leaveTwoBlankLinesBetweenPromptsCurrent')}{batchPromptCount}{t('inputParamsPanel.referenceImagesAndSettingsApplyToEvery')}
+                {t('inputParamsPanel.batchPromptFormatHint', { count: batchPromptCount })}
               </p>
             </>
           )}
           {batchProgress && (
             <div className={ROW_CLASS}>
               <span className={ROW_LABEL_CLASS}>
-                {t('inputParamsPanel.completed')}{batchProgress.finished} / {batchProgress.total}
+                {t('inputParamsPanel.completedProgress', { finished: batchProgress.finished, total: batchProgress.total })}
               </span>
               <button
                 type="button"

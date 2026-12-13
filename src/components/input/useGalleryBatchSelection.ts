@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { deleteFavoriteCollection, removeMultipleTasks, taskMatchesFilterStatus, taskMatchesSearchQuery, useStore } from '../../store'
 import { ALL_FAVORITES_COLLECTION_ID, getFavoriteCollectionDisplayName, getTaskFavoriteCollectionIds } from '../../lib/favoriteState'
 import { useVisibleTasks } from '../../hooks/usePrivacyMode'
@@ -9,6 +9,7 @@ import { isTauri } from '../../lib/platform'
 import { getCollectionTasks, type CollectionCard } from '../favorites/favoriteUtils'
 
 export function useGalleryBatchSelection() {
+  const language = useLanguage()
   const zipDownloadRoutes = useStore((s) => s.settings.zipDownloadRoutes)
   const showToast = useStore((s) => s.showToast)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
@@ -59,7 +60,7 @@ export function useGalleryBatchSelection() {
         tasks: getCollectionTasks(collection.id, tasks, defaultFavoriteCollectionId),
       })),
     ]
-  }, [allFavoritesName, defaultFavoriteCollectionId, favoriteCollections, tasks])
+  }, [allFavoritesName, defaultFavoriteCollectionId, favoriteCollections, language, tasks])
 
   const filteredFavoriteCollectionCards = useMemo(() => {
     if (!searchQuery.trim()) return favoriteCollectionCards
@@ -179,7 +180,10 @@ export function useGalleryBatchSelection() {
           { successCount, failCount, location, error },
           showToast,
           useZipDownload && downloadedCollectionCount > 1
-            ? t('galleryBatchSelection.downloadedZipFileSWithImageS', { downloadedCollectionCount, successCount })
+            ? t('galleryBatchSelection.downloadedZipFilesWithImages', {
+                zips: t('galleryBatchSelection.zipFileCount', { count: downloadedCollectionCount }),
+                images: t('galleryBatchSelection.imageCount', { count: successCount }),
+              })
             : t('galleryBatchSelection.downloadedImages', { successCount }),
         )
       }

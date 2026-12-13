@@ -1,5 +1,6 @@
 import type { ApiProfile, AppSettings, CustomProviderDefinition, PresetAgentConfig, PresetConfig } from '../types'
 import { hasSameProfileTarget } from '../lib/defaultApiUrl'
+import { t } from '../i18n'
 import { isRecord } from '../lib/isRecord'
 import {
   LOCAL_ONLY_SETTING_KEYS,
@@ -68,16 +69,14 @@ export function mergeImportedSettings(
   }
 
   if (!options.keepInitialProfile && hasOnlyDefaultProfiles(current)) {
-    return options.importPreferences
-      ? normalizeSettings({
-          ...current,
-          ...pickPresentPreferences(rawImported, imported),
-          customProviders: imported.customProviders,
-          profiles: imported.profiles,
-          activeProfileId: imported.activeProfileId,
-          ...pickSettingFields(current, LOCAL_ONLY_SETTING_KEYS),
-        })
-      : imported
+    return normalizeSettings({
+      ...current,
+      ...(options.importPreferences ? pickPresentPreferences(rawImported, imported) : {}),
+      customProviders: imported.customProviders,
+      profiles: imported.profiles,
+      activeProfileId: imported.activeProfileId,
+      ...pickSettingFields(current, LOCAL_ONLY_SETTING_KEYS),
+    })
   }
 
   const { providers: customProviders, providerIdMap } = mergeImportedCustomProviders(current.customProviders, imported.customProviders)
@@ -191,7 +190,7 @@ export function mergePresetImportedSettings(
     const matched = currentProvidersById.get(provider.id)
     const previous = previousProvidersById.get(provider.id)
     if (matched && !previous && options.previousPresetConfig && JSON.stringify(matched) !== JSON.stringify(provider)) {
-      throw new Error(`预置服务商 ID「${provider.id}」已被本地服务商使用，请修改预置服务商 ID 及其引用`)
+      throw new Error(t('settingsMessages.presetProviderIdConflict', { providerId: provider.id }))
     }
     if (!matched || options.lockPresetParams) return provider
     if (!previous || JSON.stringify(provider) === JSON.stringify(previous)) return matched

@@ -82,6 +82,20 @@ it.each<[ApiMode, string, string, boolean]>([
   expect(html.includes('>请求中间步骤图像数<')).toBe(true)
 })
 
+it('renders repeated inline code tags in Trans descriptions without empty elements', () => {
+  const draft = normalizeSettings({ profiles: [{ provider: 'openai', apiMode: 'responses', model: 'gpt-6.2-sol' }] })
+  const html = renderToStaticMarkup(<ApiSettingsTab
+    draft={draft} activeProfile={draft.profiles[0]} activeProfileLocked={false} adapter={builtinAdapters.get('openai')!}
+    proxy={{ available: false, locked: false, checked: false }} updateActiveProfile={vi.fn()} commitSettings={vi.fn()}
+    onEditProvider={vi.fn()} onOpenModelList={vi.fn()} onCopyImportUrl={vi.fn()}
+  />)
+  expect(html).toContain('<code class="rounded bg-fill px-1 py-0.5">?apiUrl=</code>')
+  expect(html).toContain('<code class="rounded bg-fill px-1 py-0.5">?reasoningEffort=</code>')
+  expect(html).toContain('<code class="rounded bg-fill px-1 py-0.5">?imageGenerationModel=</code>')
+  expect(html).not.toContain('<code></code>')
+  expect(html).not.toContain('<code class="rounded bg-fill px-1 py-0.5"></code>')
+})
+
 it('Google 与含 Gemini 文本模型的配置展示流式传输（无 partial_images）与推理强度', () => {
   const googleImage = normalizeSettings({ profiles: [{ provider: 'google', timeout: 120, model: 'gemini-nano-banana-2.1' }] })
   const imageHtml = renderToStaticMarkup(<ApiSettingsTab

@@ -1,5 +1,5 @@
 import { useRef, useEffect, useCallback, useState, useMemo, useLayoutEffect } from 'react'
-import { t, translateMessage } from '../lib/i18n'
+import { t, translateMessage, useLanguage } from '../lib/i18n'
 import { useStore, submitTask, submitAgentMessage, stopAgentResponse } from '../store'
 import { getInputImageProfile, isAgentTextModel, resolveImageSpec } from '../domain/image'
 import { createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile } from '../store/settingsSchema'
@@ -30,6 +30,7 @@ function useIsMobile() {
 }
 
 export default function InputBar() {
+  useLanguage()
   const prompt = useStore((s) => s.prompt)
   const appMode = useStore((s) => s.appMode)
   const inputImages = useStore((s) => s.inputImages)
@@ -207,7 +208,7 @@ export default function InputBar() {
   const inputImageLimit = imageSpec.output.inputImageLimit
   const inputLimitHint = inputImageLimit === 0
     ? t('inputBar.outputDoesNotSupportReferenceImagesRemove', { value: params.output_format.toUpperCase() })
-    : t('inputBar.thisModelAcceptsUpToReferenceImages', { inputImageLimit })
+    : t('inputBar.thisModelAcceptsUpToReferenceImages', { count: inputImageLimit })
   const batchEnabled = appMode === 'gallery' && settings.showBatchPrompt && settings.batchPromptEnabled
   // 批量进行中始终在画廊显示入口，以便查看进度和停止
   const showBatch = appMode === 'gallery' && (settings.showBatchPrompt || batchRunning)
@@ -333,16 +334,16 @@ export default function InputBar() {
       </button>
 
       {showUploadMenu && (
-        <div className={`absolute bottom-full ${isMobile ? 'left-0' : 'right-0'} mb-2 w-32 bg-popover rounded-xl shadow-lg border border-line overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-2 duration-200`}>
+        <div className={`absolute bottom-full ${isMobile ? 'left-0' : 'right-0'} mb-2 min-w-32 w-max bg-popover rounded-xl shadow-lg border border-line overflow-hidden z-50 animate-in fade-in slide-in-from-bottom-2 duration-200`}>
           {isMobile && (
             <button
-              className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
+              className="w-full whitespace-nowrap px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
               onClick={() => {
                 setShowUploadMenu(false)
                 cameraInputRef.current?.click()
               }}
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
@@ -350,33 +351,33 @@ export default function InputBar() {
             </button>
           )}
           <button
-            className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
+            className="w-full whitespace-nowrap px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
             onClick={() => {
               setShowUploadMenu(false)
               fileInputRef.current?.click()
             }}
           >
-            <ImportIcon className="w-4 h-4" />
+            <ImportIcon className="w-4 h-4 shrink-0" />
             {t('inputBar.uploadImage')}
           </button>
           <button
-            className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
+            className="w-full whitespace-nowrap px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
             onClick={() => {
               setShowUploadMenu(false)
               setShowAddImageUrls(true)
             }}
           >
-            <LinkIcon className="w-4 h-4" />
+            <LinkIcon className="w-4 h-4 shrink-0" />
             {t('common.addLinks')}
           </button>
           <button
-            className="w-full px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
+            className="w-full whitespace-nowrap px-4 py-3 text-left text-sm text-fg-body hover:bg-fill flex items-center gap-2 transition-colors"
             onClick={() => {
               setShowUploadMenu(false)
               setSketchBoard({ baseImageSrc: null })
             }}
           >
-            <SketchIcon className="w-4 h-4" />
+            <SketchIcon className="w-4 h-4 shrink-0" />
             {t('common.sketchBoard')}
           </button>
         </div>

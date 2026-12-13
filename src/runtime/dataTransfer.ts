@@ -384,14 +384,14 @@ export async function exportData(options: ExportOptions = { exportConfig: true, 
         if (partNumber < plan.length) await new Promise((resolve) => setTimeout(resolve, 150))
       }
       const msg = dir
-        ? t('dataTransfer.exportedZipFilesTo', { planCount: plan.length, path: dir.path })
-        : plan.length > 1 ? t('dataTransfer.downloadingZipFilesIfBlockedAllowMultiple', { planCount: plan.length }) : isTauri ? t('dataTransfer.exportedTo', { savedPath }) : t('dataTransfer.dataExported')
+        ? t('dataTransfer.exportedZipFilesTo', { count: plan.length, path: dir.path })
+        : plan.length > 1 ? t('dataTransfer.downloadingZipFilesIfBlockedAllowMultiple', { count: plan.length }) : isTauri ? t('dataTransfer.exportedTo', { savedPath }) : t('dataTransfer.dataExported')
       useStore.getState().showToast(msg, 'success')
     } catch (e) {
       if (signal.aborted) {
         useStore.getState().showToast(savedParts ? isTauri
-          ? t('dataTransfer.exportCanceledYouCanDeleteTheIncomplete', { savedParts })
-          : t('dataTransfer.exportCanceledYouCanDeleteTheIncomplete2', { savedParts }) : t('dataTransfer.exportCanceled'), 'info')
+          ? t('dataTransfer.exportCanceledYouCanDeleteTheIncomplete', { count: savedParts })
+          : t('dataTransfer.exportCanceledYouCanDeleteTheIncomplete2', { count: savedParts }) : t('dataTransfer.exportCanceled'), 'info')
         return
       }
       console.error('exportData failed', e)
@@ -682,7 +682,7 @@ export async function importData(
 
       let msg = t('dataTransfer.importComplete')
       if (options.importTasks && hasTaskData) {
-        msg = t('dataTransfer.tasksImported', { importedTasksCount: importedTasks.length })
+        msg = t('dataTransfer.tasksImported', { count: importedTasks.length })
       } else if (settingsManifests.length) {
         msg = t('common.configurationImported')
       }

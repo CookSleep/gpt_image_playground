@@ -9,7 +9,7 @@ import { Checkbox } from '../Checkbox'
 import { TooltipButton as FavoriteActionButton } from '../TooltipButton'
 import { CheckIcon, CloseIcon, DragHandleIcon, EditIcon, FavoriteIcon, TrashIcon } from '../icons'
 import { useFavoriteCollectionActions } from './useFavoriteCollectionActions'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 interface FavoriteCollectionSelection {
   checkedIds: string[]
@@ -38,6 +38,7 @@ export function FavoriteCollectionListModal({
   selection,
   onCreated,
 }: FavoriteCollectionListModalProps) {
+  useLanguage()
   const collections = useStore((s) => s.favoriteCollections)
   const defaultFavoriteCollectionId = useStore((s) => s.defaultFavoriteCollectionId)
   const setFavoriteCollections = useStore((s) => s.setFavoriteCollections)

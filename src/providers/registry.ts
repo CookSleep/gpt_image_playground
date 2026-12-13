@@ -1,4 +1,5 @@
 import type { ApiProfile, ApiProvider, AppSettings, BuiltInApiProvider, CustomProviderDefinition, TaskParams } from '../types'
+import { localizeApiProviderLabel, t } from '../lib/i18n'
 import { supportsNativeTransparentBackground } from '../domain/image/modelCatalog'
 import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { callModelCompatImageApi, fetchOpenAICompatModels, fetchXaiModels } from './compatAdapters'
@@ -58,7 +59,7 @@ function customAdapter(provider: CustomProviderDefinition): ProviderAdapter {
     ...customModelCatalog(provider.modelList),
     generate(opts, profile, { output }) {
       const request = output.request
-      if (!request) throw new Error('缺少自定义服务商请求映射')
+      if (!request) throw new Error(t('runtimeErrors.missingCustomProviderRequestMapping'))
       const callSingle = (options: CallApiOptions) => callCustomHttpImageApi(options, profile, request, output)
       return output.concurrent ? callConcurrentImageRequests(opts, callSingle) : callSingle(opts)
     },
@@ -127,7 +128,7 @@ const builtins = {
     fetchModels: (profile, opts) => fetchFalModels(profile, opts.signal, opts.mapping),
     generate: callFalAiImageApi,
     async pollAsyncJob(profile, job, params, signal) {
-      if (!job.endpoint) throw new Error('fal.ai 异步任务缺少端点')
+      if (!job.endpoint) throw new Error(t('runtimeErrors.falAsyncTaskMissingEndpoint'))
       return getFalQueuedImageResult(profile, job.endpoint, job.jobId, params, signal)
     },
   },
@@ -144,7 +145,7 @@ export function findProviderAdapter(settings: Pick<AppSettings, 'customProviders
 
 export function getProviderAdapter(settings: Pick<AppSettings, 'customProviders'>, providerId: ApiProvider): ProviderAdapter {
   const adapter = findProviderAdapter(settings, providerId)
-  if (!adapter) throw new Error(`找不到服务商：${providerId}`)
+  if (!adapter) throw new Error(t('runtimeErrors.providerNotFound', { providerId }))
   return adapter
 }
 
@@ -159,12 +160,12 @@ export async function callImageApi(opts: CallApiOptions): Promise<CallApiResult>
 
 export async function fetchProviderModels(profile: ApiProfile, useProxy: boolean, signal: AbortSignal, mapping?: CustomProviderDefinition['modelList']): Promise<string[]> {
   const adapter = builtinAdapters.get(profile.provider) ?? customModelCatalog(mapping)
-  if (!adapter.fetchModels) throw new Error('自定义服务商尚未配置模型列表映射')
+  if (!adapter.fetchModels) throw new Error(t('settingsMessages.thisCustomProviderHasNoModelList'))
   return adapter.fetchModels(profile, { useProxy, signal, mapping })
 }
 
 export async function pollProviderAsyncJob(settings: Pick<AppSettings, 'customProviders'>, profile: ApiProfile, job: { jobId: string; endpoint?: string }, params: TaskParams, signal?: AbortSignal): Promise<CallApiResult> {
   const adapter = getProviderAdapter(settings, profile.provider)
-  if (!adapter.pollAsyncJob) throw new Error(`${adapter.label} 不支持异步任务恢复`)
+  if (!adapter.pollAsyncJob) throw new Error(t('runtimeErrors.providerDoesNotSupportAsyncRecovery', { provider: localizeApiProviderLabel(profile.provider, adapter.label) }))
   return adapter.pollAsyncJob(profile, job, params, signal)
 }

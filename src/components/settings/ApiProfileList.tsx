@@ -11,7 +11,7 @@ import { normalizeSettings } from '../../store/settingsSchema'
 import { reorderById, useVerticalDragReorder } from '../../hooks/useVerticalDragReorder'
 import { ChevronDownIcon, CopyIcon, DragHandleIcon, LinkIcon, PlusIcon, TrashIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 interface ApiProfileListProps {
   draft: AppSettings
@@ -21,6 +21,7 @@ interface ApiProfileListProps {
 }
 
 export default function ApiProfileList({ draft, activeProfile, commitSettings, onCopyImportUrl }: ApiProfileListProps) {
+  useLanguage()
   const dismissPresetProfile = useStore((s) => s.dismissPresetProfile)
   const reusedTaskApiProfileId = useStore((s) => s.reusedTaskApiProfileId)
   const setReusedTaskApiProfile = useStore((s) => s.setReusedTaskApiProfile)
@@ -94,7 +95,7 @@ export default function ApiProfileList({ draft, activeProfile, commitSettings, o
       ...activeProfile,
       id: newId(activeProfile.provider === 'openai' ? 'openai' : 'profile'),
       isDefault: undefined,
-      name: `${activeProfile.name}（复制）`,
+      name: t('apiProfileList.copiedProfileName', { name: activeProfileName }),
     })
   }
 

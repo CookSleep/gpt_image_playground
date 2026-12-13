@@ -54,7 +54,7 @@ export function notifyDownloadResult(
   }
   const msg = typeof successMessage === 'function'
     ? successMessage(result.successCount)
-    : successMessage ?? (result.successCount > 1 ? t('downloadImages.downloadedImages', { successCount: result.successCount }) : t('common.downloadComplete'))
+    : successMessage ?? (result.successCount > 1 ? t('downloadImages.downloadedImages', { count: result.successCount }) : t('common.downloadComplete'))
   showToast(withSaveLocation(msg, result.location), 'success')
 }
 
@@ -170,7 +170,7 @@ async function getImageBlob(imageIdOrUrl: string): Promise<Blob> {
   }
 
   const res = await apiFetch(src)
-  if (!res.ok && !src.startsWith('data:')) throw new Error(`读取图片失败：${imageIdOrUrl}`)
+  if (!res.ok && !src.startsWith('data:')) throw new Error(t('downloadImages.couldNotReadImage', { target: imageIdOrUrl }))
   return await res.blob()
 }
 

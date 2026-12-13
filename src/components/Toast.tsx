@@ -1,8 +1,9 @@
-import { translateMessage } from '../lib/i18n'
+import { translateMessage, useLanguage } from '../lib/i18n'
 import { useStore } from '../store'
 import { CheckIcon, CloseIcon, ExclamationIcon, InfoCircleIcon } from './icons'
 
 export default function Toast() {
+  useLanguage()
   const toast = useStore((s) => s.toast)
 
   if (!toast) return null

@@ -14,7 +14,7 @@ import {
   SETTING_DANGER_CARD_CLASS,
 } from './settingFields'
 import StorageInfoSection from './StorageInfoSection'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 export const DEFAULT_DATA_OPTIONS = {
   exportConfig: true,
@@ -33,6 +33,7 @@ interface DataSettingsTabProps {
 }
 
 export default function DataSettingsTab({ draft, options, onOptionsChange, onReloadSettings }: DataSettingsTabProps) {
+  useLanguage()
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
   const syncEnabled = useStore((s) => s.syncConfig.enabled)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { t, translateMessage } from '../../lib/i18n'
+import { t, translateMessage, useLanguage } from '../../lib/i18n'
 import { useStore } from '../../store'
 import { getImageComments } from '../../lib/promptImageMentions'
 import { createMaskPreviewDataUrl } from '../../lib/canvasImage'
@@ -24,6 +24,7 @@ interface Props {
 export default function ReferenceImageStrip({
   imagesRef, isMobile, mobileCollapsed, inputImageLimit, inputLimitHint, maskDisabledReason, onInsertMention,
 }: Props) {
+  useLanguage()
   const prompt = useStore((s) => s.prompt)
   const inputImages = useStore((s) => s.inputImages)
   const removeInputImage = useStore((s) => s.removeInputImage)
@@ -446,7 +447,7 @@ export default function ReferenceImageStrip({
         setConfirmDialog({
           title: maskTargetImage ? t('referenceImageStrip.clearAllInputImages') : t('referenceImageStrip.clearReferenceImages'),
           message: maskTargetImage
-            ? t('referenceImageStrip.clearTheMaskedImageReferenceImageS', { referenceImagesCount: referenceImages.length })
+            ? t('referenceImageStrip.clearTheMaskedImageReferenceImageS', { count: referenceImages.length })
             : t('referenceImageStrip.clearAllReferenceImages2', { inputImagesCount: inputImages.length }),
           tone: 'danger',
           action: () => clearInputImages(),

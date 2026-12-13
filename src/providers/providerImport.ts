@@ -1,4 +1,5 @@
 import type { AgentApiConfigMode, ApiProfile, CustomProviderDefinition, PresetAgentConfig, PresetConfig } from '../types'
+import { t, translateMessage } from '../lib/i18n'
 import { isRecord } from '../lib/isRecord'
 import { getProfileUnsupportedModelWarnings, hasSupportedAgentTextModel } from '../lib/modelSupportHelpers'
 import { getCustomProviderIds, normalizeCustomProviderDefinition, normalizeCustomProviderDefinitions, SUB2API_PROVIDER, validateCustomProviderIds, validateCustomProviderTaskMappings } from './customProviderSchema'
@@ -8,13 +9,20 @@ export function validateDeploymentProviderIds(input: unknown) {
   validateCustomProviderIds(input)
   if (!Array.isArray(input)) return []
   return input.map((item) => {
-    if (!isRecord(item)) throw new Error('部署文件中的服务商配置必须是对象')
+    if (!isRecord(item)) throw new Error(t('settingsMessages.deploymentProviderMustBeObject'))
     const name = typeof item.name === 'string' ? item.name.trim() : ''
-    const label = name ? `「${name}」` : ''
     const id = typeof item.id === 'string' ? item.id.trim() : ''
-    if (!id) throw new Error(`部署服务商${label}缺少 id`)
+    if (!id) {
+      throw new Error(name
+        ? t('settingsMessages.deploymentProviderMissingIdWithName', { provider: name })
+        : t('settingsMessages.deploymentProviderMissingId'))
+    }
     const provider = normalizeCustomProviderDefinition(item)
-    if (!provider) throw new Error(`部署服务商${label}的 Manifest 无效`)
+    if (!provider) {
+      throw new Error(name
+        ? t('settingsMessages.deploymentProviderInvalidManifestWithName', { provider: name })
+        : t('settingsMessages.deploymentProviderInvalidManifest'))
+    }
     return provider
   })
 }
@@ -43,7 +51,7 @@ export function normalizeDeploymentProfileEntries(input: unknown, customProvider
     }
   }
   if (deploymentConfig && records.length > 1 && records.filter((record) => record.isDefault === true).length !== 1) {
-    throw new Error('部署文件包含多个 API 配置时，必须且只能有一项设置 isDefault: true')
+    throw new Error(t('settingsMessages.deploymentRequiresSingleDefaultProfile'))
   }
 
   return records.map((record) => {
@@ -63,21 +71,21 @@ export interface ImportedProviderSettings extends PresetConfig {
 
 export function normalizePresetAgent(value: unknown, profiles: ApiProfile[]): PresetAgentConfig | undefined {
   if (value === undefined) return undefined
-  if (!isRecord(value)) throw new Error('agent 必须是对象')
+  if (!isRecord(value)) throw new Error(t('settingsMessages.agentMustBeObject'))
   if (value.apiConfigMode !== undefined && value.apiConfigMode !== 'off' && value.apiConfigMode !== 'native' && value.apiConfigMode !== 'hybrid') {
-    throw new Error('agent.apiConfigMode 必须是 off、native 或 hybrid')
+    throw new Error(t('settingsMessages.invalidAgentApiConfigMode'))
   }
   const mode = value.apiConfigMode as AgentApiConfigMode | undefined
   if (value.textProfileId !== undefined) {
     const textProfile = profiles.find((p) => p.id === value.textProfileId)
     if (!textProfile || !hasSupportedAgentTextModel(textProfile, mode)) {
       throw new Error(mode === 'hybrid'
-        ? `agent.textProfileId「${value.textProfileId}」必须引用包含文本模型的 Responses API、Google 或 New API 配置`
-        : `agent.textProfileId「${value.textProfileId}」必须引用包含文本模型的 Responses API 配置`)
+        ? t('settingsMessages.invalidAgentTextProfileHybrid', { profileId: String(value.textProfileId) })
+        : t('settingsMessages.invalidAgentTextProfileNative', { profileId: String(value.textProfileId) }))
     }
   }
   if (value.imageProfileId !== undefined && !profiles.some((p) => p.id === value.imageProfileId)) {
-    throw new Error(`agent.imageProfileId「${value.imageProfileId}」引用的配置不存在`)
+    throw new Error(t('settingsMessages.missingAgentImageProfile', { profileId: String(value.imageProfileId) }))
   }
   return {
     ...(value.apiConfigMode !== undefined ? { apiConfigMode: value.apiConfigMode as AgentApiConfigMode } : {}),
@@ -89,14 +97,20 @@ export function normalizePresetAgent(value: unknown, profiles: ApiProfile[]): Pr
 function validateImportedProfileModels(profile: ApiProfile, customProvider: CustomProviderDefinition | null) {
   const warnings = getProfileUnsupportedModelWarnings(profile, customProvider)
   if (!warnings.length) return
-  const label = profile.name.trim() ? `「${profile.name.trim()}」` : ''
+  const profileName = profile.name.trim()
   const firstField = warnings[0].field
-  const fieldName = firstField === 'imageGenerationModel' ? '图像模型' : firstField === 'svgModel' ? 'SVG 编写模型' : '模型'
+  const fieldName = firstField === 'imageGenerationModel'
+    ? t('settingsMessages.importFieldImageModel')
+    : firstField === 'svgModel'
+      ? t('settingsMessages.importFieldSvgModel')
+      : t('settingsMessages.importFieldModel')
   const detail = warnings
     .filter((item) => item.field === firstField)
-    .map((item) => `${item.model}（${item.reason}）`)
-    .join('、')
-  throw new Error(`API 配置${label}包含不支持的${fieldName}：${detail}`)
+    .map((item) => t('settingsMessages.unsupportedModelDetailItem', { model: item.model, reason: translateMessage(item.reason) }))
+    .join(t('common.separator'))
+  throw new Error(profileName
+    ? t('settingsMessages.profileHasUnsupportedModelsWithName', { profile: profileName, field: fieldName, detail })
+    : t('settingsMessages.profileHasUnsupportedModels', { field: fieldName, detail }))
 }
 
 function stripMarkdownCodeFence(text: string): string {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   compareVersions,
+  extractReleaseNotes,
   isReleaseCacheFresh,
   MANUAL_CHECK_MIN_INTERVAL_MS,
   mergeReleasePage,
@@ -145,5 +146,104 @@ describe('stripReleaseHeading', () => {
 
   it('只去掉第一个标题', () => {
     expect(stripReleaseHeading('## v0.7.17\n## v0.7.17 补充', '0.7.17')).toBe('## v0.7.17 补充')
+  })
+})
+
+describe('extractReleaseNotes', () => {
+  it('按语言提取带分隔线的规范双语发布说明并去掉第一段末尾的水平分隔线', () => {
+    const body = [
+      '## v0.10.0（2026-12-20）',
+      '',
+      '### 新增',
+      '- 支持界面多语言切换。',
+      '',
+      '---',
+      '',
+      '## v0.10.0 (2026-12-20)',
+      '',
+      '### Added',
+      '- Added UI language switching.',
+    ].join('\n')
+
+    expect(extractReleaseNotes(body, '0.10.0', 'zh-CN')).toBe('### 新增\n- 支持界面多语言切换。')
+    expect(extractReleaseNotes(body, '0.10.0', 'en')).toBe('### Added\n- Added UI language switching.')
+  })
+
+  it('支持无分隔线以及 *** / ___ 分隔线的双语发布说明', () => {
+    const noRule = '## v0.10.0（2026-12-20）\n\n- 中文项。\n\n## v0.10.0 (2026-12-20)\n\n- English item.'
+    expect(extractReleaseNotes(noRule, '0.10.0', 'zh-CN')).toBe('- 中文项。')
+    expect(extractReleaseNotes(noRule, '0.10.0', 'en')).toBe('- English item.')
+
+    const starRule = '## v0.10.0（2026-12-20）\n\n- 中文项。\n\n***\n\n## v0.10.0 (2026-12-20)\n\n- English item.'
+    expect(extractReleaseNotes(starRule, '0.10.0', 'zh-CN')).toBe('- 中文项。')
+
+    const underscoreRule = '## v0.10.0（2026-12-20）\n\n- 中文项。\n\n___\n\n## v0.10.0 (2026-12-20)\n\n- English item.'
+    expect(extractReleaseNotes(underscoreRule, '0.10.0', 'zh-CN')).toBe('- 中文项。')
+  })
+
+  it('兼容显式语言标题（简体中文 / 中文 与 English）', () => {
+    const body = [
+      '## 简体中文',
+      '',
+      '- 中文更新内容。',
+      '',
+      '---',
+      '',
+      '## English',
+      '',
+      '- English release notes.',
+    ].join('\n')
+
+    expect(extractReleaseNotes(body, '0.10.0', 'zh-CN')).toBe('- 中文更新内容。')
+    expect(extractReleaseNotes(body, '0.10.0', 'en')).toBe('- English release notes.')
+
+    const shortZh = '## 中文\n\n- 简写标题。\n\n## English\n\n- Short heading.'
+    expect(extractReleaseNotes(shortZh, '0.10.0', 'zh-CN')).toBe('- 简写标题。')
+    expect(extractReleaseNotes(shortZh, '0.10.0', 'en')).toBe('- Short heading.')
+  })
+
+  it('切分标题时忽略反引号和波浪线围栏代码块内的 ## 行', () => {
+    const body = [
+      '## v0.10.0（2026-12-20）',
+      '',
+      '### 新增',
+      '- 示例：',
+      '```markdown',
+      '## v0.10.0 (2026-12-20)',
+      '## English',
+      '```',
+      '~~~markdown',
+      '## v0.10.0 (2026-12-20)',
+      '~~~',
+      '',
+      '---',
+      '',
+      '## v0.10.0 (2026-12-20)',
+      '',
+      '### Added',
+      '- Real English section.',
+    ].join('\n')
+
+    expect(extractReleaseNotes(body, '0.10.0', 'zh-CN')).toBe([
+      '### 新增',
+      '- 示例：',
+      '```markdown',
+      '## v0.10.0 (2026-12-20)',
+      '## English',
+      '```',
+      '~~~markdown',
+      '## v0.10.0 (2026-12-20)',
+      '~~~',
+    ].join('\n'))
+    expect(extractReleaseNotes(body, '0.10.0', 'en')).toBe('### Added\n- Real English section.')
+  })
+
+  it('历史单语版本回退到 stripReleaseHeading', () => {
+    const mono = '## v0.9.11（2026-12-09）\n\n### 新增\n- 仅中文发布说明。'
+    expect(extractReleaseNotes(mono, '0.9.11', 'zh-CN')).toBe('### 新增\n- 仅中文发布说明。')
+    expect(extractReleaseNotes(mono, '0.9.11', 'en')).toBe('### 新增\n- 仅中文发布说明。')
+
+    const plain = '- 无标题的历史发布说明。'
+    expect(extractReleaseNotes(plain, '0.9.11', 'en')).toBe(plain)
   })
 })

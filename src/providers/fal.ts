@@ -4,6 +4,7 @@ import { isNanoBanana3, supportsGrokQuality } from '../domain/image/modelCatalog
 import { isSeedream55Plus } from '../domain/image/modelSupport'
 import { alphaMaskToBinaryPngDataUrl } from '../lib/canvasImage'
 import { getFalProxyUrl } from '../lib/defaultApiUrl'
+import { t } from '../i18n'
 import { parseImageSearchGrounding } from '../lib/imageSearch'
 import { apiFetch } from '../lib/platform'
 import { parseImageDimensions } from '../lib/size'
@@ -166,8 +167,8 @@ async function parseFalResult(payload: FalApiResponse, params: TaskParams, custo
   if (!items.length) {
     const err = new Error(
       customBaseUrlLabel
-        ? `${customBaseUrlLabel} 没有返回可识别的图片数据，请查看原始响应内容确认实际返回的数据结构。如果当前接口与 fal.ai 格式不兼容，建议创建并使用「自定义服务商」配置。`
-        : 'fal.ai 未返回可用图片数据',
+        ? t('runtimeErrors.falCustomBaseUrlNoRecognizableImages', { host: customBaseUrlLabel })
+        : t('appMessages.falAiReturnedNoUsableImageData'),
     )
     if (customBaseUrlLabel) {
       Object.assign(err, { rawResponsePayload: JSON.stringify(payload, null, 2) })

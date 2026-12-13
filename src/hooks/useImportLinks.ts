@@ -7,6 +7,7 @@ import { restoreExplicitPresetConfig, useStore } from '../store'
 import { normalizeSettings } from '../store/settingsSchema'
 import { describeImportLink, handledImportLinks, parseImportLink } from '../lib/importLink'
 import { t } from '../lib/i18n'
+import { getApiProfileDisplayName } from '../lib/profileDisplay'
 import { translateSettingsMessage } from '../lib/settingsMessages'
 import { isTauri } from '../lib/platform'
 import { readRuntimeEnv } from '../lib/runtimeEnv'
@@ -80,7 +81,8 @@ export function promptImportLink(input: string | URLSearchParams, opened = false
           // 恢复原活动配置时同步还原地址、模型等派生字段，只剩切换时配置内容应一致
           const switched = after.activeProfileId !== before.activeProfileId
             && JSON.stringify(normalizeSettings({ ...after, activeProfileId: before.activeProfileId })) === JSON.stringify(before)
-          state.showToast(switched ? t('importLinks.switchedTo', { name: after.profiles.find((profile) => profile.id === after.activeProfileId)?.name }) : t('common.configurationImported'), 'success')
+          const activeProfile = after.profiles.find((profile) => profile.id === after.activeProfileId)
+          state.showToast(switched ? t('importLinks.switchedTo', { name: activeProfile ? getApiProfileDisplayName(activeProfile) : '' }) : t('common.configurationImported'), 'success')
         } catch (err) {
           console.error('导入链接中的配置失败：', err)
           useStore.getState().showToast(err instanceof Error ? translateSettingsMessage(err.message) : t('importLinks.couldNotImportConfiguration'), 'error')

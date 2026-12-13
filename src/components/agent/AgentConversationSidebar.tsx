@@ -5,13 +5,14 @@ import { useLongPress } from '../../hooks/useLongPress'
 import { getAgentConversationDisplayTitle } from '../../lib/agentConversationState'
 import { TooltipButton as AgentActionButton } from '../TooltipButton'
 import { CheckIcon, EditIcon, SidebarLeftIcon, TrashIcon } from '../icons'
-import { t } from '../../lib/i18n'
+import { t, useLanguage, type Language } from '../../lib/i18n'
 
-function formatTime(value: number) {
-  return new Date(value).toLocaleString()
+function formatTime(value: number, language: Language) {
+  return new Date(value).toLocaleString(language)
 }
 
 export function AgentConversationSidebar() {
+  const language = useLanguage()
   const sidebarCollapsed = useStore((s) => s.agentSidebarCollapsed)
   const setSidebarCollapsed = useStore((s) => s.setAgentSidebarCollapsed)
   const createConversation = useStore((s) => s.createAgentConversation)
@@ -115,7 +116,7 @@ export function AgentConversationSidebar() {
                   ) : (
                     <button type="button" className="min-w-0 flex-1 text-left" onClick={() => handleSelect(item.id)}>
                       <div className={`truncate ${item.id === activeConversationId ? 'font-semibold text-fg' : 'text-fg-body'}`}>{getAgentConversationDisplayTitle(item)}</div>
-                      <div className="text-xs text-fg-faint">{formatTime(item.updatedAt)}</div>
+                      <div className="text-xs text-fg-faint">{formatTime(item.updatedAt, language)}</div>
                     </button>
                   )}
                   <div data-conversation-actions className={`flex shrink-0 items-center gap-1 overflow-hidden transition-all duration-150 ${editingId === item.id ? 'w-6 opacity-100' : `group-hover:w-[4.5rem] group-hover:opacity-100 group-focus-within:w-[4.5rem] group-focus-within:opacity-100 ${conversationActionsId === item.id ? 'w-[4.5rem] opacity-100' : 'w-0 opacity-0'}`}`}>
@@ -130,7 +131,7 @@ export function AgentConversationSidebar() {
                       </AgentActionButton>
                     ) : (
                       <>
-                        <AgentActionButton tooltip={t('agentConversationSidebar.editTitle')} className="p-1.5 text-fg-faint hover:text-fg-body disabled:text-fg-disabled disabled:hover:text-fg-disabled disabled:cursor-not-allowed" onClick={(e) => startRename(e, item.id, item.title)} disabled={isGeneratingTitle}>
+                        <AgentActionButton tooltip={t('agentConversationSidebar.editTitle')} className="p-1.5 text-fg-faint hover:text-fg-body disabled:text-fg-disabled disabled:hover:text-fg-disabled disabled:cursor-not-allowed" onClick={(e) => startRename(e, item.id, getAgentConversationDisplayTitle(item))} disabled={isGeneratingTitle}>
                           <EditIcon className="w-4 h-4" />
                         </AgentActionButton>
                         <AgentActionButton tooltip={t('common.delete')} className="p-1.5 text-fg-faint hover:text-red-600" onClick={(e) => { e.stopPropagation(); requestDelete(item.id) }}>

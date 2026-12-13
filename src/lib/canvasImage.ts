@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { blobToDataUrl } from './dataUrl'
 import { alphaMaskToBinaryMaskPixels, assertUsableMaskCoverage, classifyMaskAlpha, type MaskCoverage } from './mask'
 
@@ -6,7 +7,7 @@ export async function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('图片加载失败'))
+    image.onerror = () => reject(new Error(t('runtimeErrors.imageLoadFailed')))
     image.src = src
   })
 }
@@ -89,7 +90,7 @@ export async function alphaMaskToBinaryPngDataUrl(maskDataUrl: string): Promise<
 export async function canvasToBlob(canvas: HTMLCanvasElement, type = 'image/png', quality?: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      if (!blob) reject(new Error('图片导出失败'))
+      if (!blob) reject(new Error(t('runtimeErrors.imageExportFailed')))
       else resolve(blob)
     }, type, quality)
   })

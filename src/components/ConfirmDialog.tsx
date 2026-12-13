@@ -4,11 +4,11 @@ import { createPortal } from 'react-dom'
 import { useDialogLayer } from '../hooks/useDialogLayer'
 import { Checkbox } from './Checkbox'
 import { CopyIcon, ExclamationIcon, InfoCircleIcon } from './icons'
-import { t, translateMessage } from '../lib/i18n'
+import { t, translateMessage, useLanguage } from '../lib/i18n'
 
-/** 「」中的内容连同括号加粗，**…** 中的内容去掉星号加粗，反引号中的内容显示为代码；启动提示的补充说明也用它 */
+/** 「」和“”中的内容连同括号/引号加粗，**…** 中的内容去掉星号加粗，反引号中的内容显示为代码；启动提示的补充说明也用它 */
 export function renderMessage(message: string) {
-  return message.split(/(`[^`]+`|「[^」]+」|\*\*[^*]+\*\*)/g).map((part, index) => {
+  return message.split(/(`[^`]+`|「[^」]+」|“[^”]+”|\*\*[^*]+\*\*)/g).map((part, index) => {
     if (part.startsWith('`') && part.endsWith('`')) {
       return (
         <code key={index} className="inline-code text-[0.85em]">
@@ -17,7 +17,7 @@ export function renderMessage(message: string) {
       )
     }
 
-    if (part.startsWith('「') && part.endsWith('」')) {
+    if ((part.startsWith('「') && part.endsWith('」')) || (part.startsWith('“') && part.endsWith('”'))) {
       return (
         <strong key={index} className="font-semibold text-fg-body">
           {part}
@@ -45,6 +45,7 @@ function getActionButtonClass(tone: 'primary' | 'secondary' | 'danger' | 'warnin
 }
 
 export default function ConfirmDialog() {
+  useLanguage()
   const confirmDialog = useStore((s) => s.confirmDialog)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const [canConfirm, setCanConfirm] = useState(true)
@@ -129,7 +130,7 @@ export default function ConfirmDialog() {
           />
         )}
         {customButtons.length > 0 ? (
-          <div className="flex gap-2">
+          <div className={customButtons.length > 2 ? 'flex flex-wrap gap-2' : 'flex gap-2'}>
             {customButtons.map((button) => (
               <button
                 key={button.label}
@@ -139,7 +140,7 @@ export default function ConfirmDialog() {
                   setConfirmDialog(null)
                 }}
                 disabled={!canConfirm}
-                className={`flex-1 py-2 rounded-xl text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${getActionButtonClass(button.tone)}`}
+                className={`flex-1 min-w-[5.5rem] px-3 py-2 rounded-xl text-sm font-medium leading-snug transition disabled:cursor-not-allowed disabled:opacity-60 ${getActionButtonClass(button.tone)}`}
               >
                 {translateMessage(button.label)}
               </button>
@@ -151,7 +152,7 @@ export default function ConfirmDialog() {
               <button
                 onClick={handleCancel}
                 disabled={isSubmitting}
-                className="btn-secondary flex-1 py-2 rounded-xl text-sm disabled:cursor-not-allowed disabled:opacity-60"
+                className="btn-secondary flex-1 px-3 py-2 rounded-xl text-sm leading-snug disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {translateMessage(cancelText)}
               </button>
@@ -175,7 +176,7 @@ export default function ConfirmDialog() {
                 })()
               }}
               disabled={!canConfirm || isSubmitting}
-              className={`flex-1 py-2 rounded-xl text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${confirmClassName}`}
+              className={`flex-1 px-3 py-2 rounded-xl text-sm font-medium leading-snug transition disabled:cursor-not-allowed disabled:opacity-60 ${confirmClassName}`}
             >
               {translateMessage(isSubmitting && confirmDialog.busyText ? confirmDialog.busyText : confirmText)}
             </button>

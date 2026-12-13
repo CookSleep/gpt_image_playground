@@ -345,8 +345,8 @@ export default function DetailModal() {
                   { label: t('detailModal.taskId'), id: task.id, tooltip: copyTaskIdTooltip },
                   { label: t('detailModal.imageId'), id: currentOutputImageId, tooltip: copyImageIdTooltip },
                 ].filter((item) => item.id).map(({ label, id, tooltip }) => (
-                  <div key={label} className="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)_1.5rem] items-center gap-2">
-                    <span>{label}</span>
+                  <div key={label} className="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)_1.5rem] items-center gap-2">
+                    <span className="whitespace-nowrap">{label}</span>
                     <span data-selectable-text className="min-w-0 truncate font-mono">{id}</span>
                     <div className="relative">
                       <button
@@ -374,11 +374,11 @@ export default function DetailModal() {
             )}
           </div>
 
-          {/* 操作按钮 */}
-          <div className="grid grid-cols-4 sm:flex gap-2 pt-4 border-t border-line">
+          {/* 操作按钮：md 窄双栏保持 2×2 网格，lg 满宽时切回单行 */}
+          <div className="grid grid-cols-4 sm:flex md:grid lg:flex gap-2 lg:gap-1.5 pt-4 border-t border-line">
             <button
               onClick={handleReuse}
-              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-blue text-tone-blue hover:bg-tint-blue-strong transition text-sm font-medium whitespace-nowrap"
+              className="col-span-2 sm:flex-auto md:col-span-2 lg:flex-auto flex items-center justify-center gap-1.5 lg:gap-1 px-3 lg:px-2.5 py-2 rounded-xl bg-tint-blue text-tone-blue hover:bg-tint-blue-strong transition text-sm lg:text-[13px] font-medium whitespace-nowrap"
             >
               <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
@@ -388,14 +388,14 @@ export default function DetailModal() {
             <button
               onClick={handleEdit}
               disabled={!task.outputImages.length}
-              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-green text-tone-green hover:bg-tint-green-strong disabled:opacity-40 disabled:cursor-not-allowed transition text-sm font-medium whitespace-nowrap"
+              className="col-span-2 sm:flex-auto md:col-span-2 lg:flex-auto flex items-center justify-center gap-1.5 lg:gap-1 px-3 lg:px-2.5 py-2 rounded-xl bg-tint-green text-tone-green hover:bg-tint-green-strong disabled:opacity-40 disabled:cursor-not-allowed transition text-sm lg:text-[13px] font-medium whitespace-nowrap"
             >
               <EditIcon className="w-4 h-4 flex-shrink-0" />
               {t('common.editOutput')}
             </button>
             <button
               onClick={handleDelete}
-              className={`${privacyMode ? 'col-span-4' : 'col-span-3'} sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-red text-tone-red hover:bg-tint-red-strong transition text-sm font-medium whitespace-nowrap`}
+              className={`${privacyMode ? 'col-span-4 md:col-span-4' : 'col-span-3 md:col-span-3'} sm:flex-auto lg:flex-auto flex items-center justify-center gap-1.5 lg:gap-1 px-3 lg:px-2.5 py-2 rounded-xl bg-tint-red text-tone-red hover:bg-tint-red-strong transition text-sm lg:text-[13px] font-medium whitespace-nowrap`}
             >
               <TrashIcon className="w-4 h-4 flex-shrink-0" />
               {t('common.deleteTask')}
@@ -404,7 +404,7 @@ export default function DetailModal() {
               <TooltipButton
                 tooltip={task.isFavorite ? t('common.editCollections') : t('common.addToCollection')}
                 onClick={handleToggleFavorite}
-                wrapperClassName="relative col-span-1 sm:flex-none sm:w-11 w-full flex"
+                wrapperClassName="relative col-span-1 sm:flex-none sm:w-11 md:col-span-1 md:w-full lg:flex-none lg:w-10 w-full flex"
                 className={`w-full flex items-center justify-center rounded-xl transition ${
                   task.isFavorite
                     ? 'bg-tint-yellow text-yellow-500 hover:bg-tint-yellow-strong'

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { setLanguage } from './i18n'
+import { remapAgentRoundMentionsForPathChange } from './agentConversationState'
 import type { InputImage } from '../types'
-import { expandImageCommentMentions, getAtImageQuery, getImageCommentMention, getImageComments, getPromptIndexFromVisibleIndex, getPromptMentionParts, getSelectedImageMentionLabel, getTaskPromptText, getSelectedTextMentionLabel, insertImageMentionAtVisibleRange, insertTextMentionAtVisibleRange, isCursorInSelectedImageMention, remapImageMentionsForOrder, replaceImageMentionsForApi, stripImageMentionMarkers, upsertImageCommentMention } from './promptImageMentions'
+import { expandImageCommentMentions, formatMentionDisplayLabel, formatPromptMentionsForDisplay, getAtImageQuery, getImageCommentMention, getImageComments, getPromptIndexFromVisibleIndex, getPromptMentionParts, getSelectedImageMentionLabel, getTaskPromptText, getSelectedTextMentionLabel, imageMentionMatches, insertImageMentionAtVisibleRange, insertTextMentionAtVisibleRange, isCursorInSelectedImageMention, remapImageMentionsForOrder, replaceImageMentionsForApi, stripImageMentionMarkers, upsertImageCommentMention } from './promptImageMentions'
 
 const images: InputImage[] = [
   { id: 'image-a', dataUrl: 'data:image/png;base64,a' },
@@ -196,6 +198,41 @@ describe('prompt image mentions', () => {
       expect(getTaskPromptText(prompt, 1)).toBe('参考 [image 1]\n\n[image 1] notes:\n1. (X=10%, Y=80%) 删除')
       // 原本就空了一行时不再重复补空行
       expect(getTaskPromptText(`前\n\n${getImageCommentMention(0, [comments[1]])}\n\n后`, 1)).toBe('前\n\n[image 1] notes:\n1. (X=10%, Y=80%) 删除\n\n后')
+    })
+  })
+
+  describe('localized mention display labels', () => {
+    it('formats image, comment, and agent round mentions for English UI while keeping Chinese labels intact', () => {
+      expect(formatMentionDisplayLabel('@图1', 'zh-CN')).toBe('@图1')
+      expect(formatMentionDisplayLabel('@图1', 'en')).toBe('@Image 1')
+      expect(formatMentionDisplayLabel('@图2 评论', 'en')).toBe('@Image 2 notes')
+      expect(formatMentionDisplayLabel('@第1轮图3', 'en')).toBe('@Turn 1 Image 3')
+    })
+
+    it('matches both Chinese and English queries when filtering reference images', () => {
+      expect(imageMentionMatches('image 1', 0)).toBe(true)
+      expect(imageMentionMatches('img2', 1)).toBe(true)
+      expect(imageMentionMatches('图2', 1)).toBe(true)
+      expect(imageMentionMatches('image 2', 0)).toBe(false)
+    })
+
+    it('formats selected mentions for clipboard copy according to current language', () => {
+      const prompt = `Use ${getSelectedImageMentionLabel(0)}, ${getImageCommentMention(1, [{ x: 0.2, y: 0.3, text: 'hi' }])}, and ${getSelectedTextMentionLabel('@第2轮图1')}`
+      expect(formatPromptMentionsForDisplay(prompt, 'en')).toBe('Use @Image 1, @Image 2 notes, and @Turn 2 Image 1')
+      expect(formatPromptMentionsForDisplay(prompt, 'zh-CN')).toBe('Use @图1, @图2 评论, and @第2轮图1')
+    })
+
+    it('uses localized placeholders when referenced images or turns are removed in English', () => {
+      setLanguage('en')
+      const images = [{ id: 'a', dataUrl: 'data:image/png;base64,a' }, { id: 'b', dataUrl: 'data:image/png;base64,b' }]
+      expect(remapImageMentionsForOrder(`Make ${getSelectedImageMentionLabel(1)} brighter`, images, [images[0]])).toBe(
+        'Make @Removed image brighter',
+      )
+      const oldRounds = [{ id: 'r1', index: 1 }, { id: 'r2', index: 2 }] as Parameters<typeof remapAgentRoundMentionsForPathChange>[1]
+      const newRounds = [{ id: 'r2', index: 1 }] as Parameters<typeof remapAgentRoundMentionsForPathChange>[2]
+      expect(remapAgentRoundMentionsForPathChange('Compare @第1轮图1 and @第2轮图1', oldRounds, newRounds)).toBe(
+        'Compare @Deleted turn Image 1 and @第1轮图1',
+      )
     })
   })
 })

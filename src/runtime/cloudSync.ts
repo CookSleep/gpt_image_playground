@@ -650,13 +650,13 @@ export async function cleanupUnusedCloudImages(
         }
       }
 
-      useStore.getState().showToast(t('cloudSync.removedUnreferencedCloudImageFiles', { deletedCount }), 'success')
+      useStore.getState().showToast(t('cloudSync.removedUnreferencedCloudImageFiles', { count: deletedCount }), 'success')
       return { cleaned: true, deletedCount }
     },
     onError: (err, signal) => {
       if (signal.aborted) {
         useStore.getState().showToast(
-          deletedCount > 0 ? t('cloudSync.cloudImageCleanupCanceledRemovedFiles', { deletedCount }) : t('cloudSync.cloudImageCleanupCanceled'),
+          deletedCount > 0 ? t('cloudSync.cloudImageCleanupCanceledRemovedFiles', { count: deletedCount }) : t('cloudSync.cloudImageCleanupCanceled'),
           'info',
         )
         return { cleaned: false, deletedCount, canceled: true }
@@ -767,13 +767,13 @@ export async function clearCloudSyncData(
         }
       }
 
-      useStore.getState().showToast(deletedFiles ? t('cloudSync.cloudDataClearedRemovedFiles', { deletedFiles }) : t('cloudSync.noSyncedDataInCloudStorage'), 'success')
+      useStore.getState().showToast(deletedFiles ? t('cloudSync.cloudDataClearedRemovedFiles', { count: deletedFiles }) : t('cloudSync.noSyncedDataInCloudStorage'), 'success')
       return { cleared: true, deletedFiles }
     },
     onError: (err, signal) => {
       if (signal.aborted) {
         useStore.getState().showToast(
-          deletedFiles > 0 ? t('cloudSync.cloudDataClearingCanceledAfterRemovingFiles', { deletedFiles }) : t('cloudSync.cloudDataClearingCanceled'),
+          deletedFiles > 0 ? t('cloudSync.cloudDataClearingCanceledAfterRemovingFiles', { count: deletedFiles }) : t('cloudSync.cloudDataClearingCanceled'),
           'info',
         )
         return { cleared: false, deletedFiles, canceled: true }
@@ -781,7 +781,7 @@ export async function clearCloudSyncData(
       console.error('clearCloudSyncData failed', err)
       const dialog = createSettingsErrorDialog(t('cloudSync.couldNotClearCloudData'), err)
       if (deletedFiles > 0) {
-        dialog.message += '\n\n' + t('cloudSync.removedCloudFilesRunTheOperationAgain', { deletedFiles })
+        dialog.message += '\n\n' + t('cloudSync.removedCloudFilesRunTheOperationAgain', { count: deletedFiles })
       }
       useStore.getState().setConfirmDialog(dialog)
       return { cleared: false, deletedFiles }

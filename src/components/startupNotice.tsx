@@ -40,7 +40,7 @@ export function showStartupNotices(sections: NoticeSection[]) {
           {rest.map((section, idx) => (
             <div key={idx} className="space-y-3 border-t border-line pt-3">
               <div className="text-sm font-medium text-fg-body">{section.title}</div>
-              <p className="text-sm leading-relaxed text-fg-secondary">{section.message}</p>
+              <p className="text-sm leading-relaxed text-fg-secondary">{renderMessage(section.message)}</p>
               <SectionBody paths={section.paths} details={section.details} />
             </div>
           ))}

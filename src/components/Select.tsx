@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, type CSSProperties, type ReactNode } from 'react'
 import { DEFAULT_DROPDOWN_MAX_HEIGHT, DROPDOWN_PANEL_CLASS, DROPDOWN_SCROLL_CLASS, getDropdownSpace } from '../lib/dropdown'
-import { t, translateMessage } from '../lib/i18n'
+import { t, translateMessage, useLanguage } from '../lib/i18n'
 import { useTooltip } from '../hooks/useTooltip'
 import { useLongPress } from '../hooks/useLongPress'
 import { useVerticalDragReorder } from '../hooks/useVerticalDragReorder'
@@ -41,6 +41,7 @@ interface SelectProps {
 }
 
 export default function Select({ value, onChange, onReorder, options, disabled, className, onOpenChange, showValueTooltips = false, prefix, menuClassName }: SelectProps) {
+  useLanguage()
   const [isOpen, setIsOpen] = useState(false)
   const [menuMaxHeight, setMenuMaxHeight] = useState(DEFAULT_DROPDOWN_MAX_HEIGHT)
   const [placement, setPlacement] = useState<'bottom' | 'top'>('bottom')

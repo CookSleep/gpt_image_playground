@@ -4,7 +4,7 @@ import { normalizeStoredTaskParams, getImageSearchPreferences } from '../domain/
 import { getAgentRoundResponseOutput } from './agentResponseState'
 import { stripImageMentionMarkers } from './promptImageMentions'
 import { normalizeResponsesOutputItems } from './responsesOutputState'
-import { t } from '../i18n'
+import { getLanguage, t } from '../i18n'
 
 const AGENT_ROUND_IMAGE_MENTION_RE = /@(?:第)?(\d+)轮图(\d+)/g
 
@@ -296,7 +296,7 @@ export function remapAgentRoundMentionsForPathChange(content: string, oldPath: A
     const oldRound = oldPath[Number(roundNumber) - 1]
     if (!oldRound) return match
     const newRoundIndex = newIndexByRoundId.get(oldRound.id)
-    if (!newRoundIndex) return `@已删除轮次图${imageNumber}`
+    if (!newRoundIndex) return getLanguage() === 'en' ? `@Deleted turn Image ${imageNumber}` : `@已删除轮次图${imageNumber}`
     return `@第${newRoundIndex}轮图${imageNumber}`
   })
   // 工具参数和输出中也会保存 JSON 编码的引用标签

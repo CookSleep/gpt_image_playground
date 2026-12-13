@@ -1,5 +1,6 @@
 import type { ApiProfile, AppSettings, ImageSearchGrounding, ResponsesApiResponse, ResponsesOutputItem, TaskParams } from '../types'
 import { isRecord } from './isRecord'
+import { t } from '../i18n'
 import { DEFAULT_SETTINGS, normalizeAgentMaxToolRounds } from '../store/settingsSchema'
 import { buildProfileApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import { pickActualParams } from '../domain/image'
@@ -289,7 +290,7 @@ function getImageToolFailureFromOutputItem(event: Record<string, unknown>, item?
   const error = getErrorMessageFromValue(itemRecord?.error)
     ?? getErrorMessageFromValue(event.error)
     ?? getStringValue(event, 'message')
-    ?? '内置 image_generation 工具调用失败'
+    ?? t('runtimeErrors.builtInImageToolFailed')
 
   return {
     toolCallId,
@@ -526,7 +527,7 @@ async function parseAgentStreamResponse(
   }, {
     signals: [signal, callerSignal],
     formatErrorMessage: appendStreamingFormatHint,
-    getEventErrorMessage: (event) => getStreamEventErrorMessage(event, 'Agent 流式请求失败'),
+    getEventErrorMessage: (event) => getStreamEventErrorMessage(event, t('runtimeErrors.agentStreamingRequestFailed')),
     isComplete: () => receivedFinal,
   }).catch((err) => {
     throwIfAborted(callerSignal)
@@ -539,7 +540,7 @@ async function parseAgentStreamResponse(
   throwIfAborted(callerSignal)
   if (imageCallbackError) throw imageCallbackError
   const payload: ResponsesApiResponse | null = completedPayload ?? (outputItems.length ? { output: outputItems } : null)
-  if (!payload) throw new Error('Agent 流式接口未返回最终响应数据')
+  if (!payload) throw new Error(t('runtimeErrors.agentStreamingApiReturnedNoFinalResponse'))
 
   const text = extractText(payload) || streamedText.trim()
   return {
@@ -660,7 +661,7 @@ export async function callAgentResponsesApi(opts: {
     const rawPayload = await response.json() as unknown
     clearTimeout(timer)
     const payload = normalizeResponsesPayload(rawPayload)
-    if (!payload) throw new Error('Agent 接口返回格式无效')
+    if (!payload) throw new Error(t('runtimeErrors.agentApiReturnedInvalidFormat'))
     throwIfAborted(signal)
     return {
       responseId: payload.id,
@@ -716,7 +717,7 @@ export async function callAgentConversationTitleApi(opts: {
     }
 
     const payload = normalizeResponsesPayload(await response.json())
-    if (!payload) throw new Error('Agent 标题接口返回格式无效')
+    if (!payload) throw new Error(t('runtimeErrors.agentTitleApiReturnedInvalidFormat'))
     return parseAgentConversationTitleXml(extractText(payload))
   } catch (err) {
     rethrowTimeoutOrAbortError(err, controller, signal)
@@ -798,7 +799,7 @@ export async function callBatchImageSingle(opts: {
     }
   } catch (err) {
     if (signal?.aborted) {
-      return { batchItemId, image: null, error: '请求已取消' }
+      return { batchItemId, image: null, error: t('runtimeErrors.requestCanceled') }
     }
     const rawResponsePayload = isRecord(err) && typeof err.rawResponsePayload === 'string'
       ? err.rawResponsePayload

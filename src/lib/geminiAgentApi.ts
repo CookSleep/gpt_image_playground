@@ -1,6 +1,7 @@
 import type { ApiProfile, AppSettings, ResponsesOutputItem } from '../types'
 import { isGeminiTextModel } from '../domain/image'
 import { isPlainRecord, isRecord } from './isRecord'
+import { t } from '../i18n'
 import { stripGeminiInlineData } from './agentResponseState'
 import { createTimedImageRequest, getApiErrorMessage, maybeAppendStreamingHint, rethrowTimeoutOrAbortError } from '../providers/imagePipeline'
 import {
@@ -577,8 +578,8 @@ function createGeminiAgentResponseCollector(opts: {
 
   const finalize = (): AgentApiResult => {
     if (!hasCandidate && outputItems.length === 0) {
-      if (blockReason) throw new Error(`Gemini 请求被拦截：${blockReason}`)
-      throw new Error('Agent 接口返回格式无效')
+      if (blockReason) throw new Error(t('runtimeErrors.geminiRequestBlocked', { reason: blockReason }))
+      throw new Error(t('runtimeErrors.agentApiReturnedInvalidFormat'))
     }
 
     let finalChanged = false
@@ -629,9 +630,9 @@ function createGeminiAgentResponseCollector(opts: {
     const visibleText = collectVisibleMessageText(outputItems)
     const hasFunctionCall = outputItems.some((item) => item.type === 'function_call')
     if (!visibleText && !hasFunctionCall) {
-      if (blockReason) throw new Error(`Gemini 请求被拦截：${blockReason}`)
+      if (blockReason) throw new Error(t('runtimeErrors.geminiRequestBlocked', { reason: blockReason }))
       if (finishReason && !NORMAL_FINISH_REASONS.has(finishReason)) {
-        throw new Error(`Gemini 生成被中止：${finishReason}`)
+        throw new Error(t('runtimeErrors.geminiGenerationStopped', { reason: finishReason }))
       }
     }
 
@@ -755,14 +756,14 @@ export async function callGeminiAgentTitleApi(opts: {
     }
 
     const payload = await response.json() as unknown
-    if (!isRecord(payload)) throw new Error('Agent 标题接口返回格式无效')
+    if (!isRecord(payload)) throw new Error(t('runtimeErrors.agentTitleApiReturnedInvalidFormat'))
     const errorMessage = getGeminiErrorMessage(payload)
     if (errorMessage) throw new Error(errorMessage)
 
     const candidates = Array.isArray(payload.candidates) ? payload.candidates : []
     const candidate = candidates[0]
     if (!isRecord(candidate) || !isRecord(candidate.content) || !Array.isArray(candidate.content.parts)) {
-      throw new Error('Agent 标题接口返回格式无效')
+      throw new Error(t('runtimeErrors.agentTitleApiReturnedInvalidFormat'))
     }
 
     const text = candidate.content.parts

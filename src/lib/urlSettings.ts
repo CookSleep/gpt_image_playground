@@ -16,6 +16,7 @@ import {
 import { findEquivalentApiProfile, mergeImportedSettings } from '../providers/presetMerge'
 import { normalizeSettings } from '../store/settingsSchema'
 import { isRecord } from './isRecord'
+import { t } from '../i18n'
 import { getPresetProfile, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked, isPresetProfile, isPresetProfileLocked } from './presetConfig'
 
 const URL_SETTING_KEYS = ['settings', 'profileId', 'apiUrl', 'apiKey', 'codexCli', 'apiMode', 'model', 'imageGenerationModel', 'profileName', 'reasoningEffort', 'streamImages', 'streamPartialImages', 'transparentBackgroundMethod', 'svgModel', 'svgReasoningEffort', 'responseFormatB64Json', 'showInModelList', 'timeout']
@@ -39,7 +40,7 @@ export function getUrlSettingsPayload(searchParams: URLSearchParams, validate = 
       for (const profile of value.profiles) {
         if (isRecord(profile) && typeof profile.provider === 'string' && !isBuiltInProvider(profile.provider)
           && !providers.some((p) => p.id === profile.provider)) {
-          throw new Error(`分享配置引用了不存在的服务商「${profile.provider}」`)
+          throw new Error(t('settingsMessages.sharedConfigReferencesUnknownProvider', { provider: profile.provider }))
         }
       }
     }
@@ -300,7 +301,7 @@ function buildRegularSettingsFromUrlParams(current: AppSettings, searchParams: U
   const defaults = provider === 'openai'
     ? createDefaultOpenAIProfile({ apiMode, model: getDefaultModelForMode(apiMode) })
     : { apiKey: '', apiProxy: false, ...(supportsResponsesApi(provider) ? { imageGenerationModel: DEFAULT_IMAGES_MODEL } : {}) }
-  const profile = { ...defaults, provider, name: 'URL 参数配置', ...patch, id }
+  const profile = { ...defaults, provider, name: t('providers.urlParamConfiguration'), ...patch, id }
   if (target) return updateProfile(target.id, { ...normalizeApiProfile(profile), isDefault: target.isDefault })
   return mergeUrlSettings(settings, ensureUrlSettingsProfileIds({ profiles: [profile] }, settings, patch), patch)
 }

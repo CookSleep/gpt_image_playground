@@ -7,10 +7,11 @@ import { DatabaseIcon, ExternalLinkIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
 import { PathBox } from './saveDirMigration'
 import { SETTING_BLOCK_BUTTON_CLASS, SETTING_CARD_CLASS } from './settingFields'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 /** 仅客户端：显示本地数据目录与占用空间，可更改数据目录 */
 export default function StorageInfoSection() {
+  useLanguage()
   const showToast = useStore((s) => s.showToast)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const [info, setInfo] = useState<StorageInfo | null>(null)
@@ -40,7 +41,7 @@ export default function StorageInfoSection() {
       setConfirmDialog({
         title: t('storageInfoSection.cannotUseThisFolder'),
         message: err instanceof Error ? err.message : String(err),
-        confirmText: t('common.ok'),
+        confirmText: t('common.gotIt'),
         showCancel: false,
       })
       return null
@@ -51,14 +52,14 @@ export default function StorageInfoSection() {
         title: t('storageInfoSection.cannotUseThisFolder'),
         message: change.blocked,
         content: <PathBox rows={[[t('storageInfoSection.currentFolder'), change.from], [t('storageInfoSection.selectedFolder'), change.to]]} />,
-        confirmText: t('common.ok'),
+        confirmText: t('common.gotIt'),
         showCancel: false,
       })
       return
     }
     setConfirmDialog({
       title: t('storageInfoSection.changeDataFolder'),
-      message: t('storageInfoSection.copyFilesToTheNewFolderAnd', { files: change.files, bytes: formatBytes(change.bytes) }),
+      message: t('storageInfoSection.copyFilesToTheNewFolderAnd', { count: change.files, bytes: formatBytes(change.bytes) }),
       content: (
         <div className="space-y-3">
           <PathBox rows={[[t('storageInfoSection.oldFolder'), change.from], [t('storageInfoSection.newFolder'), change.to]]} />
@@ -88,7 +89,7 @@ export default function StorageInfoSection() {
   const rows = info
     ? [
         [t('storageInfoSection.database'), formatBytes(info.dbBytes)],
-        [t('storageInfoSection.originalImages'), t('storageInfoSection.images', { imageBytes: formatBytes(info.imageBytes), imageCount: info.imageCount })],
+        [t('storageInfoSection.originalImages'), t('storageInfoSection.images', { imageBytes: formatBytes(info.imageBytes), count: info.imageCount })],
         [t('storageInfoSection.thumbnails'), formatBytes(info.thumbnailBytes)],
       ]
     : []
@@ -123,7 +124,7 @@ export default function StorageInfoSection() {
             <div className="flex flex-wrap gap-x-6 gap-y-1">
               {rows.map(([label, value]) => (
                 <span key={label}>
-                  <span className="text-fg-secondary">{label}：</span>
+                  <span className="text-fg-secondary">{t('storageInfoSection.statLabel', { label })}</span>
                   {value}
                 </span>
               ))}

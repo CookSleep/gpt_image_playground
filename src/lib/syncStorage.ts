@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { FetchConnectError, isTauri } from './platform'
 import { throwIfAborted } from './serverSentEvents'
 
@@ -29,10 +30,10 @@ const SAFE_KEY_SEGMENT = /^[a-zA-Z0-9._-]+$/
 /** 校验并规范化同步存储内部的相对路径，阻止路径穿越与非法字符 */
 export function normalizeRemoteKey(key: string): string {
   const parts = key.replace(/\\/g, '/').split('/').filter(Boolean)
-  if (!parts.length) throw new SyncStorageError('同步路径不能为空')
+  if (!parts.length) throw new SyncStorageError(t('syncStorage.emptyPath'))
   for (const part of parts) {
     if (part === '.' || part === '..' || !SAFE_KEY_SEGMENT.test(part)) {
-      throw new SyncStorageError(`同步路径包含非法片段：${part}`)
+      throw new SyncStorageError(t('syncStorage.invalidPathSegment', { segment: part }))
     }
   }
   return parts.join('/')
@@ -61,20 +62,16 @@ export function formatHttpError(protocol: 'webdav' | 's3', status: number, actio
 export function formatNetworkError(protocol: 'webdav' | 's3', err: unknown): SyncStorageError {
   if (err instanceof SyncStorageError) return err
   if (err instanceof FetchConnectError) {
-    return new SyncStorageError(err.message || '无法连接到同步服务器。', { retryable: true })
+    return new SyncStorageError(err.message || t('syncStorage.couldNotConnectToSyncServer'), { retryable: true })
   }
   if (!isTauri && err instanceof TypeError) {
     if (protocol === 'webdav') {
-      return new SyncStorageError(
-        '无法连接到 WebDAV 服务器，可能是地址不可达或服务器未配置浏览器跨域（CORS）。公有网盘的 WebDAV 通常不支持网页端直连，建议使用桌面客户端、同域反向代理或改用 S3 兼容存储。',
-      )
+      return new SyncStorageError(t('syncStorage.webDavConnectFailed'))
     }
-    return new SyncStorageError(
-      '无法连接到 S3 服务器，可能是端点地址不可达，或存储桶尚未配置允许当前站点的跨域（CORS）规则。',
-    )
+    return new SyncStorageError(t('syncStorage.s3ConnectFailed'))
   }
   const msg = err instanceof Error ? err.message : String(err)
-  return new SyncStorageError(msg || '网络请求失败。', { retryable: true })
+  return new SyncStorageError(msg || t('syncStorage.networkRequestFailed'), { retryable: true })
 }
 
 export function isAbortError(err: unknown, signal?: AbortSignal): boolean {

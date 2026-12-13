@@ -46,7 +46,7 @@ export default function ParamPopoverChip({
       >
         <span className="flex-shrink-0">{label}</span>
         {summary && <span className={`flex-1 truncate text-left ${active ? 'opacity-75' : 'text-fg-faint'}`}>· {summary}</span>}
-        <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 transition-transform duration-200 ${active ? '' : 'text-fg-faint'} ${open ? 'rotate-180' : ''}`} />
+        <ChevronDownIcon className={`ml-auto w-3.5 h-3.5 flex-shrink-0 transition-transform duration-200 ${active ? '' : 'text-fg-faint'} ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
         <div

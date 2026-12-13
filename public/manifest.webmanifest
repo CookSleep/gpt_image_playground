@@ -1,7 +1,7 @@
 {
   "name": "GPT Image Playground",
   "short_name": "GPT Image",
-  "description": "GPT Image Playground 图像生成工作台",
+  "description": "GPT Image Playground — AI image generation workspace",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

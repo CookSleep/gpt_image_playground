@@ -1,8 +1,9 @@
 import { useStore } from '../../store'
 import { FavoriteCollectionListModal } from './FavoriteCollectionListModal'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 export function ManageCollectionsModal() {
+  useLanguage()
   const open = useStore((s) => s.isManageCollectionsModalOpen)
   const closeManage = useStore((s) => s.closeManageCollectionsModal)
 

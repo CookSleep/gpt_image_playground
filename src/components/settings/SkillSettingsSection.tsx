@@ -5,11 +5,10 @@ import { getSkillInfo, installSkill, openSkillDir, removeSkill } from '../../lib
 import { useStore } from '../../store'
 import { CheckIcon, ClaudeCodeIcon, CodexIcon, FolderIcon } from '../icons'
 import ViewportTooltip from '../ViewportTooltip'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
-export const SKILL_LABEL: Record<SkillTarget, string> = {
-  claude: 'Claude Code',
-  agents: 'Codex 等',
+export function getSkillLabel(target: SkillTarget) {
+  return target === 'agents' ? t('skillSettingsSection.codexAndOthers') : 'Claude Code'
 }
 
 const SECTION_TITLE = 'text-sm font-bold text-fg'
@@ -45,26 +44,33 @@ function Row({ icon, title, path, note, warn, children }: { icon: ReactNode; tit
 
 /** 仅客户端：把随安装包附带的 Skill 安装到 Claude Code 或 `~/.agents/skills`；改动由 Rust 侧完成，只改名为 gpt-image-playground 的文件夹 */
 export default function SkillSettingsSection() {
+  const language = useLanguage()
   const showToast = useStore((s) => s.showToast)
   const [info, setInfo] = useState<SkillInfo | null>(null)
   const [error, setError] = useState('')
   // 正在处理的行，处理期间该行的按钮不可用
   const [busy, setBusy] = useState('')
 
-  const load = useCallback(() => {
-    getSkillInfo().then(
+  const load = useCallback((isCancelled?: () => boolean) => {
+    getSkillInfo(language).then(
       (i) => {
+        if (isCancelled?.()) return
         setInfo(i)
         setError('')
       },
       (err) => {
+        if (isCancelled?.()) return
         console.warn('无法读取 Skill 的安装状态：', err)
         setError(typeof err === 'string' ? err : t('skillSettingsSection.couldNotReadSkillInstallationStatus'))
       },
     )
-  }, [])
+  }, [language])
 
-  useEffect(load, [load])
+  useEffect(() => {
+    let cancelled = false
+    load(() => cancelled)
+    return () => { cancelled = true }
+  }, [load])
 
   const act = (key: string, action: () => Promise<SkillInfo>, label: string, done: string) => {
     setBusy(key)
@@ -81,7 +87,7 @@ export default function SkillSettingsSection() {
   }
 
   const openDir = () => {
-    openSkillDir().catch((err) => {
+    openSkillDir(language).catch((err) => {
       console.warn('打开 Skill 文件夹失败：', err)
       showToast(typeof err === 'string' ? err : t('skillSettingsSection.couldNotOpenTheSkillFolder'), 'error')
     })
@@ -102,7 +108,7 @@ export default function SkillSettingsSection() {
             const key = `skill-${s.id}`
             const note = s.state === 'outdated' ? t('skillSettingsSection.updateRequired') : s.state === 'invalid' ? t('skillSettingsSection.thisFolderAlreadyContainsAnotherSkillNamed') : undefined
             return (
-              <Row key={s.id} icon={s.id === 'claude' ? <ClaudeCodeIcon className="h-4 w-4" /> : <CodexIcon className="h-4 w-4" />} title={s.id === 'agents' ? t('skillSettingsSection.codexAndOthers') : SKILL_LABEL.claude} path={note ? undefined : s.path} note={note} warn>
+              <Row key={s.id} icon={s.id === 'claude' ? <ClaudeCodeIcon className="h-4 w-4" /> : <CodexIcon className="h-4 w-4" />} title={getSkillLabel(s.id)} path={note ? undefined : s.path} note={note} warn>
                 {s.state === 'added' && (
                   <span className="mr-1 inline-flex items-center gap-1 text-xs text-tone-green">
                     <CheckIcon className="h-3.5 w-3.5" strokeWidth={2.5} />
@@ -110,12 +116,12 @@ export default function SkillSettingsSection() {
                   </span>
                 )}
                 {(s.state === 'absent' || s.state === 'outdated') && (
-                  <button type="button" className={SMALL_BUTTON} disabled={busy === key} onClick={() => act(key, () => installSkill(s.id), 'skill_install', s.state === 'absent' ? t('skillSettingsSection.installed') : t('skillSettingsSection.updated'))}>
+                  <button type="button" className={SMALL_BUTTON} disabled={busy === key} onClick={() => act(key, () => installSkill(s.id, language), 'skill_install', s.state === 'absent' ? t('skillSettingsSection.installed') : t('skillSettingsSection.updated'))}>
                     {s.state === 'absent' ? t('common.install') : t('skillSettingsSection.update')}
                   </button>
                 )}
                 {(s.state === 'added' || s.state === 'outdated') && (
-                  <button type="button" className={SMALL_BUTTON} disabled={busy === key} onClick={() => act(key, () => removeSkill(s.id), 'skill_remove', t('skillSettingsSection.removed'))}>
+                  <button type="button" className={SMALL_BUTTON} disabled={busy === key} onClick={() => act(key, () => removeSkill(s.id, language), 'skill_remove', t('skillSettingsSection.removed'))}>
                     {t('skillSettingsSection.remove')}
                   </button>
                 )}

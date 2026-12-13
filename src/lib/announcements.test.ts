@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { AnnouncementContext } from './announcements'
-import { detectOs, filterAnnouncements, matchesWhen, parseAnnouncements as parse, parseDismissedAnnouncements } from './announcements'
+import { detectOs, filterAnnouncements, localizeAnnouncement, matchesWhen, parseAnnouncements as parse, parseDismissedAnnouncements } from './announcements'
 
 const BASE = 'https://web.example.com/app/'
 const parseAnnouncements = (data: unknown) => parse(data, BASE)
@@ -226,5 +228,68 @@ describe('parseDismissedAnnouncements', () => {
     expect(parseDismissedAnnouncements('{')).toEqual([])
     expect(parseDismissedAnnouncements('{"a":1}')).toEqual([])
     expect(parseDismissedAnnouncements('["a",1,"b"]')).toEqual(['a', 'b'])
+  })
+})
+
+describe('announcement locales', () => {
+  it('解析同源 locales 字段并丢弃跨源 mediaSrc，保留同一 id', () => {
+    const [item] = parseAnnouncements([{
+      id: 'desktop',
+      title: '中文标题',
+      content: '中文正文',
+      note: '中文说明',
+      action: { label: '下载', url: 'https://example.com/dl' },
+      media: { type: 'html', src: 'announcements/client-intro.html', aspectRatio: '2/1' },
+      locales: {
+        en: {
+          title: ' English title ',
+          content: 'English content',
+          note: ' English note ',
+          actionLabel: ' Download ',
+          mediaSrc: 'announcements/client-intro.en.html',
+        },
+        fr: {
+          title: 'Titre',
+          mediaSrc: 'https://evil.com/x.html',
+        },
+      },
+    }])
+
+    const en = localizeAnnouncement(item, 'en')
+    expect(en.id).toBe('desktop')
+    expect(en.title).toBe('English title')
+    expect(en.content).toBe('English content')
+    expect(en.note).toBe('English note')
+    expect(en.action).toEqual({ label: 'Download', url: 'https://example.com/dl' })
+    expect(en.media).toEqual({
+      type: 'html',
+      src: 'https://web.example.com/app/announcements/client-intro.en.html',
+      aspectRatio: '2 / 1',
+    })
+
+    // 带区域后缀的语言回退到主语言，无匹配时保留默认中文
+    expect(localizeAnnouncement(item, 'en-US').title).toBe('English title')
+    expect(localizeAnnouncement(item, 'zh-CN')).toBe(item)
+
+    // 跨源 mediaSrc 被忽略，沿用默认媒体地址
+    const fr = localizeAnnouncement(item, 'fr')
+    expect(fr.title).toBe('Titre')
+    expect(fr.media?.src).toBe('https://web.example.com/app/announcements/client-intro.html')
+  })
+
+  it('public/announcements.json 的两条公告均支持英文分流并共用 id', () => {
+    const raw = JSON.parse(readFileSync(resolve(process.cwd(), 'public/announcements.json'), 'utf8')) as unknown
+    const list = parseAnnouncements(raw)
+    expect(list.map((item) => item.id)).toEqual(['2026-11-seedream', '2026-10-desktop-client'])
+
+    const [models, client] = list.map((item) => localizeAnnouncement(item, 'en'))
+    expect(models.id).toBe('2026-11-seedream')
+    expect(models.title).toBe('Gemini, Grok, and Seedream image models')
+    expect(models.note).toContain('Settings → API configuration')
+
+    expect(client.id).toBe('2026-10-desktop-client')
+    expect(client.title).toBe('Try the new desktop client')
+    expect(client.action?.label).toBe('Download client')
+    expect(client.media?.src).toBe('https://web.example.com/app/announcements/client-intro.en.html')
   })
 })

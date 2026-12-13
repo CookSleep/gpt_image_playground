@@ -1,8 +1,7 @@
 import { memo, useEffect, useState, type ComponentProps } from 'react'
 import type { Components, ExtraProps, MathPlugin } from 'streamdown'
 import type { Components as ReactMarkdownComponents } from 'react-markdown'
-import { useTranslation } from 'react-i18next'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 type MarkdownRendererProps = {
   content: string
@@ -30,6 +29,7 @@ const allowedUrlProtocols = new Set(['http:', 'https:', 'mailto:', 'tel:'])
 
 // streamdown 2.5 的图片组件自带下载按钮且没有关闭选项，这里渲染为普通图片；src 已经过 urlTransform 与 sanitize 处理
 function MarkdownImage({ node: _node, src, onError, ...props }: ComponentProps<'img'> & ExtraProps) {
+  useLanguage()
   const [failedSrc, setFailedSrc] = useState<typeof src>()
   if (!src) return null
   if (failedSrc === src) return <span className="text-muted-foreground text-xs italic">{t('markdownRenderer.imageUnavailable')}</span>
@@ -168,7 +168,7 @@ const MarkdownRenderer = memo(function MarkdownRenderer({
   streaming = false,
   className = '',
 }: MarkdownRendererProps) {
-  const { t } = useTranslation()
+  useLanguage()
   const [renderer, setRenderer] = useState<MarkdownRendererState>(() => loadedRenderer ?? { type: 'loading' })
   const [showRawText, setShowRawText] = useState(false)
 

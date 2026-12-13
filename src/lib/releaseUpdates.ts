@@ -1,3 +1,5 @@
+import { t, type Language } from '../i18n'
+
 export const RELEASE_REPO = 'CookSleep/gpt_image_playground'
 export const RELEASES_PAGE_URL = `https://github.com/${RELEASE_REPO}/releases`
 export const LICENSE_URL = `https://github.com/${RELEASE_REPO}/blob/main/LICENSE`
@@ -56,20 +58,87 @@ function normalizeRelease(raw: unknown): ReleaseInfo | null {
   }
 }
 
+const ZH_HEADING_RE = /^(?:简体中文|中文(?:\s*[（(]简体[）)])?|zh[-_]?cn)$/i
+const EN_HEADING_RE = /^(?:english|英文|en(?:[-_]?us)?)$/i
+const THEMATIC_BREAK_RE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/
+
+function headingMatchesVersion(text: string, version: string) {
+  // 按完整的数字段比较，避免 0.7.1 误匹配 0.7.17
+  return Boolean(version) && Boolean(text.match(/\d+(?:\.\d+)*/g)?.includes(version))
+}
+
+function findTopLevelH2Headings(lines: string[]) {
+  const headings: Array<{ index: number; text: string }> = []
+  let fence: { char: string; len: number } | null = null
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    if (fence) {
+      const close = line.match(/^\s{0,3}(`{3,}|~{3,})\s*$/)
+      if (close && close[1][0] === fence.char && close[1].length >= fence.len) fence = null
+      continue
+    }
+    const open = line.match(/^\s{0,3}(`{3,}|~{3,})/)
+    if (open && !(open[1][0] === '`' && line.slice(open[0].length).includes('`'))) {
+      fence = { char: open[1][0], len: open[1].length }
+      continue
+    }
+    const match = line.match(/^\s{0,3}##\s+(.*?)\s*#*\s*$/)
+    if (match) headings.push({ index: i, text: match[1].trim() })
+  }
+  return headings
+}
+
+function cleanReleaseSection(lines: string[], stripTrailingRule: boolean) {
+  let start = 0
+  let end = lines.length
+  while (start < end && !lines[start].trim()) start += 1
+  while (end > start && !lines[end - 1].trim()) end -= 1
+  if (stripTrailingRule && end > start && THEMATIC_BREAK_RE.test(lines[end - 1])) {
+    end -= 1
+    while (end > start && !lines[end - 1].trim()) end -= 1
+  }
+  return lines.slice(start, end).join('\n')
+}
+
 /** 去掉正文开头与版本号对应的标题（如“## v0.7.17（2026-10-08）”），版本卡顶部已显示版本号与日期 */
 export function stripReleaseHeading(body: string, version: string) {
   const lines = body.split(/\r?\n/)
   const idx = lines.findIndex((line) => line.trim())
   const heading = lines[idx]?.match(/^\s*#{1,6}\s+(.*)$/)
   if (!heading) return body
-  // 按完整的数字段比较，避免 0.7.1 误匹配 0.7.17
-  if (!heading[1].match(/\d+(?:\.\d+)*/g)?.includes(version)) return body
+  if (!headingMatchesVersion(heading[1], version)) return body
   return lines.slice(idx + 1).join('\n').replace(/^(\s*\n)+/, '')
+}
+
+/** 从双语发布说明中按当前语言提取正文并去掉开头标题；历史单语版本回退到 stripReleaseHeading */
+export function extractReleaseNotes(body: string, version: string, language: Language) {
+  const lines = body.split(/\r?\n/)
+  const headings = findTopLevelH2Headings(lines)
+  const versionHeadings = headings.filter((h) => headingMatchesVersion(h.text, version))
+  if (versionHeadings.length >= 2) {
+    const [zh, en] = versionHeadings
+    return language === 'en'
+      ? cleanReleaseSection(lines.slice(en.index + 1), false)
+      : cleanReleaseSection(lines.slice(zh.index + 1, en.index), true)
+  }
+
+  const zh = headings.find((h) => ZH_HEADING_RE.test(h.text))
+  const en = headings.find((h) => EN_HEADING_RE.test(h.text))
+  if (zh && en) {
+    const first = zh.index < en.index ? zh : en
+    const second = zh.index < en.index ? en : zh
+    const target = language === 'en' ? en : zh
+    return target === first
+      ? cleanReleaseSection(lines.slice(first.index + 1, second.index), true)
+      : cleanReleaseSection(lines.slice(second.index + 1), false)
+  }
+
+  return stripReleaseHeading(body, version)
 }
 
 /** 解析 Releases API 的一页；rawCount 用于判断是否还有下一页（草稿和预发布会被过滤掉） */
 export function parseReleasePage(data: unknown) {
-  if (!Array.isArray(data)) throw new Error('Release 数据格式不正确')
+  if (!Array.isArray(data)) throw new Error(t('releaseUpdates.invalidReleaseDataFormat'))
   return {
     rawCount: data.length,
     releases: data.map(normalizeRelease).filter((item): item is ReleaseInfo => item !== null),

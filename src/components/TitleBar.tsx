@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { TITLEBAR_HEIGHT } from '../lib/platform'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 const BUTTON = 'flex h-full w-[46px] items-center justify-center text-fg-muted transition-colors'
 
@@ -11,6 +11,7 @@ const BUTTON = 'flex h-full w-[46px] items-center justify-center text-fg-muted t
  * 拖动区双击切换最大化由 Tauri 处理；关闭按钮发出普通的关闭请求，同样经过关闭前的确认与保存
  */
 export default function TitleBar() {
+  useLanguage()
   const [maximized, setMaximized] = useState(false)
 
   useEffect(() => {

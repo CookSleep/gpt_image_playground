@@ -10,6 +10,7 @@ import {
 } from './agentImageReferences'
 import { getAgentRoundResponseOutput, sanitizeResponseOutputForInput } from './agentResponseState'
 import { isRecord } from './isRecord'
+import { t } from '../i18n'
 
 type LoadImage = (id: string) => Promise<string | null | undefined>
 
@@ -42,7 +43,7 @@ async function createUserInputItem(options: BuildAgentApiInputOptions, round: Ag
     const ref = getAgentCurrentReferenceId(round, index)
     const dataUrl = await options.loadImage(id)
     if (!dataUrl) {
-      if (current) throw new Error(`第 ${index + 1} 张输入图片已不存在`)
+      if (current) throw new Error(t('runtimeErrors.inputImageAtIndexMissing', { imageNumber: index + 1 }))
       missing.add(ref)
       continue
     }

@@ -307,7 +307,7 @@ export async function removeMultipleTasks(taskIds: string[]) {
 
   const deletedCount = await removeTasks(taskIds)
   if (deletedCount === 0) return
-  useStore.getState().showToast(t('taskDeletion.deletedTaskS', { deletedCount }), 'success')
+  useStore.getState().showToast(t('taskDeletion.deletedTaskS', { count: deletedCount }), 'success')
 }
 
 export async function clearFailedTasks(taskIds?: string[]) {
@@ -335,7 +335,7 @@ export async function clearFailedTasks(taskIds?: string[]) {
     const nextSelectedTaskIds = selectedTaskIds.filter((id) => !partialFailedTaskIds.has(id))
     if (nextSelectedTaskIds.length !== selectedTaskIds.length) setSelectedTaskIds(nextSelectedTaskIds)
     await Promise.all(updated.filter((task) => partialFailedTaskIds.has(task.id)).map((task) => putTask(task)))
-    showToast(t('taskDeletion.clearedFailuresFromTaskS', { size: partialFailedTaskIds.size }), 'success')
+    showToast(t('taskDeletion.clearedFailuresFromTaskS', { count: partialFailedTaskIds.size }), 'success')
   }
 }
 

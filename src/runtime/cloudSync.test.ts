@@ -6,6 +6,8 @@ import { cancelDataProgress, useDataProgress } from '../lib/dataProgress'
 import { setPresetConfig } from '../lib/presetConfig'
 import { ALL_FAVORITES_COLLECTION_ID } from '../lib/favoriteState'
 import { DEFAULT_SYNC_CONFIG, getSyncScopeKey } from '../lib/syncConfig'
+import { getLanguage, getLanguageMode, setLanguageMode } from '../lib/i18n'
+import { gunzipJson, gzipJson, type SyncDeltaFile } from '../lib/syncModel'
 import { recordSyncDeletion, resetLocalSyncBaseline } from '../lib/syncStateStorage'
 import type { SyncStorage } from '../lib/syncStorage'
 import { DEFAULT_SETTINGS } from '../store/settingsSchema'
@@ -442,28 +444,65 @@ describe('cloudSync end-to-end incremental sync', () => {
     const remote = createMemoryStorage()
     const withSettingsConfig: SyncConfig = { ...TEST_SYNC_CONFIG, syncSettings: true }
 
-    // 设备 A 同步包含偏好设置（colorMode: 'dark'）
+    // 设备 A 同步包含偏好设置（colorMode: 'dark'、language: 'en'）
     useStore.setState({
-      settings: { ...DEFAULT_SETTINGS, colorMode: 'dark' },
+      settings: { ...DEFAULT_SETTINGS, colorMode: 'dark', language: 'en' },
       syncConfig: withSettingsConfig,
     })
     await syncCloudData({ reason: 'manual', configOverride: withSettingsConfig, storageOverride: remote })
 
-    // 设备 B 关闭 syncSettings，只同步任务
+    // 设备 B 关闭 syncSettings，只同步任务，本机语言与主题不受影响
     mockDb.syncState = null
+    setLanguageMode('zh-CN')
     useStore.setState({
-      settings: { ...DEFAULT_SETTINGS, colorMode: 'light' },
+      settings: { ...DEFAULT_SETTINGS, colorMode: 'light', language: 'zh-CN' },
       syncConfig: TEST_SYNC_CONFIG,
     })
     await syncCloudData({ reason: 'manual', configOverride: TEST_SYNC_CONFIG, storageOverride: remote })
     expect(useStore.getState().settings.colorMode).toBe('light')
+    expect(useStore.getState().settings.language).toBe('zh-CN')
+    expect(getLanguage()).toBe('zh-CN')
+    expect(document.documentElement.lang).toBe('zh-CN')
+    expect(window.localStorage.getItem('playground-language')).toBe('zh-CN')
 
-    // 设备 B 之后开启 syncSettings，应能正确拉到设备 A 的配置
+    // 设备 B 之后开启 syncSettings，应能同步拉取配置并实时切换语言、文档 lang 与本地缓存
     useStore.setState({ syncConfig: withSettingsConfig })
     const res = await syncCloudData({ reason: 'manual', configOverride: withSettingsConfig, storageOverride: remote })
     expect(res.synced).toBe(true)
     expect(res.settingsUpdated).toBe(true)
     expect(useStore.getState().settings.colorMode).toBe('dark')
+    expect(useStore.getState().settings.language).toBe('en')
+    expect(getLanguageMode()).toBe('en')
+    expect(getLanguage()).toBe('en')
+    expect(document.documentElement.lang).toBe('en')
+    expect(window.localStorage.getItem('playground-language')).toBe('en')
+
+    // 云端收到旧版设备上传的不含 language 字段的 settingsPrefs 时，保留本机当前语言
+    const settingsDeltaPath = (await remote.list('settings/deltas'))[0]
+    const rawDelta = gunzipJson<SyncDeltaFile>(remote.files.get(settingsDeltaPath)!)
+    const legacyPrefs = { ...rawDelta.changes.settingsPrefs!.value! } as Record<string, unknown>
+    delete legacyPrefs.language
+    remote.files.set(settingsDeltaPath, gzipJson({
+      ...rawDelta,
+      changes: {
+        ...rawDelta.changes,
+        settingsPrefs: {
+          ...rawDelta.changes.settingsPrefs!,
+          value: legacyPrefs,
+        },
+      },
+    }))
+    mockDb.syncState = null
+    setLanguageMode('zh-CN')
+    useStore.setState({
+      settings: { ...DEFAULT_SETTINGS, colorMode: 'light', language: 'zh-CN' },
+      syncConfig: withSettingsConfig,
+    })
+    const legacyRes = await syncCloudData({ reason: 'manual', configOverride: withSettingsConfig, storageOverride: remote })
+    expect(legacyRes.synced).toBe(true)
+    expect(useStore.getState().settings.colorMode).toBe('dark')
+    expect(useStore.getState().settings.language).toBe('zh-CN')
+    expect(getLanguage()).toBe('zh-CN')
   })
 
   it('compacts old deltas into a snapshot once delta count reaches threshold', async () => {
@@ -1090,12 +1129,13 @@ describe('cloudSync end-to-end incremental sync', () => {
     // 4. 旧版 ZIP 导入仅覆盖备份中实际存在的偏好键
     const { mergeImportedSettings } = await import('../providers/presetMerge')
     const mergedBackup = mergeImportedSettings(
-      { ...DEFAULT_SETTINGS, colorMode: 'dark', privacyModeShortcut: 'Alt+H' },
+      { ...DEFAULT_SETTINGS, colorMode: 'dark', language: 'en', privacyModeShortcut: 'Alt+H' },
       { profiles: [{ ...DEFAULT_SETTINGS.profiles[0], id: 'backup-1', name: '旧备份', apiKey: 'sk-old' }], enterSubmit: true },
       { preserveInternalIds: true, importPreferences: true },
     )
     expect(mergedBackup.enterSubmit).toBe(true)
     expect(mergedBackup.colorMode).toBe('dark')
+    expect(mergedBackup.language).toBe('en')
     expect(mergedBackup.privacyModeShortcut).toBe('Alt+H')
 
     // 5. 跨标签页 storage 事件同步配置时不触发回写循环

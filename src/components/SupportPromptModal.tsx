@@ -1,10 +1,12 @@
 import { createPortal } from 'react-dom'
+import { Trans } from 'react-i18next'
 import { useStore } from '../store'
 import { useDialogLayer } from '../hooks/useDialogLayer'
 import { CloseIcon, HeartIcon } from './icons'
-import { t } from '../lib/i18n'
+import { i18n, t, useLanguage } from '../lib/i18n'
 
 export default function SupportPromptModal() {
+  useLanguage()
   const supportPromptOpen = useStore((s) => s.supportPromptOpen)
   const dismissSupportPrompt = useStore((s) => s.dismissSupportPrompt)
   const confirmDialog = useStore((s) => s.confirmDialog)
@@ -59,9 +61,14 @@ export default function SupportPromptModal() {
         </h3>
 
         <p className="mb-8 px-2 text-center text-[15px] leading-relaxed text-fg-muted">
-          {t('supportPromptModal.youVeGeneratedOver')} <strong className="font-semibold text-fg">50</strong> {t('supportPromptModal.images')}<br />
-          {t('supportPromptModal.ifYouFindPlaygroundUseful')}<br />
-          {t('supportPromptModal.considerSponsoringTheAuthorOrSharingYour')}
+          <Trans
+            i18n={i18n}
+            i18nKey="supportPromptModal.milestoneMessage"
+            components={{
+              strong: <strong className="font-semibold text-fg" />,
+              br: <br />,
+            }}
+          />
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">

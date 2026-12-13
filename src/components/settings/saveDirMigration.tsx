@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Trans } from 'react-i18next'
 import { trackDataTransfer } from '../../lib/dataOperations'
 import { formatBytes } from '../../lib/formatBytes'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
@@ -6,7 +7,7 @@ import { changeDefaultSaveDir, migrateDefaultSaveDir, type MoveIssue, type MoveR
 import { useStore } from '../../store'
 import { CopyIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
-import { t } from '../../lib/i18n'
+import { i18n, t, useLanguage } from '../../lib/i18n'
 
 // 与首次保存询问弹窗中的地址框一致；更改数据目录的确认框也使用
 export function PathBox({ rows }: { rows: Array<[string, string]> }) {
@@ -24,6 +25,7 @@ export function PathBox({ rows }: { rows: Array<[string, string]> }) {
 
 // 条目多时限高滚动；右上角按钮复制全部路径，每行一条
 function IssueList({ title, items }: { title: string, items: MoveIssue[] }) {
+  useLanguage()
   const copy = async () => {
     try {
       await copyTextToClipboard(items.map((item) => item.path).join('\n'))
@@ -60,23 +62,23 @@ function IssueList({ title, items }: { title: string, items: MoveIssue[] }) {
 function showResult(report: MoveReport) {
   const store = useStore.getState()
   if (!report.failed.length && !report.notRemoved.length) {
-    const renamed = report.renamed
-      ? t('saveDirMigration.renamedToAvoidDuplicates', { renamed: report.renamed })
-      : ''
-    store.showToast(t('saveDirMigration.movedItems', { moved: report.moved, renamed }), 'success')
+    const message = report.renamed
+      ? t('saveDirMigration.movedItemsWithRenamed', { count: report.moved, renamed: report.renamed })
+      : t('saveDirMigration.movedItems', { count: report.moved })
+    store.showToast(message, 'success')
     return
   }
   const content: ReactNode = (
     <div className="space-y-3">
-      {report.failed.length > 0 && <IssueList title={t('saveDirMigration.notMovedItems', { failedCount: report.failed.length })} items={report.failed} />}
-      {report.notRemoved.length > 0 && <IssueList title={t('saveDirMigration.copiedOriginalsRetainedItems', { notRemovedCount: report.notRemoved.length })} items={report.notRemoved} />}
+      {report.failed.length > 0 && <IssueList title={t('saveDirMigration.notMovedItems', { count: report.failed.length })} items={report.failed} />}
+      {report.notRemoved.length > 0 && <IssueList title={t('saveDirMigration.copiedOriginalsRetainedItems', { count: report.notRemoved.length })} items={report.notRemoved} />}
     </div>
   )
   store.setConfirmDialog({
     title: t('saveDirMigration.someFilesCouldNotBeMoved'),
-    message: t('saveDirMigration.movedItemsTheFilesBelowMayBe', { moved: report.moved }),
+    message: t('saveDirMigration.movedItemsTheFilesBelowMayBe', { count: report.moved }),
     content,
-    confirmText: t('common.ok'),
+    confirmText: t('common.gotIt'),
     showCancel: false,
     tone: 'warning',
   })
@@ -93,20 +95,23 @@ export async function changeSaveDirWithMigration() {
       title: t('saveDirMigration.originalFilesLeftInPlace'),
       message: t('saveDirMigration.theDefaultSaveLocationChangedFilesRemain', { blocked: prev.blocked }),
       content: <PathBox rows={[[t('saveDirMigration.oldLocation'), prev.path], [t('saveDirMigration.newLocation'), change.path]]} />,
-      confirmText: t('common.ok'),
+      confirmText: t('common.gotIt'),
       showCancel: false,
     })
     return change.path
   }
   store.setConfirmDialog({
     title: t('saveDirMigration.moveExistingFiles'),
-    message: t('saveDirMigration.moveTheFilesFromTheOldLocation', { files: prev.files, bytes: formatBytes(prev.bytes) }),
+    message: t('saveDirMigration.moveTheFilesFromTheOldLocation', { count: prev.files, bytes: formatBytes(prev.bytes) }),
     content: (
       <div className="space-y-3">
         <PathBox rows={[[t('saveDirMigration.oldLocation'), prev.path], [t('saveDirMigration.newLocation'), change.path]]} />
         <p className="text-xs leading-relaxed text-fg-muted">
-          <span className="font-medium text-tone-amber">{t('saveDirMigration.everythingInTheFolderWillMove')}</span>
-          {t('saveDirMigration.includingFilesUnrelatedToThisAppDuplicate')}{prev.keepSource ? t('saveDirMigration.theOldFolderWillRemain') : t('saveDirMigration.theOldFolderWillBeRemovedOnce')}
+          <Trans
+            i18n={i18n}
+            i18nKey={prev.keepSource ? 'saveDirMigration.moveWarningKeepOldFolder' : 'saveDirMigration.moveWarningRemoveOldFolder'}
+            components={{ warn: <span className="font-medium text-tone-amber" /> }}
+          />
         </p>
       </div>
     ),

@@ -6,11 +6,12 @@ import {
 } from '../../store'
 import { getAgentRoundPath, getAgentSiblingRounds } from '../../lib/agentConversationState'
 import { ensureImageCached, getCachedImage } from '../../lib/imageCache'
-import { getImageComments, getPromptMentionParts } from '../../lib/promptImageMentions'
+import { formatMentionDisplayLabel, getImageComments, getPromptMentionParts } from '../../lib/promptImageMentions'
 import { replaceAgentPromptImageReferencesForApi } from '../../lib/agentImageReferences'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import type { AgentWebSearchStatus } from '../../lib/agentWebSearch'
 import { getAgentAssistantBlocks, getAgentAssistantCopyContent, getRoundTaskSlots } from '../../lib/agentAssistantBlocks'
+import { AGENT_STOPPED_MESSAGE } from '../../lib/taskState'
 import { createMaskPreviewDataUrl } from '../../lib/canvasImage'
 import { downloadImageEntriesAsZip, downloadImageIds, getDownloadErrorMessage, getImageZipEntries, notifyDownloadResult } from '../../lib/downloadImages'
 import { useTooltip } from '../../hooks/useTooltip'
@@ -20,7 +21,7 @@ import MarkdownRenderer from '../MarkdownRenderer'
 import ViewportTooltip from '../ViewportTooltip'
 import { TooltipButton as AgentActionButton } from '../TooltipButton'
 import { CloseIcon, CopyIcon, DownloadIcon, EditIcon, FavoriteIcon, RefreshIcon, TrashIcon } from '../icons'
-import { t, translateMessage } from '../../lib/i18n'
+import { t, translateMessage, useLanguage } from '../../lib/i18n'
 
 function ChatImageThumb({ imageId, imageIndex, maskImageId, round }: { imageId: string; imageIndex: number; maskImageId?: string | null; round: AgentRound }) {
   const [src, setSrc] = useState<string>(() => getCachedImage(imageId) || '')
@@ -124,6 +125,7 @@ export function AgentMessageItem({
   tasks,
   renderBranchControls,
 }: AgentMessageItemProps) {
+  const language = useLanguage()
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
   const setAppMode = useStore((s) => s.setAppMode)
@@ -151,7 +153,25 @@ export function AgentMessageItem({
   const hasImageOnlyFallback = isAssistant && round?.status === 'done' && round.responseOutput?.length
     && message.content === '图像已生成。'
     && assistantBlocks.some((block) => block.type === 'image-task' || block.type === 'deleted-image-task')
-  const assistantFallbackContent = hasImageOnlyFallback ? t('agentMessageItem.imageGenerated') : message.content
+  const isStoppedAssistant = isAssistant && round?.status === 'error' && round.error === AGENT_STOPPED_MESSAGE
+  const localizeStoppedContent = (content: string) => {
+    if (!isStoppedAssistant) return content
+    if (content === AGENT_STOPPED_MESSAGE) return t('appMessages.generationStopped')
+    const suffix = `\n\n${AGENT_STOPPED_MESSAGE}`
+    if (content.endsWith(suffix)) return `${content.slice(0, -suffix.length)}\n\n${t('appMessages.generationStopped')}`
+    return content
+  }
+  const assistantFallbackContent = hasImageOnlyFallback
+    ? t('agentMessageItem.imageGenerated')
+    : localizeStoppedContent(message.content)
+  const requestError = round?.status === 'error' && isAssistant && message.content.startsWith('请求失败：')
+    ? (() => {
+        const [rawMainErr, ...rawHints] = message.content.replace(/^请求失败：/, '').split('\n提示：')
+        const mainErr = translateMessage(rawMainErr)
+        const hints = rawHints.map((hint) => translateMessage(`提示：${hint}`))
+        return { mainErr, hints, copyText: [mainErr, ...hints].join('\n') }
+      })()
+    : null
   const inputImagesForRound = (round?.inputImageIds || []).map((id) => ({ id, dataUrl: '' }))
   const parts = getPromptMentionParts(message.content, inputImagesForRound)
 
@@ -283,35 +303,27 @@ export function AgentMessageItem({
             </div>
           )}
 
-          {round?.status === 'error' && isAssistant && message.content.startsWith('请求失败：') ? (
+          {requestError ? (
             <div
               data-selectable-text
               className="relative -m-2 flex cursor-copy select-text flex-col rounded-xl p-2 transition-colors hover:bg-danger-hover"
               {...errorTooltip.handlers}
               onPointerDown={handleErrorCopyPointerDown}
-              onClick={(e) => handleErrorCopyClick(e, message.content)}
+              onClick={(e) => handleErrorCopyClick(e, requestError.copyText)}
             >
-              {(() => {
-                const content = message.content.replace(/^请求失败：/, '')
-                const [mainErr, ...hints] = content.split('\n提示：')
-                return (
-                  <>
-                    <div className="flex items-start gap-2 text-tone-red">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-[18px] h-[18px] mt-[1.5px] flex-shrink-0">
-                        <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
-                      </svg>
-                      <div className="whitespace-pre-wrap text-sm leading-relaxed break-words font-medium">
-                        {translateMessage(mainErr)}
-                      </div>
-                    </div>
-                    {hints.length > 0 && (
-                      <div className="pl-[26px] mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-fg-muted break-words opacity-90">
-                        {hints.map((hint, index) => <div key={index}>{translateMessage('提示：' + hint)}</div>)}
-                      </div>
-                    )}
-                  </>
-                )
-              })()}
+              <div className="flex items-start gap-2 text-tone-red">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-[18px] h-[18px] mt-[1.5px] flex-shrink-0">
+                  <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+                </svg>
+                <div className="whitespace-pre-wrap text-sm leading-relaxed break-words font-medium">
+                  {requestError.mainErr}
+                </div>
+              </div>
+              {requestError.hints.length > 0 && (
+                <div className="pl-[26px] mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-fg-muted break-words opacity-90">
+                  {requestError.hints.map((hint, index) => <div key={index}>{hint}</div>)}
+                </div>
+              )}
               <ViewportTooltip visible={errorTooltip.visible} className="whitespace-nowrap">
                 {t('agentMessageItem.clickToCopyTheFullError')}
               </ViewportTooltip>
@@ -322,7 +334,7 @@ export function AgentMessageItem({
                 <>
                   {assistantBlocks.length > 0 ? assistantBlocks.map((block, blockIndex) => {
                     if (block.type === 'web-search') return <AgentWebSearchStatusLines key={block.key} statuses={[block.status]} />
-                    if (block.type === 'text') return <div key={block.key} className={blockIndex > 0 ? 'mt-3' : undefined}><MarkdownRenderer content={block.content ?? assistantFallbackContent} streaming={isStreamingAssistant} /></div>
+                    if (block.type === 'text') return <div key={block.key} className={blockIndex > 0 ? 'mt-3' : undefined}><MarkdownRenderer content={localizeStoppedContent(block.content ?? assistantFallbackContent)} streaming={isStreamingAssistant} /></div>
                     if (block.type === 'batch-params') {
                       return (
                         <div key={block.key} className={blockIndex > 0 ? 'mt-3' : undefined}>
@@ -355,7 +367,7 @@ export function AgentMessageItem({
               ) : parts.some((part) => part.type === 'mention') ? (
                 <div className="whitespace-pre-wrap break-words">
                   {parts.map((part, i) =>
-                    part.type === 'text' ? <span key={i}>{part.text}</span> : <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-tint-blue-strong text-tone-blue-strong text-xs font-medium mx-0.5 align-baseline">{part.text}</span>,
+                    part.type === 'text' ? <span key={i}>{part.text}</span> : <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-tint-blue-strong text-tone-blue-strong text-xs font-medium mx-0.5 align-baseline">{formatMentionDisplayLabel(part.text, language)}</span>,
                   )}
                 </div>
               ) : (
@@ -393,7 +405,8 @@ export function AgentMessageItem({
                     className={`p-1.5 rounded-md transition-colors ${message.content.trim() ? 'text-fg-faint hover:text-fg-body hover:bg-fill' : 'text-fg-disabled opacity-50 cursor-not-allowed'}`}
                     disabled={!message.content.trim()}
                     onClick={() => {
-                      void handleCopyMessage(getAgentAssistantCopyContent(message.content, assistantBlocks), t('agentMessageItem.responseTextCopied'), t('agentMessageItem.couldNotCopyTheResponseText'))
+                      const copyFallback = requestError ? requestError.copyText : assistantFallbackContent
+                      void handleCopyMessage(localizeStoppedContent(getAgentAssistantCopyContent(copyFallback, assistantBlocks)), t('agentMessageItem.responseTextCopied'), t('agentMessageItem.couldNotCopyTheResponseText'))
                     }}
                   >
                     <CopyIcon className="w-4 h-4" />

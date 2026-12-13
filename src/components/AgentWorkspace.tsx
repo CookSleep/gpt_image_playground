@@ -8,9 +8,10 @@ import { AgentConversationSidebar } from './agent/AgentConversationSidebar'
 import { AgentMessageItem } from './agent/AgentMessageItem'
 import { MOBILE_HEADER_PULL_MAX_OFFSET, useAgentViewport } from './agent/useAgentViewport'
 import { ArrowDownIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EditIcon, SidebarLeftIcon } from './icons'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 export default function AgentWorkspace() {
+  useLanguage()
   const conversations = useVisibleAgentConversations()
   const conversationsLoaded = useStore((s) => s.agentConversationsLoaded)
   const activeConversationId = useStore((s) => s.activeAgentConversationId)

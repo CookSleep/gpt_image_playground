@@ -1,7 +1,7 @@
 import { useState, type InputHTMLAttributes } from 'react'
 import { CollapseIcon, ExpandIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 type Props = Pick<InputHTMLAttributes<HTMLInputElement>, 'value' | 'disabled' | 'placeholder' | 'aria-label'> & {
   onChange: (value: string) => void
@@ -9,6 +9,7 @@ type Props = Pick<InputHTMLAttributes<HTMLInputElement>, 'value' | 'disabled' | 
 }
 
 export default function ModelIdInput(props: Props) {
+  useLanguage()
   const [expanded, setExpanded] = useState(false)
   const className = 'input-field block w-full pl-3 pr-10 py-2.5 text-sm transition-[border-color]'
   const inputProps = {

@@ -12,6 +12,7 @@ import { setPresetConfig } from './lib/presetConfig'
 import { useDockerApiUrlMigrationNotice } from './hooks/useDockerApiUrlMigrationNotice'
 import { useAppFonts } from './hooks/useAppFonts'
 import { useColorMode } from './hooks/useColorMode'
+import { useLanguageSetting } from './hooks/useLanguageSetting'
 import { useCloseConfirm } from './hooks/useCloseConfirm'
 import { promptImportLink, useImportLinks } from './hooks/useImportLinks'
 import { useAutoUpdateCheck } from './hooks/useReleaseUpdates'
@@ -37,7 +38,7 @@ import ImageContextMenu from './components/ImageContextMenu'
 import SupportPromptModal from './components/SupportPromptModal'
 import AnnouncementModal from './components/AnnouncementModal'
 import { preloadMarkdownRenderer } from './components/MarkdownRenderer'
-import { SKILL_LABEL } from './components/settings/SkillSettingsSection'
+import { getSkillLabel } from './components/settings/SkillSettingsSection'
 import { FavoriteCollectionPickerModal, FavoriteCollectionsView, ManageCollectionsModal } from './components/FavoriteCollections'
 import { showStartupNotices, type NoticeSection } from './components/startupNotice'
 import { useGlobalClickSuppression } from './lib/clickSuppression'
@@ -65,6 +66,7 @@ export default function App() {
   useDockerApiUrlMigrationNotice()
   useAppFonts()
   useColorMode()
+  useLanguageSetting()
   useGlobalClickSuppression()
   useCloseConfirm()
   useSaveLocationPrompt()
@@ -74,37 +76,41 @@ export default function App() {
   useImportLinks(startupImportDone)
 
   useEffect(() => {
-    document.documentElement.lang = language
-  }, [language])
-
-  useEffect(() => {
     if (isTauri) return installCliBridge()
   }, [])
 
   useEffect(() => {
     if (!isTauri) return
-    // 安装的 Skill 是复制过去的，不会随客户端升级；启动时把内容已过时的更新为当前版本，未安装的不处理
-    void getSkillInfo()
+    let cancelled = false
+    // 安装的 Skill 是复制过去的，启动及切换语言时将内容与目标版本不一致的同步更新，未安装和非本应用的目录不处理
+    void getSkillInfo(language)
       .then(async (info) => {
+        if (cancelled) return
         const outdated = info.skills.filter((s) => s.state === 'outdated')
         if (!outdated.length) return
         // 各处分别更新，一处失败不影响另一处；失败时原有的 Skill 保持不变
         const failed: string[] = []
         for (const s of outdated) {
+          if (cancelled) return
           try {
-            await installSkill(s.id)
+            await installSkill(s.id, language)
           } catch (err) {
-            console.warn(`自动更新 ${SKILL_LABEL[s.id]} 的 Skill 失败：`, err)
-            failed.push(SKILL_LABEL[s.id])
+            const label = getSkillLabel(s.id)
+            console.warn(`自动更新 ${label} 的 Skill 失败：`, err)
+            failed.push(label)
           }
         }
+        if (cancelled) return
         useStore.getState().showToast(
-          failed.length ? t('app.couldNotUpdateTheseSkillsAutomaticallyUpdate', { failed: failed.join('、') }) : t('app.skillsAreUpToDate'),
+          failed.length ? t('app.couldNotUpdateTheseSkillsAutomaticallyUpdate', { failed: failed.join(t('common.separator')) }) : t('app.skillsAreUpToDate'),
           failed.length ? 'error' : 'success',
         )
       })
-      .catch((err) => console.warn('读取 Skill 的安装状态失败：', err))
-  }, [])
+      .catch((err) => {
+        if (!cancelled) console.warn('读取 Skill 的安装状态失败：', err)
+      })
+    return () => { cancelled = true }
+  }, [language])
 
   useEffect(() => {
     if (!('requestIdleCallback' in window)) {
@@ -134,11 +140,11 @@ export default function App() {
           const unavailable = err.code === 'unavailable'
           const advice = !unavailable
             ? t('app.theSettingsDatabaseCouldNotBeRead')
-            : err.message.includes('不可写')
+            : err.message.includes('不可写') || err.message.includes('not writable')
               ? custom
                 ? t('app.chooseAWritableDataFolderInSettings')
                 : t('app.theInstallationFolderMayRequireAdministratorAccess')
-              : err.message.includes('高于当前客户端')
+              : err.message.includes('高于当前客户端') || err.message.includes('newer than this app supports')
                 ? t('app.aNewerAppVersionCreatedThisData')
                 : t('app.anotherProgramMayBeUsingTheDatabase')
           sections.push({

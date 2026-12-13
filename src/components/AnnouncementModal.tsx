@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
-import { useTranslation } from 'react-i18next'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
+import { t, useLanguage } from '../lib/i18n'
 import { useStore } from '../store'
 import { useAnnouncements } from '../hooks/useAnnouncements'
 import { useIsDarkMode } from '../hooks/useColorMode'
@@ -10,7 +10,7 @@ import MarkdownRenderer from './MarkdownRenderer'
 import { CloseIcon } from './icons'
 
 export default function AnnouncementModal({ ready }: { ready: boolean }) {
-  const { t } = useTranslation()
+  useLanguage()
   const { pending, dismiss } = useAnnouncements(ready)
   const announcement = pending[0]
   // 启动时可能同时出现导入确认、存储错误等弹窗，公告让位于其他弹窗，关闭后再显示；隐私模式中暂不显示，不记为已读

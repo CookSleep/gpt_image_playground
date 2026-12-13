@@ -1054,6 +1054,41 @@ describe('reused task API profile', () => {
     }))
     expect(state.showSettings).toBe(false)
   })
+
+  it('uses localized display names for the default API profile when reusing tasks in English', async () => {
+    const { setLanguage } = await import('../lib/i18n')
+    const stockProfile = createDefaultOpenAIProfile({ apiKey: 'openai-key' })
+    try {
+      setLanguage('en')
+      useStore.setState({
+        settings: normalizeSettings({
+          ...useStore.getState().settings,
+          profiles: [stockProfile, falProfile],
+          activeProfileId: stockProfile.id,
+        }),
+      })
+      await reuseConfig(task({ apiProvider: 'fal', apiProfileId: 'missing-profile' }))
+      expect(useStore.getState().setConfirmDialog).toHaveBeenLastCalledWith(expect.objectContaining({
+        title: 'API configuration unavailable',
+        message: 'The reused task’s API configuration **Unknown configuration** is missing. Submit using the current configuration **Default**?',
+      }))
+
+      // 切换当前配置为非默认配置后，复用默认配置的任务时 Toast 显示 Default
+      useStore.setState({
+        settings: normalizeSettings({
+          ...useStore.getState().settings,
+          activeProfileId: falProfile.id,
+        }),
+      })
+      await reuseConfig(task({ apiProvider: 'openai', apiProfileId: stockProfile.id, apiProfileName: stockProfile.name }))
+      expect(useStore.getState().showToast).toHaveBeenLastCalledWith(
+        'Temporarily using the task’s API configuration “Default”',
+        'success',
+      )
+    } finally {
+      setLanguage('zh-CN')
+    }
+  })
 })
 
 describe('task failure notification', () => {

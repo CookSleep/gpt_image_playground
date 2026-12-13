@@ -3,7 +3,7 @@ import { useDialogLayer } from '../../hooks/useDialogLayer'
 import type { ZipDownloadRoute } from '../../types'
 import { Checkbox } from '../Checkbox'
 import { CloseIcon } from '../icons'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 export const ZIP_DOWNLOAD_ROUTE_OPTIONS: Array<{ route: ZipDownloadRoute; label: () => string; description: () => string }> = [
   { route: 'task-selection', label: () => t('zipDownloadRouteModal.taskListMultiSelect'), description: () => t('zipDownloadRouteModal.downloadSelectedTasksFromTheHomeScreen') },
@@ -25,6 +25,7 @@ export default function ZipDownloadRouteModal({
   onSetEnabled,
   onClose,
 }: ZipDownloadRouteModalProps) {
+  useLanguage()
   const layer = useDialogLayer(onClose)
   return createPortal(
     <div

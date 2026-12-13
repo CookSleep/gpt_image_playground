@@ -4,7 +4,7 @@ import { useTooltip } from '../hooks/useTooltip'
 import { openExternal } from '../lib/platform'
 import { LinkIcon } from './icons'
 import ViewportTooltip from './ViewportTooltip'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 function SourceLink({ source }: { source: ImageSearchGrounding['sources'][number] }) {
   const tooltip = useTooltip()
@@ -118,6 +118,7 @@ function SearchEntry({ content, index }: { content: string; index: number }) {
 }
 
 export default function ImageSearchSources({ grounding }: { grounding?: ImageSearchGrounding[] }) {
+  useLanguage()
   const items = (grounding ?? [])
     .map((item) => ({ renderedContent: item.renderedContent, sources: item.sources.filter((source) => /^https?:\/\//i.test(source.uri)) }))
     .filter((item) => item.renderedContent || item.sources.length)

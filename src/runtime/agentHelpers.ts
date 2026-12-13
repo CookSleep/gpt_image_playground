@@ -11,6 +11,7 @@ import { getAgentRoundPath, uniqueIds } from '../lib/agentConversationState'
 import { getAgentTaskImageSlots, collectAgentRoundOutputImageSlots, getAgentCurrentReferenceId } from '../lib/agentImageReferences'
 import { getPersistableAgentConversations, scrubResponseOutputForDeletedAgentTasks, scrubTaskRawResponsePayloadForDeletedTasks, getAgentFunctionOutputCallIds } from '../lib/agentResponseState'
 import { ensureImageCached } from '../lib/imageCache'
+import { t } from '../lib/i18n'
 import { syncActiveInputDraft } from '../lib/inputDraftState'
 import { stripImageMentionMarkers } from '../lib/promptImageMentions'
 import { AGENT_STOPPED_MESSAGE, getTaskRecoveryKind, createTaskErrorPatch, isTaskActive } from '../lib/taskState'
@@ -71,7 +72,7 @@ export function getDeletedActiveAgentTasks(conversationId: string, roundId: stri
 }
 
 export function createAgentAbortError() {
-  return new DOMException('Agent 请求已停止', 'AbortError')
+  return new DOMException(t('runtimeErrors.agentRequestStopped'), 'AbortError')
 }
 
 export function createAgentRecoveryPauseError() {
@@ -291,7 +292,7 @@ export async function resolveAgentReferenceImages(
     const id = ids?.[Number(slot) - 1]
     const dataUrl = id && await loadImage(id)
     if (!id || !dataUrl) {
-      if (forRequest) throw new Error(`参考图片 ${refId} 已不存在`)
+      if (forRequest) throw new Error(t('runtimeErrors.referenceImageMissing', { refId }))
       continue
     }
     imageIds.push(id)

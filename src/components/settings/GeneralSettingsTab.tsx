@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Trans } from 'react-i18next'
 import type { AppSettings } from '../../types'
 import { markSaveLocationAsked } from '../../hooks/useSaveLocationPrompt'
 import { requestBrowserNotificationPermission, type BrowserNotificationPermissionResult } from '../../lib/browserNotification'
@@ -14,7 +15,7 @@ import { SETTING_ACTION_BUTTON_CLASS, SETTING_SELECT_SM_CLASS, SettingRow } from
 import ShortcutRecorder from './ShortcutRecorder'
 import { ZIP_DOWNLOAD_ROUTE_OPTIONS } from './ZipDownloadRouteModal'
 import { changeSaveDirWithMigration } from './saveDirMigration'
-import { t } from '../../lib/i18n'
+import { i18n, t, useLanguage } from '../../lib/i18n'
 
 interface GeneralSettingsTabProps {
   draft: AppSettings
@@ -27,6 +28,7 @@ export default function GeneralSettingsTab({
   commitSettings,
   onOpenZipDownloadRouteManager,
 }: GeneralSettingsTabProps) {
+  useLanguage()
   const showToast = useStore((s) => s.showToast)
   const [defaultSaveDir, setDefaultSaveDir] = useState('')
 
@@ -35,7 +37,7 @@ export default function GeneralSettingsTab({
     .length
 
   const zipDownloadRouteSummary = enabledZipDownloadRouteCount
-    ? t('generalSettingsTab.zipDownloadsEnabledInPlaces', { enabledZipDownloadRouteCount })
+    ? t('generalSettingsTab.zipDownloadsEnabledInPlaces', { count: enabledZipDownloadRouteCount })
     : t('generalSettingsTab.zipDownloadsAreDisabledEverywhere')
 
   const showNotificationPermissionMessage = (result: Exclude<BrowserNotificationPermissionResult, { ok: true }>) => {
@@ -111,7 +113,7 @@ export default function GeneralSettingsTab({
           className="hidden sm:block"
           label={t('generalSettingsTab.submitTasksWith')}
           control={(
-            <div className="w-28 shrink-0">
+            <div className="w-44 shrink-0">
               <Select
                 value={draft.enterSubmit ? 'enter' : 'ctrl-enter'}
                 onChange={(val) => commitSettings({ ...draft, enterSubmit: val === 'enter' })}
@@ -129,7 +131,7 @@ export default function GeneralSettingsTab({
           className="sm:hidden"
           label={t('generalSettingsTab.submitTasksWith')}
           control={(
-            <div className="w-28 shrink-0">
+            <div className="w-44 shrink-0">
               <Select
                 value={draft.enterSubmit ? 'enter' : 'button'}
                 onChange={(val) => commitSettings({ ...draft, enterSubmit: val === 'enter' })}
@@ -179,7 +181,7 @@ export default function GeneralSettingsTab({
         <SettingRow
           label={t('generalSettingsTab.referenceImageEditor')}
           control={(
-            <div className="w-28 shrink-0">
+            <div className="w-44 shrink-0">
               <Select
                 value={draft.referenceImageEditAction}
                 onChange={(val) => commitSettings({ ...draft, referenceImageEditAction: val as AppSettings['referenceImageEditAction'] })}
@@ -233,7 +235,7 @@ export default function GeneralSettingsTab({
         <SettingRow
           label={t('generalSettingsTab.retryBehavior')}
           control={(
-            <div className="w-32 shrink-0">
+            <div className="w-44 shrink-0">
               <Select
                 value={draft.retryMode}
                 onChange={(val) => commitSettings({ ...draft, retryMode: val as AppSettings['retryMode'] })}
@@ -284,7 +286,7 @@ export default function GeneralSettingsTab({
             <SettingRow
               label={t('generalSettingsTab.fileSaveLocation')}
               control={(
-                <div className="w-28 shrink-0">
+                <div className="w-44 shrink-0">
                   <Select
                     value={draft.saveLocationMode}
                     onChange={(val) => {
@@ -371,9 +373,14 @@ export default function GeneralSettingsTab({
             />
           )}
           description={(
-            <>
-              {t('generalSettingsTab.askTheAgentToFormatMathUsing')}<code className="inline-code text-[0.9em]">$...$</code> {t('generalSettingsTab.and')}<code className="inline-code text-[0.9em]">$$...$$</code> {t('generalSettingsTab.soFormulasRenderCorrectly')}
-            </>
+            <Trans
+              i18n={i18n}
+              i18nKey="generalSettingsTab.mathFormattingDescription"
+              components={{
+                inline: <code className="inline-code text-[0.9em]" />,
+                block: <code className="inline-code text-[0.9em]" />,
+              }}
+            />
           )}
         />
       </section>

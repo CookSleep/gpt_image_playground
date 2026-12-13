@@ -1,4 +1,5 @@
 import type { S3SyncConfig } from '../types'
+import { t } from '../i18n'
 import { apiFetch } from './platform'
 import { normalizeSyncPrefix } from './syncConfig'
 import { bytesToHex, hmacSha256, sha256Hex, sha256HexAsync } from './syncCrypto'
@@ -117,7 +118,7 @@ export function signS3Request(params: {
 }
 
 function parseListObjectsXml(xmlText: string) {
-  const doc = parseXmlDocument(xmlText, '解析 S3 目录列表失败，服务器返回了无效的 XML。')
+  const doc = parseXmlDocument(xmlText, t('syncStorage.invalidS3Xml'))
   const contents = Array.from(doc.getElementsByTagNameNS('*', 'Contents'))
   const keys: string[] = []
   for (const node of contents) {

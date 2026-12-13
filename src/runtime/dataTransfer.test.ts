@@ -7,7 +7,7 @@ import { getSelectedImageMentionLabel } from '../lib/promptImageMentions'
 import { hasActiveDataOperations, hasInterruptibleOperations, runExclusiveDataOperation, trackDataTransfer } from '../lib/dataOperations'
 import { cancelDataProgress, useDataProgress, useSettingsDataTransfer } from '../lib/dataProgress'
 import * as exportImages from '../lib/exportImages'
-import { setLanguage } from '../lib/i18n'
+import { getLanguage, getLanguageMode, setLanguage } from '../lib/i18n'
 import { agentDraftKey } from '../lib/inputDraftState'
 import { normalizePersistedState } from '../lib/persistedState'
 import { setPresetConfig } from '../lib/presetConfig'
@@ -1308,6 +1308,41 @@ describe('data import', () => {
     const imported = await importData([part1], { importConfig: true, importTasks: false })
 
     expect(imported).toBe(true)
+  })
+
+  it('imports language setting from backup, preserves local language for legacy backups or task-only imports', async () => {
+    setLanguage('zh-CN')
+    useStore.setState({ settings: normalizeSettings({ ...DEFAULT_SETTINGS, language: 'zh-CN' }) })
+
+    // 取消勾选导入配置时，不覆盖本机语言
+    const backupWithEn = importFile({
+      version: 3,
+      exportedAt: new Date(0).toISOString(),
+      settings: normalizeSettings({ ...DEFAULT_SETTINGS, language: 'en' }),
+      tasks: [],
+      imageFiles: {},
+    })
+    expect(await importData(backupWithEn, { importConfig: false, importTasks: true })).toBe(true)
+    expect(useStore.getState().settings.language).toBe('zh-CN')
+    expect(getLanguage()).toBe('zh-CN')
+
+    // 勾选导入配置时，导入语言并立即更新运行期语言状态
+    expect(await importData(backupWithEn, { importConfig: true, importTasks: false })).toBe(true)
+    expect(useStore.getState().settings.language).toBe('en')
+    expect(getLanguageMode()).toBe('en')
+    expect(getLanguage()).toBe('en')
+
+    // 导入不含 language 字段的旧版备份时，保留本机当前语言
+    const { language: _omitted, ...legacySettings } = normalizeSettings({ ...DEFAULT_SETTINGS, colorMode: 'dark' })
+    const legacyBackup = importFile({
+      version: 3,
+      exportedAt: new Date(1).toISOString(),
+      settings: legacySettings as typeof DEFAULT_SETTINGS,
+    })
+    expect(await importData(legacyBackup, { importConfig: true, importTasks: false })).toBe(true)
+    expect(useStore.getState().settings.colorMode).toBe('dark')
+    expect(useStore.getState().settings.language).toBe('en')
+    expect(getLanguage()).toBe('en')
   })
 
 })

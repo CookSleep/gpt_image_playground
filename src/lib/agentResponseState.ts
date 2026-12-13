@@ -1,5 +1,6 @@
 import type { AgentConversation, AgentRound, ResponsesApiResponse, ResponsesOutputItem, TaskRecord } from '../types'
 import { isRecord } from './isRecord'
+import { t } from '../i18n'
 import { parseBatchImageCallArguments, parseSingleImageCallArguments } from './agentApi'
 import { normalizeResponsesOutputItems } from './responsesOutputState'
 import { getGeneratedImageCount, getTaskLifecycle, isTaskActive } from './taskState'
@@ -531,7 +532,7 @@ export function getAgentRecoveredFailureError(round: AgentRound, tasks: TaskReco
     .map((taskId) => tasks.find((item) => item.id === taskId))
     .filter((task): task is TaskRecord => Boolean(task && getTaskLifecycle(task) === 'error'))
 
-  if (failedTasks.length === 0) return '图像生成失败'
-  if (failedTasks.length === 1) return failedTasks[0].error || '图像生成失败'
-  return '部分图像生成任务失败。'
+  if (failedTasks.length === 0) return t('helpers.imageGenerationFailed')
+  if (failedTasks.length === 1) return failedTasks[0].error || t('helpers.imageGenerationFailed')
+  return t('runtimeErrors.someImageGenerationTasksFailed')
 }

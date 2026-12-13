@@ -1,7 +1,8 @@
-import { getSelectedTextMentionLabel } from './promptImageMentions'
+import { getSelectedTextMentionLabel, stripImageMentionMarkers } from './promptImageMentions'
 
 function getMentionTagTextLength(el: Element) {
-  return el.textContent?.length ?? 0
+  const mentionText = el instanceof HTMLElement ? el.dataset.mentionText : undefined
+  return mentionText ? stripImageMentionMarkers(mentionText).length : (el.textContent?.length ?? 0)
 }
 
 function getNodeVisibleTextLength(node: Node): number {
@@ -53,7 +54,7 @@ function getBoundaryOffsetInMention(tag: Element, container: Node, offset: numbe
     return range.toString().length
   } catch {
     // contenteditable=false 的内部 Range 边界存在浏览器兼容差异
-    return getMentionTagTextLength(tag)
+    return tag.textContent?.length ?? 0
   }
 }
 
@@ -76,15 +77,15 @@ function getContentEditableBoundaryOffset(
     // 处理输入框外的选区边界（如 Ctrl+A）
     const position = root.compareDocumentPosition(container)
     if (position & Node.DOCUMENT_POSITION_PRECEDING) return 0
-    if (position & Node.DOCUMENT_POSITION_FOLLOWING) return root.textContent?.length ?? 0
+    if (position & Node.DOCUMENT_POSITION_FOLLOWING) return getNodeVisibleTextLength(root)
 
     // 根据父容器偏移量判断在输入框前后
     if (container.contains(root)) {
       const children = Array.from(container.childNodes)
       const rootIndex = children.indexOf(root)
-      return offset <= rootIndex ? 0 : root.textContent?.length ?? 0
+      return offset <= rootIndex ? 0 : getNodeVisibleTextLength(root)
     }
-    return edge === 'start' ? 0 : root.textContent?.length ?? 0
+    return edge === 'start' ? 0 : getNodeVisibleTextLength(root)
   }
 
   const mentionTag = getMentionTagForBoundary(root, container)
@@ -92,8 +93,9 @@ function getContentEditableBoundaryOffset(
     const mentionStart = getVisibleOffsetBeforeNode(root, mentionTag)
     const mentionLength = getMentionTagTextLength(mentionTag)
     if (!collapsed) return edge === 'start' ? mentionStart : mentionStart + mentionLength
+    const displayLength = mentionTag.textContent?.length ?? mentionLength
     const mentionOffset = getBoundaryOffsetInMention(mentionTag, container, offset)
-    return mentionStart + (mentionOffset < mentionLength / 2 ? 0 : mentionLength)
+    return mentionStart + (mentionOffset < displayLength / 2 ? 0 : mentionLength)
   }
 
   if (container.nodeType === Node.TEXT_NODE) {
@@ -109,22 +111,22 @@ function getContentEditableBoundaryOffset(
     return visibleOffset
   }
 
-  return root.textContent?.length ?? 0
+  return getNodeVisibleTextLength(root)
 }
 
 /** 获取 contentEditable 中光标的纯文本偏移量 */
 export function getContentEditableCursor(el: HTMLElement): number {
   const sel = window.getSelection()
-  if (!sel || sel.rangeCount === 0) return el.textContent?.length ?? 0
+  if (!sel || sel.rangeCount === 0) return getNodeVisibleTextLength(el)
   const range = sel.getRangeAt(0)
-  if (!el.contains(range.startContainer)) return el.textContent?.length ?? 0
+  if (!el.contains(range.startContainer)) return getNodeVisibleTextLength(el)
   return getContentEditableBoundaryOffset(el, range.startContainer, range.startOffset, 'start', range.collapsed)
 }
 
 export function getContentEditableSelection(el: HTMLElement): { start: number; end: number } {
   const sel = window.getSelection()
   if (!sel || sel.rangeCount === 0) {
-    const end = el.textContent?.length ?? 0
+    const end = getNodeVisibleTextLength(el)
     return { start: end, end }
   }
   const range = sel.getRangeAt(0)
@@ -202,9 +204,10 @@ export function setContentEditableCursor(el: HTMLElement, offset: number) {
     node = walker.currentNode as Text
     const mentionTag = node.parentElement?.closest('.mention-tag')
     if (mentionTag) {
-      if (remaining <= node.length) {
+      const mentionLength = getMentionTagTextLength(mentionTag)
+      if (remaining <= mentionLength) {
         const range = document.createRange()
-        if (remaining < node.length / 2) {
+        if (remaining < mentionLength / 2) {
           range.setStartBefore(mentionTag)
         } else {
           range.setStartAfter(mentionTag)
@@ -214,7 +217,7 @@ export function setContentEditableCursor(el: HTMLElement, offset: number) {
         sel.addRange(range)
         return
       }
-      remaining -= node.length
+      remaining -= mentionLength
       continue
     }
     if (remaining <= node.length) {

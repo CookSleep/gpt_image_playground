@@ -3,10 +3,11 @@ import { getCachedProxySetting, getProxySetting, setProxySetting, type ProxyMode
 import { PasswordInput } from '../PasswordInput'
 import Select from '../Select'
 import { SETTING_INPUT_CLASS, SETTING_SELECT_SM_CLASS } from './settingFields'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 /** 仅客户端：API 请求和应用内更新使用的网络代理 */
 export default function ProxySettingsSection() {
+  useLanguage()
   // 启动时已预先读取，通常首次渲染就有值
   const [saved, setSaved] = useState(getCachedProxySetting)
   // 选择“自定义”后先显示地址输入框，填写有效地址后才保存并生效
@@ -64,7 +65,7 @@ export default function ProxySettingsSection() {
       <div className="block">
         <div className="mb-1 flex items-center justify-between gap-3">
           <span className="block text-sm text-fg-secondary">{t('proxySettingsSection.networkProxy')}</span>
-          <div className="w-28 shrink-0">
+          <div className="w-44 shrink-0">
             <Select
               value={mode}
               onChange={handleModeChange}

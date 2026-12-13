@@ -131,7 +131,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
           {canSwitchProfile && groups.length > 1 && activeProfileName && (
             <span className="flex-shrink-0 truncate text-fg-faint">· {activeProfileName}</span>
           )}
-          <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+          <ChevronDownIcon className={`ml-auto w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
         </button>
         {open && (
           <div

@@ -13,6 +13,7 @@ import { getAllAgentConversations, getAllImageIds, getAllTasks, putImage } from 
 import { getExistingImageIds, payloadToDataUrl } from '../lib/dbTauri'
 import { readLocalImageBytes } from '../lib/exportImages'
 import { cacheImage } from '../lib/imageCache'
+import { t } from '../lib/i18n'
 import { collectReferencedImageIds } from '../lib/imageReferences'
 import { isTauri } from '../lib/platform'
 import {
@@ -226,7 +227,7 @@ export async function reconcileTaskDomainAndImages({
     (id) => !localImageIds.has(id) && !remoteImagesMap[id],
   )
   if (missingOutboundImageIds.length) {
-    throw new Error(`本机缺少待上传任务引用的图片文件（${missingOutboundImageIds[0].slice(0, 12)}），同步已中止。`)
+    throw new Error(t('cloudSync.missingLocalImageAborted', { imageId: missingOutboundImageIds[0].slice(0, 12) }))
   }
 
   let uploadedImages = 0
@@ -237,7 +238,7 @@ export async function reconcileTaskDomainAndImages({
       const binary = await readLocalImageBytes(imageId)
       if (!binary) {
         if (!remoteImagesMap[imageId]) {
-          throw new Error(`本机缺少待上传任务引用的图片文件（${imageId.slice(0, 12)}），同步已中止。`)
+          throw new Error(t('cloudSync.missingLocalImageAborted', { imageId: imageId.slice(0, 12) }))
         }
         return
       }
@@ -286,10 +287,10 @@ export async function reconcileTaskDomainAndImages({
     await runWithConcurrency(missingImageMetas, concurrency, signal, async (meta, workerSignal) => {
       const remoteKey = blobHashToRemoteKey(meta.blobHash)
       const bytes = await storage.get(remoteKey, workerSignal)
-      if (!bytes) throw new Error(`云端缺少图片文件（${meta.blobHash.slice(0, 12)}），同步已中止。`)
+      if (!bytes) throw new Error(t('cloudSync.missingRemoteImageAborted', { hash: meta.blobHash.slice(0, 12) }))
       const actualHash = await sha256HexAsync(bytes)
       if (actualHash !== meta.blobHash) {
-        throw new Error(`云端图片文件校验失败（${meta.blobHash.slice(0, 12)}），文件可能已损坏。`)
+        throw new Error(t('cloudSync.remoteImageChecksumFailed', { hash: meta.blobHash.slice(0, 12) }))
       }
       const dataUrl = payloadToDataUrl(meta.mime, bytes)
       await putImage({

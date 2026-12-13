@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { t, translateMessage } from '../../lib/i18n'
+import { t, translateMessage, useLanguage } from '../../lib/i18n'
 import { addImageFromUrl, useStore } from '../../store'
 import { isTauri } from '../../lib/platform'
 import { useDialogLayer } from '../../hooks/useDialogLayer'
@@ -8,6 +8,7 @@ import { LinkIcon } from '../icons'
 
 /** 以图片链接添加参考图：每行一个链接，按顺序下载入库，并记录原链接 */
 export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputImageLimit: number; onClose: () => void }) {
+  useLanguage()
   const [text, setText] = useState('')
   const [errorLines, setErrorLines] = useState<Set<number>>(() => new Set())
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
@@ -80,7 +81,10 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
     setProgress(null)
     const added = useStore.getState().inputImages.length - countBefore
     const duplicated = urls.length - failures.length - added
-    const summary = [added > 0 && t('addImageUrlsModal.referenceImagesAdded', { added }), duplicated > 0 && t('addImageUrlsModal.duplicatesSkipped', { duplicated })].filter(Boolean).join(t('common.separator3'))
+    const summary = [
+      added > 0 && t('addImageUrlsModal.referenceImagesAdded', { count: added }),
+      duplicated > 0 && t('addImageUrlsModal.duplicatesSkipped', { count: duplicated }),
+    ].filter(Boolean).join(t('common.separator3'))
     if (!failures.length) {
       showToast(summary, 'success')
       onClose()
@@ -92,14 +96,16 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
     setErrorLines(new Set(failures.map((_, idx) => idx)))
     if (failures.length === 1) {
       const failureText = t('addImageUrlsModal.couldNotAddTheLink', { reason: failures[0].reason })
-      showToast(summary ? `${summary}${t('addImageUrlsModal.separator')}${failureText}` : failureText, 'error')
+      showToast(summary ? t('addImageUrlsModal.summaryWithFailure', { summary, failure: failureText }) : failureText, 'error')
       return
     }
 
     // 多个链接失败时原因可能各不相同，逐条列出
     useStore.getState().setConfirmDialog({
       title: t('addImageUrlsModal.someLinksCouldNotBeAdded'),
-      message: t('addImageUrlsModal.reviewTheFailedLinksLeftInThe', { value: summary ? summary + t('addImageUrlsModal.separator2') : '' }),
+      message: summary
+        ? t('addImageUrlsModal.reviewTheFailedLinksWithSummary', { summary })
+        : t('addImageUrlsModal.reviewTheFailedLinks'),
       content: (
         <div className="space-y-2">
           {failures.map((item) => (
@@ -110,7 +116,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
           ))}
         </div>
       ),
-      confirmText: t('addImageUrlsModal.ok'),
+      confirmText: t('common.gotIt'),
       showCancel: false,
     })
   }
@@ -133,7 +139,7 @@ export default function AddImageUrlsModal({ inputImageLimit, onClose }: { inputI
         {/* 窗口较矮时只滚动说明和输入框，标题和按钮始终可见 */}
         <div className="custom-scrollbar -mx-2 min-h-0 overflow-y-auto overscroll-contain px-2">
           <p className="mb-3 text-sm leading-relaxed text-fg-muted text-pretty">
-            {t('addImageUrlsModal.enterOneUrlPerLineImagesAre')}{inputImageLimit}{t('addImageUrlsModal.extraImagesRemainListedButAreDisabled')}
+            {t('addImageUrlsModal.enterOneUrlPerLineDescription', { limit: inputImageLimit })}
           </p>
           {/* 文本框文字透明，文字由下方同样排版的一层绘制，以便把出错行标红；不换行。
               这一层没有滚动条，可滚动范围与文本框不同，因此按文本框的滚动位置整体平移 */}

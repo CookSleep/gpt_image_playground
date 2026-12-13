@@ -1,4 +1,5 @@
 import type { ResponsesOutputItem } from '../types'
+import { t } from '../i18n'
 import { isRecord } from './isRecord'
 import { applyUrlCitations, escapeMarkdownLinkLabel, type ResponseTextAnnotation } from './responsesOutputState'
 
@@ -347,7 +348,7 @@ export function applyGroundingCitationsToOutputItems(
   if (fallbackSources.length > 0) {
     const lastRef = partRefs[partRefs.length - 1]
     const links = fallbackSources.map((source) => `[${escapeMarkdownLinkLabel(source.title)}](${source.url})`).join(' · ')
-    appendedSuffix = `\n\n来源：${links}`
+    appendedSuffix = `\n\n${t('runtimeErrors.sourcesPrefix')}${links}`
     const item = outputItems[lastRef.itemIndex]
     const nextContent = [...(item.content ?? [])]
     const part = nextContent[lastRef.partIndex]

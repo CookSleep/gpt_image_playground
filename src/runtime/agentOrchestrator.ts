@@ -1,5 +1,5 @@
 import type { AgentMessage, AgentRound, ApiProfile, AppSettings, ResponsesOutputItem, TaskParams, TaskRecord } from '../types'
-import { useStore, genId, getAgentProfileValidationError, createAgentConversationTitle } from '../store/state'
+import { useStore, genId, getAgentProfileValidationError, translateAgentProfileValidationError, createAgentConversationTitle } from '../store/state'
 import { putTask } from '../store/persistence'
 import {
   getTaskApiProfile, updateTaskInStore, deleteUnreferencedImageIds, storeAgentImageResult, persistTaskStreamPartialImage,
@@ -19,7 +19,7 @@ import { buildAgentApiInput, buildAgentContinuationInput } from '../lib/agentInp
 import { canonicalizeBatchFunctionCallArguments, countResponseToolCalls, createReadyAgentRecoveredToolState, getAgentRecoveredFailureError, getAgentRecoveredToolCallCount, mergeResponseOutputItems, scrubResponseOutputForDeletedAgentTasks } from '../lib/agentResponseState'
 import { validateMaskMatchesImage } from '../lib/canvasImage'
 import { storeImage } from '../lib/db'
-import { t, translateMessage } from '../lib/i18n'
+import { t } from '../lib/i18n'
 import { cacheImage, ensureImageCached } from '../lib/imageCache'
 import { agentDraftKey, clearInputDraftState, isAgentEditComposerCurrent, syncActiveInputDraft } from '../lib/inputDraftState'
 import { persistTaskInputImages } from '../lib/inputImages'
@@ -232,7 +232,7 @@ function getAgentRequestProfiles(state: ReturnType<typeof useStore.getState>) {
   const normalizedSettings = normalizeSettings(state.settings)
   const error = getAgentProfileValidationError(normalizedSettings)
   if (error) {
-    state.showToast(t('agentOrchestrator.completeTheAgentApiConfigurationFirst', { message: translateMessage(error.message) }), 'error')
+    state.showToast(t('agentOrchestrator.completeTheAgentApiConfigurationFirst', { message: translateAgentProfileValidationError(error) }), 'error')
     state.setShowSettings(true, normalizedSettings.agentApiConfigMode === 'off' ? 'api' : 'agent')
     return
   }
@@ -1025,7 +1025,7 @@ function finishAgentRound(ctx: RoundContext, tasks: TaskManager) {
   const missingDownloads = roundTasks.some((task) => task.remoteOutputs?.length)
   const hasGenerationError = roundTasks.some((task) => task.status === 'error' || task.outputErrors?.length)
   const responseOutput = scrubDeletedOutputs(ctx, tasks, ctx.accumulatedOutputItems)
-  const limitNotice = reachedToolLimit ? `已达到最大工具调用次数（${maxToolCalls}），已停止自动续跑。` : ''
+  const limitNotice = reachedToolLimit ? t('agentOrchestrator.maxToolCallsReached', { count: maxToolCalls }) : ''
   const joinedText = textSegments.join('\n\n').trim()
   const finalContent = [joinedText, limitNotice]
     .filter(Boolean)

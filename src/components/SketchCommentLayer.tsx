@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 import type { SketchComment, SketchPoint } from '../lib/sketch'
 import { COMMENT_PIN_SIZE, CommentPin } from './CommentMarks'
 import { TooltipButton } from './TooltipButton'
@@ -74,6 +74,7 @@ export default function SketchCommentLayer({
   onFinish: () => void
   onDelete: (id: string) => void
 }) {
+  useLanguage()
   // offsetX / offsetY 为按下点相对气泡尖角（评论坐标）的偏移，拖动时保持不变，气泡不会跳到指针下
   const dragRef = useRef<{ id: string; startX: number; startY: number; offsetX: number; offsetY: number; moved: boolean } | null>(null)
 

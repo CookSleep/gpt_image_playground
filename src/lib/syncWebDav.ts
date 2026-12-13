@@ -1,4 +1,5 @@
 import type { WebDavSyncConfig } from '../types'
+import { t } from '../i18n'
 import { bytesToBase64 } from './dataUrl'
 import { apiFetch } from './platform'
 import {
@@ -35,7 +36,7 @@ function decodePathname(pathname: string): string {
 }
 
 function parsePropfindEntries(xmlText: string, requestUrl: string, basePathname: string): { files: string[]; dirs: string[] } {
-  const doc = parseXmlDocument(xmlText, '解析 WebDAV 目录列表失败，服务器返回了无效的 XML。')
+  const doc = parseXmlDocument(xmlText, t('syncStorage.invalidWebDavXml'))
 
   const normalizedBase = decodePathname(basePathname).replace(/\/+$/, '')
   const reqPath = decodePathname(new URL(requestUrl).pathname).replace(/\/+$/, '')

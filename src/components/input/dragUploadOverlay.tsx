@@ -1,7 +1,8 @@
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { ImageIcon } from '../icons'
 
 export default function DragUploadOverlay({ visible, maxImages }: { visible: boolean; maxImages: number }) {
+  useLanguage()
   if (!visible) return null
 
   return (
@@ -12,7 +13,7 @@ export default function DragUploadOverlay({ visible, maxImages }: { visible: boo
         </div>
         <div className="text-center">
           <p className="text-lg font-semibold text-fg-body">{t('dragUploadOverlay.dropToUploadImages')}</p>
-          <p className="text-sm text-fg-faint mt-1">{t('dragUploadOverlay.perRequestLimitForThisModel')}{maxImages}{t('dragUploadOverlay.extraImagesRemainListedButAreDisabled')}</p>
+          <p className="text-sm text-fg-faint mt-1">{t('dragUploadOverlay.perRequestLimitHint', { count: maxImages })}</p>
         </div>
       </div>
     </div>

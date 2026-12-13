@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { CloseIcon } from '../icons'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 interface FontLicensesModalProps {
   onClose: () => void
 }
 
 export default function FontLicensesModal({ onClose }: FontLicensesModalProps) {
+  useLanguage()
   const [text, setText] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
 

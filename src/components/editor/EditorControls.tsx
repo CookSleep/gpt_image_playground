@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactNode, SVGProps } from 'react'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { TooltipButton } from '../TooltipButton'
 
 /** 画板与遮罩编辑共用的弹窗外壳、工具按钮样式、粗细滑块和笔刷光标 */
@@ -140,6 +140,7 @@ export function EditorSizeSlider({
 
 /** 放大后右下角的重置视图按钮 */
 export function EditorResetViewButton({ onClick }: { onClick: () => void }) {
+  useLanguage()
   return (
     <TooltipButton
       tooltip={t('editorControls.resetView')}

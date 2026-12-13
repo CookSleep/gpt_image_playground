@@ -29,11 +29,17 @@ export function useFavoriteCollectionActions() {
     e.preventDefault()
     e.stopPropagation()
     setEditingId(collection.id)
-    setEditingName(collection.name)
+    setEditingName(getFavoriteCollectionDisplayName(collection))
   }
 
   const confirmRename = () => {
-    if (editingId && editingName.trim()) renameFavoriteCollection(editingId, editingName.trim())
+    const trimmed = editingName.trim()
+    if (editingId && trimmed) {
+      const current = collections.find((item) => item.id === editingId)
+      if (!current || trimmed !== getFavoriteCollectionDisplayName(current)) {
+        renameFavoriteCollection(editingId, trimmed)
+      }
+    }
     cancelRename()
   }
 

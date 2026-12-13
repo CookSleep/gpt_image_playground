@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Trans } from 'react-i18next'
 import type { ApiProfile, CustomProviderDefinition } from '../../types'
 import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
@@ -10,7 +11,7 @@ import { createProfileImportUrl } from '../../lib/profileImportUrl'
 import { useStore } from '../../store'
 import { Checkbox } from '../Checkbox'
 import { CloseIcon, CopyIcon } from '../icons'
-import { t } from '../../lib/i18n'
+import { i18n, t, useLanguage } from '../../lib/i18n'
 
 interface CopyImportUrlOptions {
   useNewApiAddress: boolean
@@ -53,6 +54,7 @@ interface ProfileImportUrlModalProps {
 }
 
 export default function ProfileImportUrlModal({ profile, customProvider, onClose }: ProfileImportUrlModalProps) {
+  useLanguage()
   const showToast = useStore((s) => s.showToast)
   const [options, setOptions] = useState<CopyImportUrlOptions>(readCopyImportUrlOptions)
   const onOptionsChange = (patch: Partial<CopyImportUrlOptions>) => {
@@ -103,7 +105,7 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
 
         <h3 className="mb-3 pr-8 flex items-start gap-2.5 text-base font-bold text-fg leading-snug">
           <CopyIcon className="h-5 w-5 shrink-0 text-blue-500 mt-0.5" />
-          <span>{t('profileImportUrlModal.copyImportUrlFor')}{getApiProfileDisplayName(profile)}{t('profileImportUrlModal.url')}</span>
+          <span>{t('profileImportUrlModal.copyImportUrlTitle', { name: getApiProfileDisplayName(profile) })}</span>
         </h3>
         <div className="text-sm text-fg-muted mb-5 leading-relaxed">
           {t('profileImportUrlModal.includeTheApiKeyIfYouExclude')}
@@ -115,17 +117,37 @@ export default function ProfileImportUrlModal({ profile, customProvider, onClose
             <Checkbox
               checked={options.useNewApiAddress}
               onChange={(checked) => onOptionsChange({ useNewApiAddress: checked })}
-              label={<>{t('profileImportUrlModal.use')}<code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{address}'}</code> {t('profileImportUrlModal.withoutV1')}</>}
+              label={(
+                <Trans
+                  i18n={i18n}
+                  i18nKey="profileImportUrlModal.useAddressVariable"
+                  components={{ code: <code className="inline-code mx-0.5 px-1.5 text-[0.85em]" /> }}
+                />
+              )}
             />
             <Checkbox
               checked={options.useNewApiKey}
               onChange={(checked) => onOptionsChange({ useNewApiKey: checked })}
-              label={<>{t('profileImportUrlModal.use')}<code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{key}'}</code></>}
+              label={(
+                <Trans
+                  i18n={i18n}
+                  i18nKey="profileImportUrlModal.useVariable"
+                  values={{ variable: '{key}' }}
+                  components={{ code: <code className="inline-code mx-0.5 px-1.5 text-[0.85em]" /> }}
+                />
+              )}
             />
             <Checkbox
               checked={options.useNewApiModel}
               onChange={(checked) => onOptionsChange({ useNewApiModel: checked })}
-              label={<>{t('profileImportUrlModal.use')}<code className="inline-code mx-0.5 px-1.5 text-[0.85em]">{'{model}'}</code></>}
+              label={(
+                <Trans
+                  i18n={i18n}
+                  i18nKey="profileImportUrlModal.useVariable"
+                  values={{ variable: '{model}' }}
+                  components={{ code: <code className="inline-code mx-0.5 px-1.5 text-[0.85em]" /> }}
+                />
+              )}
             />
           </div>
         </div>

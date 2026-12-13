@@ -1,3 +1,4 @@
+import { Trans } from 'react-i18next'
 import type { ApiProfile, AppSettings, CustomProviderDefinition, ReasoningEffort } from '../../types'
 import { REASONING_EFFORT_VALUES } from '../../types'
 import { DEFAULT_SVG_MODEL, getImageModelFamily, isGeminiTextModel, isGptImage26PlusModel, partitionSupportedModels, usesNativeGeminiTextApi } from '../../domain/image'
@@ -5,6 +6,7 @@ import { normalizeStreamPartialImages } from '../../lib/defaultApiUrl'
 import { getProfileModelListCheckRole } from '../../lib/modelSupportHelpers'
 import { isTauri } from '../../lib/platform'
 import { getPresetProfileDescription, isPresetConfigOnlyEnabled, isPresetProviderDeletionPrevented, isPresetProviderLocked } from '../../lib/presetConfig'
+import { getApiProfileDisplayName } from '../../lib/profileDisplay'
 import { getApiProviderDisplayLabel } from '../../lib/providerDisplay'
 import { applyCustomProviderDeletion } from '../../lib/settingsActions'
 import { DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL, getCustomProviderDefinition, resolveApiProfileModel, shouldReturnBase64, splitModelList, switchApiProfileProvider } from '../../providers/profileConfig'
@@ -21,7 +23,7 @@ import { Switch } from '../Switch'
 import ApiProfileList from './ApiProfileList'
 import ModelIdInput from './ModelIdInput'
 import { SETTING_INPUT_CLASS, SETTING_NUMBER_SM_CLASS, SETTING_SELECT_MD_CLASS, SETTING_SELECT_SM_CLASS, SettingRow } from './settingFields'
-import { t, translateMessage } from '../../lib/i18n'
+import { i18n, t, translateMessage, useLanguage } from '../../lib/i18n'
 
 const ADD_CUSTOM_PROVIDER_VALUE = ''
 
@@ -42,6 +44,7 @@ export default function ApiSettingsTab({
   draft, activeProfile, activeProfileLocked, adapter, proxy,
   updateActiveProfile, commitSettings, onEditProvider, onOpenModelList, onCopyImportUrl,
 }: ApiSettingsTabProps) {
+  useLanguage()
   const dismissPresetProvider = useStore((s) => s.dismissPresetProvider)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
@@ -160,6 +163,8 @@ export default function ApiSettingsTab({
   }
 
   const activeProfileId = activeProfile.id
+  const activeProfileDisplayName = getApiProfileDisplayName(activeProfile)
+  const inlineCode = <code className="rounded bg-fill px-1 py-0.5" />
 
   function confirmUnsupportedModels(
     fieldLabel: string,
@@ -224,9 +229,12 @@ export default function ApiSettingsTab({
         <span className="mb-1.5 block text-sm text-fg-secondary">{t('apiSettingsTab.configurationName')}</span>
         <input
           aria-label={t('apiSettingsTab.configurationName')}
-          value={activeProfile.name}
+          value={activeProfileDisplayName}
           onChange={(e) => updateActiveProfile({ name: e.target.value })}
-          onBlur={(e) => updateActiveProfile({ name: e.target.value }, true)}
+          onBlur={(e) => {
+            if (activeProfileDisplayName !== activeProfile.name && e.target.value === activeProfileDisplayName) return
+            updateActiveProfile({ name: e.target.value }, true)
+          }}
           type="text"
           disabled={activeProfileLocked}
           className={SETTING_INPUT_CLASS}
@@ -261,13 +269,39 @@ export default function ApiSettingsTab({
           {apiProxyEnabled ? (
             <span className="text-yellow-600 dark:text-yellow-500">{t('apiSettingsTab.proxyIsEnabledTheDeploymentControlsThe')}</span>
           ) : activeProfile.provider === 'new-api' ? (
-            <span>{t('apiSettingsTab.enterTheNewApiSiteUrlSuffixes')}<code className="bg-fill px-1 py-0.5 rounded">/v1</code>{t('apiSettingsTab.or')}<code className="bg-fill px-1 py-0.5 rounded">/v1beta</code> {t('apiSettingsTab.areRemovedAutomatically')}</span>
+            <span>
+              <Trans
+                i18n={i18n}
+                i18nKey="apiSettingsTab.newApiUrlDescription"
+                components={{ code: inlineCode }}
+              />
+            </span>
           ) : activeProfile.provider === 'fal' ? (
-            <span>{t('apiSettingsTab.defaultsTo')}<code className="bg-fill px-1 py-0.5 rounded">{defaults.baseUrl}</code>{t('apiSettingsTab.aCustomAddressIsUsedAsThe')}</span>
+            <span>
+              <Trans
+                i18n={i18n}
+                i18nKey="apiSettingsTab.falUrlDescription"
+                values={{ baseUrl: defaults.baseUrl }}
+                components={{ code: inlineCode }}
+              />
+            </span>
           ) : defaults.apiVersion !== 'v1' ? (
-            <span>{t('apiSettingsTab.aTrailing')}<code className="bg-fill px-1 py-0.5 rounded">/</code> {t('apiSettingsTab.usesThisAddressDirectlyForApiPaths')}<code className="bg-fill px-1 py-0.5 rounded">/{defaults.apiVersion}</code> {t('apiSettingsTab.prefixYouCanImportThisSettingFrom')}</span>
+            <span>
+              <Trans
+                i18n={i18n}
+                i18nKey="apiSettingsTab.customVersionUrlDescription"
+                values={{ apiVersion: defaults.apiVersion }}
+                components={{ code: inlineCode }}
+              />
+            </span>
           ) : (
-            <span>{t('apiSettingsTab.aTrailing')}<code className="bg-fill px-1 py-0.5 rounded">/</code> {t('apiSettingsTab.usesThisAddressDirectlyForApiPaths')}<code className="bg-fill px-1 py-0.5 rounded">/v1</code> {t('apiSettingsTab.prefixImportUsingThisUrlParameter')}<code className="bg-fill px-1 py-0.5 rounded">?apiUrl=</code>{t('common.separator2')}</span>
+            <span>
+              <Trans
+                i18n={i18n}
+                i18nKey="apiSettingsTab.defaultUrlDescription"
+                components={{ code: inlineCode }}
+              />
+            </span>
           )}
         </div>
       </div>
@@ -303,7 +337,11 @@ export default function ApiSettingsTab({
           className={SETTING_INPUT_CLASS}
         />
         <div data-selectable-text className="mt-1.5 text-xs leading-relaxed text-fg-muted">
-          {t('apiSettingsTab.importUsingThisUrlParameter')}<code className="bg-fill px-1 py-0.5 rounded">?apiKey=</code>
+          <Trans
+            i18n={i18n}
+            i18nKey="apiSettingsTab.apiKeyUrlParamHint"
+            components={{ code: inlineCode }}
+          />
         </div>
       </div>
 
@@ -324,7 +362,11 @@ export default function ApiSettingsTab({
             className={SETTING_SELECT_MD_CLASS}
           />
           <div data-selectable-text className="mt-1.5 text-xs leading-relaxed text-fg-muted">
-            {t('apiSettingsTab.imagesApiCallsTheImageModelDirectly')}{activeProfile.provider === 'new-api' ? t('apiSettingsTab.thisOptionAppliesToGptImageGemini') : ''}{t('apiSettingsTab.importUsingTheseUrlParameters')}<code className="rounded bg-fill px-1 py-0.5">?apiMode=images</code> {t('common.or')}<code className="rounded bg-fill px-1 py-0.5">?apiMode=responses</code>{t('common.separator2')}
+            <Trans
+              i18n={i18n}
+              i18nKey={activeProfile.provider === 'new-api' ? 'apiSettingsTab.apiEndpointDescriptionNewApi' : 'apiSettingsTab.apiEndpointDescription'}
+              components={{ code: inlineCode }}
+            />
           </div>
         </div>
       )}
@@ -360,23 +402,23 @@ export default function ApiSettingsTab({
               content={t('apiSettingsTab.supportsGptImageHttpsFalAiExplore')}
             />
           ) : activeProfile.provider === 'google' ? (
-            <>{t('apiSettingsTab.supportsGeminiImageModelsSuchAs')}<code className="rounded bg-fill px-1 py-0.5">{defaultModel}</code>{t('apiSettingsTab.andTextModelsForHybridAgentMode')}</>
+            <Trans i18n={i18n} i18nKey="apiSettingsTab.googleModelsDescription" values={{ defaultModel }} components={{ code: inlineCode }} />
           ) : activeProfile.provider === 'new-api' && isResponsesProfile ? (
-            <>{t('apiSettingsTab.enterATextModelSuchAs')}<code className="rounded bg-fill px-1 py-0.5">{DEFAULT_RESPONSES_MODEL}</code>{t('apiSettingsTab.youCanAlsoAddGptImageGemini')}</>
+            <Trans i18n={i18n} i18nKey="apiSettingsTab.newApiResponsesModelsDescription" values={{ defaultModel: DEFAULT_RESPONSES_MODEL }} components={{ code: inlineCode }} />
           ) : activeProfile.provider === 'new-api' ? (
             <>{t('apiSettingsTab.supportsGptImageGeminiGrokAndSeedream')}</>
           ) : !features.openAICompatible ? (
-            <>{t('apiSettingsTab.imageModelForExample')}<code className="rounded bg-fill px-1 py-0.5">{defaultModel}</code>{t('common.separator2')}</>
+            <Trans i18n={i18n} i18nKey="apiSettingsTab.nonOpenAiModelsDescription" values={{ defaultModel }} components={{ code: inlineCode }} />
           ) : activeCustomProvider ? (
-            <>{t('apiSettingsTab.currentlyUsing')}<code className="rounded bg-fill px-1 py-0.5">{activeCustomProvider.name}</code>{t('common.separator2')}</>
+            <Trans i18n={i18n} i18nKey="apiSettingsTab.customProviderModelsDescription" values={{ providerName: activeCustomProvider.name }} components={{ code: inlineCode }} />
           ) : isResponsesProfile ? (
-            <>{t('apiSettingsTab.enterATextModelToCallThe')}<code className="rounded bg-fill px-1 py-0.5">{DEFAULT_RESPONSES_MODEL}</code>{t('common.separator2')}</>
+            <Trans i18n={i18n} i18nKey="apiSettingsTab.responsesModelsDescription" values={{ defaultModel: DEFAULT_RESPONSES_MODEL }} components={{ code: inlineCode }} />
           ) : (
             <>{t('apiSettingsTab.supportsGptImageGeminiGrokAndSeedream2')}</>
           )}
           {t('apiSettingsTab.separateMultipleModelsWithCommasSwitchBetween')}
           {features.apiModes.includes('responses') && (
-            <>{t('apiSettingsTab.importUsingThisUrlParameter')}<code className="rounded bg-fill px-1 py-0.5">?model=</code>{t('common.separator2')}</>
+            <Trans i18n={i18n} i18nKey="apiSettingsTab.modelUrlParamHint" components={{ code: inlineCode }} />
           )}
         </div>
       </div>
@@ -385,7 +427,7 @@ export default function ApiSettingsTab({
         <SettingRow
           label={t('common.reasoningEffort')}
           control={(
-            <div className="w-28 shrink-0">
+            <div className="w-40 shrink-0">
               <Select
                 value={activeProfile.reasoningEffort ?? ''}
                 onChange={(value) => updateActiveProfile({ reasoningEffort: value ? value as ReasoningEffort : undefined }, true)}
@@ -399,9 +441,11 @@ export default function ApiSettingsTab({
             </div>
           )}
           description={(
-            <>
-              {t('apiSettingsTab.higherReasoningLevelsTakeLongerAndCan')}<code className="rounded bg-fill px-1 py-0.5">minimal</code>{t('apiSettingsTab.importUsingThisUrlParameter2')}<code className="rounded bg-fill px-1 py-0.5">?reasoningEffort=</code>{t('common.separator2')}
-            </>
+            <Trans
+              i18n={i18n}
+              i18nKey="apiSettingsTab.reasoningEffortDescription"
+              components={{ code: inlineCode }}
+            />
           )}
         />
       )}
@@ -429,7 +473,12 @@ export default function ApiSettingsTab({
             className={SETTING_INPUT_CLASS}
           />
           <div data-selectable-text className="mt-1.5 text-xs leading-relaxed text-fg-muted">
-            <code className="rounded bg-fill px-1 py-0.5">image_generation</code> {t('apiSettingsTab.toolUsesThisGptImageModelFor')}<code className="rounded bg-fill px-1 py-0.5">{DEFAULT_IMAGES_MODEL}</code>{t('apiSettingsTab.importUsingThisUrlParameter2')}<code className="rounded bg-fill px-1 py-0.5">?imageGenerationModel=</code>{t('common.separator2')}
+            <Trans
+              i18n={i18n}
+              i18nKey="apiSettingsTab.imageModelDescription"
+              values={{ defaultModel: DEFAULT_IMAGES_MODEL }}
+              components={{ code: inlineCode }}
+            />
           </div>
         </div>
       )}
@@ -459,16 +508,16 @@ export default function ApiSettingsTab({
             <div data-selectable-text className="mt-1.5 text-xs leading-relaxed text-fg-muted">
               {!features.supportsSvgOptions
                 ? t('apiSettingsTab.forSvgOutputTheImageModelGenerates')
-                : <>{t('apiSettingsTab.forSvgOutputTheImageModelGenerates2')}{isResponsesProfile
-                  ? t('apiSettingsTab.ifBlankTheApiChoosesTheResponses')
-                  : <>{t('apiSettingsTab.ifBlankUses')}<code className="rounded bg-fill px-1 py-0.5">{DEFAULT_SVG_MODEL}</code>{t('common.separator2')}</>}</>}
+                : isResponsesProfile
+                  ? t('apiSettingsTab.svgModelDescriptionResponses')
+                  : <Trans i18n={i18n} i18nKey="apiSettingsTab.svgModelDescriptionDefault" values={{ defaultModel: DEFAULT_SVG_MODEL }} components={{ code: inlineCode }} />}
             </div>
           </div>
           {features.supportsSvgOptions && (
             <SettingRow
               label={t('common.svgReasoningEffort')}
               control={(
-                <div className="w-28 shrink-0">
+                <div className="w-40 shrink-0">
                   <Select
                     value={activeProfile.svgReasoningEffort ?? ''}
                     onChange={(value) => updateActiveProfile({ svgReasoningEffort: value ? value as ReasoningEffort : undefined }, true)}
@@ -508,7 +557,7 @@ export default function ApiSettingsTab({
               className={activeProfile.streamImages ? 'block' : 'block opacity-60'}
               label={t('common.numberOfPreviewImages')}
               control={(
-                <div className="w-28 shrink-0">
+                <div className="w-40 shrink-0">
                   <Select
                     value={normalizeStreamPartialImages(activeProfile.streamPartialImages)}
                     onChange={(value) => updateActiveProfile({ streamPartialImages: normalizeStreamPartialImages(value) }, true)}
@@ -524,9 +573,11 @@ export default function ApiSettingsTab({
                 </div>
               )}
               description={(
-                <>
-                  {t('apiSettingsTab.setsThe')}<code className="rounded bg-fill px-1 py-0.5">partial_images</code> {t('apiSettingsTab.parameter03Use2Or3')}
-                </>
+                <Trans
+                  i18n={i18n}
+                  i18nKey="apiSettingsTab.streamPartialImagesDescription"
+                  components={{ code: inlineCode }}
+                />
               )}
             />
           )}
@@ -536,7 +587,7 @@ export default function ApiSettingsTab({
       <SettingRow
         label={t('common.transparentBackgroundMethod')}
         control={(
-          <div className="w-28 shrink-0">
+          <div className="w-40 shrink-0">
             <Select
               value={resolvedActiveProfile.transparentBackgroundMethod}
               onChange={(value) => updateActiveProfile({ transparentBackgroundMethod: value as ApiProfile['transparentBackgroundMethod'] }, true)}
@@ -550,11 +601,11 @@ export default function ApiSettingsTab({
           </div>
         )}
         description={(
-          <>
-            {supportsNativeTransparent
-              ? t('apiSettingsTab.nativeApiRequestsATransparentBackgroundAnd', { removalLocation })
-              : activeImageFamily ? t('apiSettingsTab.thisModelUsesLocalProcessingToMake') : <>{t('apiSettingsTab.thisProviderSManifestDoesnTMap')}<code className="rounded bg-fill px-1 py-0.5">$params.background</code>{t('apiSettingsTab.soNativeTransparencyIsUnavailable')}</>}
-          </>
+          supportsNativeTransparent
+            ? t('apiSettingsTab.nativeApiRequestsATransparentBackgroundAnd', { removalLocation })
+            : activeImageFamily
+              ? t('apiSettingsTab.thisModelUsesLocalProcessingToMake')
+              : <Trans i18n={i18n} i18nKey="apiSettingsTab.manifestMissingBackgroundDescription" components={{ code: inlineCode }} />
         )}
       />
 
@@ -570,9 +621,11 @@ export default function ApiSettingsTab({
             />
           )}
           description={(
-            <>
-              {t('apiSettingsTab.adds')}<code className="bg-fill px-1 py-0.5 rounded">response_format: b64_json</code>{t('apiSettingsTab.toTheRequestSoTheApiReturns')}{!isTauri && t('apiSettingsTab.onTheWebThisIsEnabledBy')}{t('apiSettingsTab.providerAndGatewaySupportVaries')}
-            </>
+            <Trans
+              i18n={i18n}
+              i18nKey={isTauri ? 'apiSettingsTab.base64DescriptionDesktop' : 'apiSettingsTab.base64DescriptionWeb'}
+              components={{ code: inlineCode }}
+            />
           )}
         />
       )}
@@ -589,9 +642,11 @@ export default function ApiSettingsTab({
             />
           )}
           description={(
-            <>
-              {t('apiSettingsTab.usesTheParametersSupportedByCodexCli')}<code className="bg-fill px-1 py-0.5 rounded">codexCli=true</code>{t('common.separator2')}
-            </>
+            <Trans
+              i18n={i18n}
+              i18nKey="apiSettingsTab.codexCliDescription"
+              components={{ code: inlineCode }}
+            />
           )}
         />
       )}

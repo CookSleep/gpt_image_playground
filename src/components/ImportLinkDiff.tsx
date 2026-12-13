@@ -1,5 +1,5 @@
 import type { describeImportLink, ImportLinkDiffValue } from '../lib/importLink'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 import { useTooltip } from '../hooks/useTooltip'
 import ViewportTooltip from './ViewportTooltip'
 
@@ -35,6 +35,7 @@ function KeyReuseHint() {
 
 /** 导入确认框中的配置变化，按上下 diff 展示；文本均已在 describeImportLink 中做过安全处理，这里只按原样显示 */
 export default function ImportLinkDiff({ desc }: { desc: ReturnType<typeof describeImportLink> }) {
+  useLanguage()
   return (
     <div className="space-y-3 text-sm">
       {desc.notes.map((note) => (

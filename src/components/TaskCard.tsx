@@ -14,7 +14,7 @@ import { isAgentTaskPromptPending } from '../lib/taskPromptDisplay'
 import { getTaskPromptText } from '../lib/promptImageMentions'
 import { CheckIcon, CloseIcon, CodeIcon, EditIcon, ExclamationIcon, FavoriteIcon, HistoryIcon, ImageIcon, RefreshIcon, SparklesIcon, SpinnerIcon, TransparentBgIcon, TrashIcon } from './icons'
 import { TooltipButton } from './TooltipButton'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 interface Props {
   task: TaskRecord
@@ -35,6 +35,7 @@ export default function TaskCard({
   isSelected,
   disableSwipe,
 }: Props) {
+  useLanguage()
   const [thumbSrc, setThumbSrc] = useState<string>('')
   const [coverRatio, setCoverRatio] = useState<string>('')
   const [coverSize, setCoverSize] = useState<string>('')

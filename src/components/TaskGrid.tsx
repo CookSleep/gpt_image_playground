@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react'
+import { Trans } from 'react-i18next'
 import { useStore, reuseConfig, editOutputs, removeTask, taskMatchesFilterStatus, taskMatchesSearchQuery } from '../store'
 import { ALL_FAVORITES_COLLECTION_ID, getTaskFavoriteCollectionIds } from '../lib/favoriteState'
 import { getPageScrollTop } from '../lib/pageScroll'
@@ -9,9 +10,10 @@ import { useVirtualGrid } from '../hooks/useVirtualGrid'
 import { useVisibleTasks } from '../hooks/usePrivacyMode'
 import { ImageIcon } from './icons'
 import TaskCard from './TaskCard'
-import { t } from '../lib/i18n'
+import { i18n, t, useLanguage } from '../lib/i18n'
 
 export default function TaskGrid() {
+  useLanguage()
   const tasks = useVisibleTasks()
   const searchQuery = useStore((s) => s.searchQuery)
   const filterStatus = useStore((s) => s.filterStatus)
@@ -98,14 +100,20 @@ export default function TaskGrid() {
             <p className="text-sm">{t('taskGrid.enterAPromptToGenerateAnImage')}</p>
             {isTauri && !tasks.length && (
               <p className="mt-3 text-xs">
-                {t('taskGrid.toMigrateFromTheWebAppOpen')}<strong className="font-semibold">{t('taskGrid.settingsDataManagement')}</strong>{t('taskGrid.exportABackupThen')}
-                <button
-                  type="button"
-                  onClick={() => setShowSettings(true, 'data')}
-                  className="mx-0.5 text-tone-blue hover:text-tone-blue-strong hover:underline"
-                >
-                  {t('taskGrid.importItHere')}
-                </button>
+                <Trans
+                  i18n={i18n}
+                  i18nKey="taskGrid.webMigrationHint"
+                  components={{
+                    strong: <strong className="font-semibold" />,
+                    importBtn: (
+                      <button
+                        type="button"
+                        onClick={() => setShowSettings(true, 'data')}
+                        className="mx-0.5 text-tone-blue hover:text-tone-blue-strong hover:underline"
+                      />
+                    ),
+                  }}
+                />
               </p>
             )}
           </>

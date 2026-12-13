@@ -1,5 +1,14 @@
 import { compareVersions } from './releaseUpdates'
 
+export interface AnnouncementLocale {
+  title?: string
+  content?: string
+  note?: string
+  actionLabel?: string
+  /** 随应用打包的媒体相对路径，解析后为同源绝对地址 */
+  mediaSrc?: string
+}
+
 export interface Announcement {
   id: string
   title: string
@@ -12,6 +21,8 @@ export interface Announcement {
   action?: { label: string; url: string }
   /** 卡片顶部的动画或示意图，随应用打包；src 已解析为绝对地址 */
   media?: AnnouncementMedia
+  /** 按语言代码覆盖显示的本地化文案与媒体地址 */
+  locales?: Record<string, AnnouncementLocale>
 }
 
 export interface AnnouncementMedia {
@@ -28,7 +39,7 @@ export type AnnouncementOs = 'windows' | 'macos' | 'linux' | 'android' | 'ios' |
 export interface AnnouncementContext {
   platform: 'web' | 'client'
   os: AnnouncementOs
-  /** 浏览器语言，如 zh-CN */
+  /** 当前界面语言，如 zh-CN、en */
   language: string
   version: string
   /** 画廊中成功生成的图片数（不含 Agent 对话） */
@@ -151,11 +162,9 @@ export function matchesWhen(when: unknown, ctx: AnnouncementContext, id = '') {
   }
 }
 
-function normalizeMedia(raw: unknown, baseUrl: string): AnnouncementMedia | undefined {
-  if (!isPlainObject(raw)) return undefined
-  const type = raw.type
-  const src = readString(raw.src)
-  if ((type !== 'html' && type !== 'image') || !src || src.startsWith('/')) return undefined
+function resolveMediaSrc(raw: unknown, baseUrl: string): string | undefined {
+  const src = readString(raw)
+  if (!src || src.startsWith('/')) return undefined
   // 媒体随应用打包，解析后必须与应用同源；反斜杠、控制字符等变形写法解析出的其他来源一律丢弃
   let url: URL
   try {
@@ -163,10 +172,39 @@ function normalizeMedia(raw: unknown, baseUrl: string): AnnouncementMedia | unde
   } catch {
     return undefined
   }
-  if (url.origin !== new URL(baseUrl).origin) return undefined
+  return url.origin === new URL(baseUrl).origin ? url.href : undefined
+}
+
+function normalizeMedia(raw: unknown, baseUrl: string): AnnouncementMedia | undefined {
+  if (!isPlainObject(raw)) return undefined
+  const type = raw.type
+  if (type !== 'html' && type !== 'image') return undefined
+  const src = resolveMediaSrc(raw.src, baseUrl)
+  if (!src) return undefined
   const ratio = readString(raw.aspectRatio).match(/^(\d+(?:\.\d+)?)\s*[/:]\s*(\d+(?:\.\d+)?)$/)
   const aspectRatio = ratio && Number(ratio[1]) > 0 && Number(ratio[2]) > 0 ? `${ratio[1]} / ${ratio[2]}` : DEFAULT_MEDIA_ASPECT_RATIO
-  return { type, src: url.href, aspectRatio }
+  return { type, src, aspectRatio }
+}
+
+function normalizeLocales(raw: unknown, baseUrl: string): Record<string, AnnouncementLocale> | undefined {
+  if (!isPlainObject(raw)) return undefined
+  const locales: Record<string, AnnouncementLocale> = {}
+  for (const [rawLang, value] of Object.entries(raw)) {
+    const lang = rawLang.trim()
+    if (!lang || !isPlainObject(value)) continue
+    const entry: AnnouncementLocale = {}
+    const title = readString(value.title)
+    if (title) entry.title = title
+    if (typeof value.content === 'string') entry.content = value.content
+    const note = readString(value.note)
+    if (note) entry.note = note
+    const actionLabel = readString(value.actionLabel)
+    if (actionLabel) entry.actionLabel = actionLabel
+    const mediaSrc = resolveMediaSrc(value.mediaSrc, baseUrl)
+    if (mediaSrc) entry.mediaSrc = mediaSrc
+    if (Object.keys(entry).length) locales[lang] = entry
+  }
+  return Object.keys(locales).length ? locales : undefined
 }
 
 function normalizeAnnouncement(raw: unknown, baseUrl: string): Announcement | null {
@@ -186,7 +224,24 @@ function normalizeAnnouncement(raw: unknown, baseUrl: string): Announcement | nu
   if (label && /^https?:\/\//i.test(url)) item.action = { label, url }
   const media = normalizeMedia(raw.media, baseUrl)
   if (media) item.media = media
+  const locales = normalizeLocales(raw.locales, baseUrl)
+  if (locales) item.locales = locales
   return item
+}
+
+/** 按当前语言解析公告展示文案与媒体地址，保留同一 id 以共享已读状态 */
+export function localizeAnnouncement(item: Announcement, language: string): Announcement {
+  const locale = item.locales?.[language]
+    ?? (language.includes('-') ? item.locales?.[language.split('-')[0]] : undefined)
+  if (!locale) return item
+  return {
+    ...item,
+    title: locale.title ?? item.title,
+    content: locale.content ?? item.content,
+    ...(locale.note !== undefined ? { note: locale.note } : {}),
+    ...(item.action ? { action: { ...item.action, label: locale.actionLabel ?? item.action.label } } : {}),
+    ...(item.media ? { media: { ...item.media, src: locale.mediaSrc ?? item.media.src } } : {}),
+  }
 }
 
 /** 清洗 announcements.json：非法条目丢弃，重复 id 只保留第一条；媒体路径相对于应用自身的地址 baseUrl 解析 */

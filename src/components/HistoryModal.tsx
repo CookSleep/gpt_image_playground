@@ -5,7 +5,7 @@ import { useAgentConversationActions } from '../hooks/useAgentConversationAction
 import { getAgentConversationDisplayTitle } from '../lib/agentConversationState'
 import { CheckIcon, CloseIcon, EditIcon, TrashIcon } from './icons'
 import { TooltipButton } from './TooltipButton'
-import { getLanguage, t } from '../lib/i18n'
+import { t, useLanguage, type Language } from '../lib/i18n'
 
 function formatTime(value: number) {
   const date = new Date(value)
@@ -21,11 +21,11 @@ function formatTime(value: number) {
   return t('historyModal.earlier')
 }
 
-function formatDetailTime(value: number) {
+function formatDetailTime(value: number, language: Language) {
   const date = new Date(value)
   const now = new Date()
   const sameYear = date.getFullYear() === now.getFullYear()
-  const formatter = new Intl.DateTimeFormat(getLanguage(), {
+  const formatter = new Intl.DateTimeFormat(language, {
     ...(sameYear ? {} : { year: 'numeric' }),
     month: '2-digit',
     day: '2-digit',
@@ -34,7 +34,7 @@ function formatDetailTime(value: number) {
     hour12: false,
   })
   const formatted = formatter.format(date)
-  return getLanguage() === 'zh-CN' ? formatted.replace(/\//g, '-') : formatted
+  return language === 'zh-CN' ? formatted.replace(/\//g, '-') : formatted
 }
 
 type HistoryModalProps = {
@@ -43,6 +43,7 @@ type HistoryModalProps = {
 }
 
 export default function HistoryModal({ onClose, ignoreOutsideClickRef }: HistoryModalProps) {
+  const language = useLanguage()
   const confirmDialogOpen = useStore((s) => Boolean(s.confirmDialog))
   const setAppMode = useStore((s) => s.setAppMode)
   const {
@@ -154,7 +155,7 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
                         {getAgentConversationDisplayTitle(c)}
                       </div>
                       <div className="hidden sm:block mt-0.5 text-[11px] leading-none text-fg-muted">
-                        {formatDetailTime(c.updatedAt)}
+                        {formatDetailTime(c.updatedAt, language)}
                       </div>
                     </div>
                   )}
@@ -173,7 +174,7 @@ export default function HistoryModal({ onClose, ignoreOutsideClickRef }: History
                     <>
                       <TooltipButton
                         tooltip={t('common.rename')}
-                        onClick={(e) => startRename(e, c.id, c.title)}
+                        onClick={(e) => startRename(e, c.id, getAgentConversationDisplayTitle(c))}
                         className="p-1.5 hover:bg-fill-hover rounded-md text-fg-faint hover:text-fg-body disabled:text-fg-disabled disabled:hover:text-fg-disabled disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors"
                         disabled={Boolean(agentGeneratingTitleIds[c.id])}
                       >

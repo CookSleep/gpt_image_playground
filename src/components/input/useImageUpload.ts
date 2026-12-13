@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { t } from '../../lib/i18n'
+import { t, translateError } from '../../lib/i18n'
 import { addImageFromFile, useStore } from '../../store'
 import { getTopDialog } from '../../lib/dialogLayers'
 import { ensureImageCached } from '../../lib/imageCache'
@@ -11,7 +11,7 @@ async function handleFiles(files: FileList | File[]) {
       await addImageFromFile(file)
     }
   } catch (err) {
-    useStore.getState().showToast(t('imageUpload.couldNotAddImage', { detail: err instanceof Error ? err.message : String(err) }), 'error')
+    useStore.getState().showToast(t('imageUpload.couldNotAddImage', { detail: translateError(err) }), 'error')
   }
 }
 
@@ -100,7 +100,7 @@ export function useImageUpload() {
           addInputImage(await toReferenceImage(imageId, dataUrl))
         })).then(() => {
           showToast(t('imageUpload.imagesUploaded'), 'success')
-        }).catch((err) => showToast(t('imageUpload.couldNotUploadImages', { detail: err instanceof Error ? err.message : String(err) }), 'error'))
+        }).catch((err) => showToast(t('imageUpload.couldNotUploadImages', { detail: translateError(err) }), 'error'))
       }
     }
 

@@ -23,7 +23,7 @@ async function askSaveLocation() {
   // 先读取地址再弹窗：调用方可能在其他确认框的按钮回调中同步发起保存，确认框随后会被关闭
   const dir = await getDefaultSaveDir().catch((err) => {
     console.warn('读取默认保存地址失败：', err)
-    return typeof err === 'string' ? err : '读取失败'
+    return typeof err === 'string' ? err : t('saveLocationPrompt.readFailed')
   })
   return await new Promise<boolean>((resolve) => {
     const choose = (mode: SaveLocationMode) => {

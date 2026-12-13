@@ -6,6 +6,7 @@ import { normalizeSettings } from '../store/settingsSchema'
 import { isBuiltInProvider } from '../providers/providerOptions'
 import { hasSameProfileEndpoint, normalizeProfileBaseUrl } from './defaultApiUrl'
 import { enforcePresetConfigPolicy, getPresetConfig, isPresetConfigOnlyEnabled, isPresetConfigParamsLocked } from './presetConfig'
+import { getApiProfileDisplayName } from './profileDisplay'
 import { getApiProviderDisplayLabel } from './providerDisplay'
 import { readRuntimeEnv } from './runtimeEnv'
 import { buildSettingsFromUrlParams, getExplicitUrlSettingsIds, getProfileUnsupportedModelWarnings, getUrlSettingsPayload, hasUrlSettingParams } from './urlSettings'
@@ -205,7 +206,7 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
       const keyKept = old.apiKey === profile.apiKey && Boolean(profile.apiKey)
       const keyReuse = keyKept && (old.provider !== profile.provider || !hasSameProfileEndpoint(profile.provider, old.baseUrl, profile.baseUrl))
       const rows: ImportLinkDiffRow[] = []
-      if (old.name !== profile.name) rows.push({ label: t('importLink.name'), before: literal(clip(old.name)), after: literal(clip(profile.name)) })
+      if (old.name !== profile.name) rows.push({ label: t('importLink.name'), before: literal(clip(getApiProfileDisplayName(old))), after: literal(clip(getApiProfileDisplayName(profile))) })
       if (urlChanged) rows.push({ label: t('importLink.apiUrl'), before: literal(formatUrl(old)), after: literal(formatUrl(profile)) })
       if (old.model !== profile.model) rows.push({ label: t('importLink.model'), before: literal(clip(old.model)), after: literal(clip(profile.model)) })
       rows.push(...fieldRows(old, profile, true))
@@ -215,7 +216,7 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
       if (hidden(old) !== hidden(profile)) rows.push({ label: t('importLink.otherSettings'), note: t('importLink.otherInternalSettingsForThisConfigurationWill') })
       const warnings = getModelWarnings(profile)
       return {
-        title: t('importLink.updateConfiguration', { name: name(old.name) }),
+        title: t('importLink.updateConfiguration', { name: name(getApiProfileDisplayName(old)) }),
         // 地址变了而 Key 沿用时，已保存的 Key 会被发往新地址，标题旁显示提示
         keyReuse: keyReuse || undefined,
         rows,
@@ -230,7 +231,7 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
       }).profiles.find((item) => item.id === profile.id) ?? profile
       const warnings = getModelWarnings(profile)
       return {
-        title: t('importLink.addConfiguration', { name: name(profile.name) }),
+        title: t('importLink.addConfiguration', { name: name(getApiProfileDisplayName(profile)) }),
         rows: [
           { label: t('importLink.apiUrl'), after: literal(formatUrl(profile)) },
           { label: t('importLink.model'), after: literal(clip(profile.model)) },
@@ -242,7 +243,10 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
     }),
   ]
   const count = modified.length + added.length
-  const restoredNames = [...restoredProviders, ...restoredProfiles].map((item) => name(item.name))
+  const restoredNames = [
+    ...restoredProviders.map((item) => name(item.name)),
+    ...restoredProfiles.map((item) => name(getApiProfileDisplayName(item))),
+  ]
 
   const switched = next.activeProfileId !== current.activeProfileId
     ? next.profiles.find((profile) => profile.id === next.activeProfileId)
@@ -251,12 +255,12 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
   const trustReminder = t('importLink.importLinksOnlyFromSourcesYouTrust')
   const summary = count === 1 ? trustReminder
     : modified.length && added.length ? t('importLink.updateAndAddConfigurations', { modified: modified.length, added: added.length, total: count, trustReminder })
-    : modified.length ? t('importLink.updateConfigurations', { total: count, trustReminder })
-    : added.length ? t('importLink.addConfigurations', { total: count, trustReminder })
+    : modified.length ? t('importLink.updateConfigurations', { count, trustReminder })
+    : added.length ? t('importLink.addConfigurations', { count, trustReminder })
     : modifiedProviderNames.length && providerNames.length ? t('importLink.updateAndAddProviders', { modified: modifiedProviderNames.length, added: providerNames.length, trustReminder })
     : modifiedProviderNames.length ? t('importLink.updateProviders', { total: providerCount, trustReminder })
     : providerNames.length ? t('importLink.addProviders', { total: providerCount, trustReminder })
-    : switched ? t('importLink.thisConfigurationAlreadyExistsImportingSwitchesTo', { name: name(switched.name) })
+    : switched ? t('importLink.thisConfigurationAlreadyExistsImportingSwitchesTo', { name: name(getApiProfileDisplayName(switched)) })
     : restoredNames.length ? t('importLink.theLinkWillRestoreDeletedPresetConfigurations')
     : t('importLink.theLinkLeavesTheCurrentSettingsAs')
 
@@ -268,7 +272,7 @@ export function describeImportLink(params: URLSearchParams, settings: AppSetting
       ...(modifiedProviderNames.length ? [t('importLink.updateCustomProviders', { modifiedProviderNames: modifiedProviderNames.join(t('common.separator')) })] : []),
       ...(providerNames.length ? [t('importLink.addCustomProviders', { providerNames: providerNames.join(t('common.separator')) })] : []),
       // 只涉及服务商时摘要描述服务商，切换信息放在附注中
-      ...(!count && providerCount && switched ? [t('importLink.switchToAfterImporting', { name: name(switched.name) })] : []),
+      ...(!count && providerCount && switched ? [t('importLink.switchToAfterImporting', { name: name(getApiProfileDisplayName(switched)) })] : []),
     ],
     groups,
   }

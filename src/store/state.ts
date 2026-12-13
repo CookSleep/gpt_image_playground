@@ -27,7 +27,8 @@ import { type PersistedAppState, createPersistedState, migratePersistedState, no
 import { getGeneratedImageCount } from '../lib/taskState'
 import { isTauri } from '../lib/platform'
 import { getApiProfileDisplayName } from '../lib/profileDisplay'
-import { getLanguage, t, translateMessage } from '../lib/i18n'
+import { isPlainRecord } from '../lib/isRecord'
+import { getLanguage, readSavedLanguageMode, setLanguageMode, t, translateMessage } from '../lib/i18n'
 import { useSettingsDataTransfer } from '../lib/dataProgress'
 import { tauriStorage } from '../lib/tauriStorage'
 import { createPrivacyModeState, isPrivacyHiddenConversation, restorePrivacyInputState, type PrivacyModeState } from '../lib/privacyMode'
@@ -35,6 +36,9 @@ import { createPrivacyModeState, isPrivacyHiddenConversation, restorePrivacyInpu
 export const SUPPORT_PROMPT_IMAGE_THRESHOLD = 50
 const AGENT_CONVERSATION_TITLE_MAX_LENGTH = 28
 const ERROR_TOAST_MAX_LENGTH = 80
+const ERROR_TOAST_MAX_LENGTH_EN = 200
+const ZH_ERROR_TOAST_TITLE_RE = /(?:失败|错误|异常|报错|无法|不能|超时|中断|断开|请先|请输入|已达上限|不存在|已丢失)$/
+const EN_ERROR_TOAST_TITLE_RE = /(?:^Could not | failed$)/i
 
 export type ToastType = 'info' | 'success' | 'warning' | 'error'
 
@@ -42,24 +46,25 @@ export function getErrorToastMessage(message: string): string {
   const text = message.trim()
   if (!text) return t('state.operationFailed')
 
-  const firstLine = text.split(/\r?\n/)[0]?.trim() ?? ''
+  const isEn = getLanguage() === 'en'
+  const maxLength = isEn ? ERROR_TOAST_MAX_LENGTH_EN : ERROR_TOAST_MAX_LENGTH
+  const lines = text.split(/\r?\n/)
+  const firstLine = lines[0]?.trim() ?? ''
   const separatorIndex = firstLine.search(/[：:]/)
   if (separatorIndex > 0) {
     const title = firstLine.slice(0, separatorIndex).trim()
-    if (isErrorToastTitle(title)) return title
+    if (ZH_ERROR_TOAST_TITLE_RE.test(title)) return title
+    if (isEn && (lines.length > 1 || firstLine.length > maxLength) && title.length <= maxLength && EN_ERROR_TOAST_TITLE_RE.test(title)) {
+      return title
+    }
   }
 
-  if (firstLine.length > ERROR_TOAST_MAX_LENGTH) return t('state.operationFailedSeeDetails')
+  if (firstLine.length > maxLength) return t('state.operationFailedSeeDetails')
   return firstLine || t('state.operationFailed')
 }
 
 function getToastMessage(message: string, type: ToastType): string {
   return type === 'error' ? getErrorToastMessage(message) : message
-}
-
-function isErrorToastTitle(title: string): boolean {
-  return /(?:失败|错误|异常|报错|无法|不能|超时|中断|断开|请先|请输入|已达上限|不存在|已丢失)$/.test(title)
-    || (getLanguage() === 'en' && /(?:^Could not | failed$)/i.test(title))
 }
 
 export type SettingsTab = 'general' | 'appearance' | 'agent' | 'skill' | 'api' | 'sync' | 'data' | 'about'
@@ -86,6 +91,14 @@ export function isAgentTask(task: TaskRecord) {
 
 export function countSuccessfulOutputImages(tasks: TaskRecord[]) {
   return tasks.reduce((count, task) => count + (task.status === 'done' && !isAgentTask(task) ? getGeneratedImageCount(task) : 0), 0)
+}
+
+export function translateAgentProfileValidationError(error: { profile: ApiProfile | null; message: string }) {
+  const profileLabel = error.profile ? `「${error.profile.name}」` : ''
+  const localized = error.profile && error.message.startsWith(profileLabel)
+    ? `「${getApiProfileDisplayName(error.profile)}」${error.message.slice(profileLabel.length)}`
+    : error.message
+  return translateMessage(localized)
 }
 
 export function getAgentProfileValidationError(settings: AppSettings, textProfile = getAgentTextApiProfile(settings), imageProfile = getAgentImageApiProfile(settings)): { profile: ApiProfile | null; message: string } | null {
@@ -186,9 +199,18 @@ function mergePersistedState(persistedState: unknown, currentState: AppState): A
   const plan = normalizePersistedState(persistedState, currentState)
   if (!plan) return currentState
   if (plan.shouldMigrateAgentConversations) agentConversationMigrationPending = true
+  // 持久化设置尚无 language 字段时，沿用独立的本地语言记录，避免首次水合覆盖原有选择
+  const rawSettings = isPlainRecord(persistedState) && isPlainRecord(persistedState.settings)
+    ? persistedState.settings
+    : null
+  const savedLanguage = rawSettings && !('language' in rawSettings) ? readSavedLanguageMode() : null
+  const settings = savedLanguage
+    ? { ...plan.state.settings, language: savedLanguage }
+    : plan.state.settings
   return {
     ...currentState,
     ...plan.state,
+    settings,
     activeFavoriteCollectionId: null,
     favoritePickerTaskIds: null,
   }
@@ -525,14 +547,9 @@ export const useStore = create<AppState>()(
         const advice = separateConfig
           ? t('state.selectOrEditAWorkingConfigurationIn')
           : t('state.youCanAlsoSetUseSeparateApi')
-        const { profile, message } = agentValidationError
-        const profileLabel = profile ? `「${profile.name}」` : ''
-        const reason = profile && message.startsWith(profileLabel)
-          ? `「${getApiProfileDisplayName(profile)}」${message.slice(profileLabel.length)}`
-          : message
         state.setConfirmDialog({
           title: t('state.agentApiConfigurationIsIncomplete'),
-          message: `${translateMessage(reason)}\n\n${advice}`,
+          message: `${translateAgentProfileValidationError(agentValidationError)}\n\n${advice}`,
           confirmText: t('state.openSettings'),
           cancelText: t('common.cancel'),
           action: () => {
@@ -542,7 +559,10 @@ export const useStore = create<AppState>()(
       },
 
       // 设置
-      settings: { ...DEFAULT_SETTINGS },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        language: readSavedLanguageMode() ?? DEFAULT_SETTINGS.language,
+      },
       syncConfig: DEFAULT_SYNC_CONFIG,
       setSyncConfig: (patch) => set((st) => ({
         syncConfig: normalizeSyncConfig({
@@ -571,41 +591,46 @@ export const useStore = create<AppState>()(
       restorePresetProvider: (id) => set((state) => ({
         dismissedPresetProviderIds: state.dismissedPresetProviderIds.filter((item) => item !== id),
       })),
-      setSettings: (s) => set((st) => {
-        const previous = normalizeSettings(st.settings)
-        const incoming = s as Partial<AppSettings>
-        const hasLegacyOverrides = LEGACY_ACTIVE_PROFILE_SETTING_KEYS.some((key) => incoming[key] !== undefined)
-        const merged = normalizeSettings({ ...previous, ...incoming })
-        if (hasLegacyOverrides && incoming.profiles === undefined) {
-          merged.profiles = merged.profiles.map((profile) => {
-            if (profile.id !== merged.activeProfileId) return profile
-            const next = { ...profile }
-            for (const key of LEGACY_ACTIVE_PROFILE_SETTING_KEYS) {
-              const value = incoming[key]
-              if (value === undefined) continue
-              if (key === 'apiMode') {
-                if (value === 'images' || value === 'responses') next.apiMode = value
-              } else {
-                Object.assign(next, { [key]: value })
+      setSettings: (s) => {
+        let changedLanguage: AppSettings['language'] | null = null
+        set((st) => {
+          const previous = normalizeSettings(st.settings)
+          const incoming = s as Partial<AppSettings>
+          const hasLegacyOverrides = LEGACY_ACTIVE_PROFILE_SETTING_KEYS.some((key) => incoming[key] !== undefined)
+          const merged = normalizeSettings({ ...previous, ...incoming })
+          if (hasLegacyOverrides && incoming.profiles === undefined) {
+            merged.profiles = merged.profiles.map((profile) => {
+              if (profile.id !== merged.activeProfileId) return profile
+              const next = { ...profile }
+              for (const key of LEGACY_ACTIVE_PROFILE_SETTING_KEYS) {
+                const value = incoming[key]
+                if (value === undefined) continue
+                if (key === 'apiMode') {
+                  if (value === 'images' || value === 'responses') next.apiMode = value
+                } else {
+                  Object.assign(next, { [key]: value })
+                }
               }
-            }
-            return next
-          })
-        }
-        const effectiveDismissedPresetProviderIds = st.dismissedPresetProviderIds.filter((id) =>
-          !isPresetProviderDeletionPrevented(id, previous.profiles),
-        )
-        const settings = normalizeSettings(enforcePresetConfigPolicy(merged, {
-          dismissedPresetProviderIds: effectiveDismissedPresetProviderIds,
-        }))
-        const shouldClearReusedProfile = st.reusedTaskApiProfileId && settings.activeProfileId === st.reusedTaskApiProfileId
-        return {
-          settings,
-          ...(shouldClearReusedProfile
-            ? { reusedTaskApiProfileId: null, reusedTaskApiProfileName: null, reusedTaskApiProfileMissing: false, reusedTaskApiModel: null }
-            : {}),
-        }
-      }),
+              return next
+            })
+          }
+          const effectiveDismissedPresetProviderIds = st.dismissedPresetProviderIds.filter((id) =>
+            !isPresetProviderDeletionPrevented(id, previous.profiles),
+          )
+          const settings = normalizeSettings(enforcePresetConfigPolicy(merged, {
+            dismissedPresetProviderIds: effectiveDismissedPresetProviderIds,
+          }))
+          if (settings.language !== previous.language) changedLanguage = settings.language
+          const shouldClearReusedProfile = st.reusedTaskApiProfileId && settings.activeProfileId === st.reusedTaskApiProfileId
+          return {
+            settings,
+            ...(shouldClearReusedProfile
+              ? { reusedTaskApiProfileId: null, reusedTaskApiProfileName: null, reusedTaskApiProfileMissing: false, reusedTaskApiModel: null }
+              : {}),
+          }
+        })
+        if (changedLanguage) setLanguageMode(changedLanguage)
+      },
       dismissedCodexCliPrompts: [],
       dismissCodexCliPrompt: (key) => set((st) => ({
         dismissedCodexCliPrompts: st.dismissedCodexCliPrompts.includes(key)

@@ -7,7 +7,7 @@ import type { getTaskOutputSlots } from '../../lib/taskState'
 import { getApiProfileDisplayName } from '../../lib/profileDisplay'
 import { getApiProviderDisplayLabel } from '../../lib/providerDisplay'
 import { useStore } from '../../store'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 interface TaskParamSummaryProps {
   task: TaskRecord
@@ -24,6 +24,7 @@ interface ParamCard {
 }
 
 export default function TaskParamSummary({ task, slot, imageSize, isAgentTask }: TaskParamSummaryProps) {
+  useLanguage()
   const settings = useStore((s) => s.settings)
   const params = task.params
   const fields = getImageModelFieldsForProfile({ provider: task.apiProvider ?? 'openai', apiMode: task.apiMode ?? 'images', model: task.apiModel ?? '' })

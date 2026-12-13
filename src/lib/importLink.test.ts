@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { setLanguage } from './i18n'
+import { setLanguage, t } from './i18n'
 import { describeImportLink, getProfileImportBaseUrl, parseImportLink } from './importLink'
 import ImportLinkDiff from '../components/ImportLinkDiff'
 import { createProfileImportUrl } from './profileImportUrl'
@@ -114,6 +114,12 @@ describe('describeImportLink', () => {
       expect(row(desc, title, 'Model')?.after?.text).toBe('gpt-image-2')
       expect(row(desc, title, 'API Key')?.after?.text).toBe('Key from link')
       expect(allText(desc)).not.toContain('secret-placeholder')
+
+      const trustReminder = t('importLink.importLinksOnlyFromSourcesYouTrust')
+      expect(t('importLink.addConfigurations', { count: 1, trustReminder })).toBe(`This link adds 1 configuration. ${trustReminder}`)
+      expect(t('importLink.addConfigurations', { count: 2, trustReminder })).toBe(`This link adds 2 configurations. ${trustReminder}`)
+      expect(t('importLink.updateConfigurations', { count: 1, trustReminder })).toBe(`This link updates 1 configuration. ${trustReminder}`)
+      expect(t('importLink.updateConfigurations', { count: 3, trustReminder })).toBe(`This link updates 3 configurations. ${trustReminder}`)
     } finally {
       setLanguage('zh-CN')
     }
@@ -399,6 +405,21 @@ describe('describeImportLink', () => {
     expect(html).toContain('dall-e-3')
     expect(html).toContain('veo-2.0-generate-001')
     expect(html).toContain('gpt-image-2')
+  })
+
+  it('英文模式下更新或切换默认配置时展示本地化配置名', () => {
+    setLanguage('en')
+    const defaultProfile = createDefaultOpenAIProfile()
+    const base = normalizeSettings({ profiles: [defaultProfile] })
+    const updateDesc = describeImportLink(parseImportLink(`https://example.com/?profileId=${DEFAULT_OPENAI_PROFILE_ID}&apiUrl=https://api.example.com/v1`)!, base)
+    expect(updateDesc.groups[0].title).toContain('Default')
+    expect(updateDesc.groups[0].title).not.toContain('默认')
+
+    const custom = { ...createDefaultOpenAIProfile({ id: 'p2', name: 'P2' }), baseUrl: 'https://p2.example.com/v1' }
+    const withCustom = normalizeSettings({ ...base, profiles: [...base.profiles, custom], activeProfileId: 'p2' })
+    const switchDesc = describeImportLink(parseImportLink(settingsLink({ profiles: [defaultProfile] }))!, withCustom)
+    expect(switchDesc.summary).toContain('Default')
+    expect(switchDesc.summary).not.toContain('默认')
   })
 })
 

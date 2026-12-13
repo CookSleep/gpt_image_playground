@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import { isDbBlocked, subscribeDbBlocked } from '../lib/idb'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 /** 新版升级数据库时被其他标签页的旧连接挡住，提示用户关闭或刷新那些标签页；解除后自动消失并继续加载 */
 export default function DbBlockedNotice() {
+  useLanguage()
   const blocked = useSyncExternalStore(subscribeDbBlocked, isDbBlocked)
   if (!blocked) return null
 

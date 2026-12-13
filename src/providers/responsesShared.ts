@@ -1,4 +1,5 @@
 import type { ResponsesApiResponse } from '../types'
+import { t } from '../i18n'
 import { isRecord } from '../lib/isRecord'
 import { normalizeResponsesOutputItems } from '../lib/responsesOutputState'
 import { PROMPT_REWRITE_GUARD_PREFIX } from './imagePipeline'
@@ -13,7 +14,7 @@ export function getNumberValue(source: Record<string, unknown>, key: string): nu
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
-export function getStreamEventErrorMessage(event: Record<string, unknown>, fallbackMessage = '流式请求失败'): string | null {
+export function getStreamEventErrorMessage(event: Record<string, unknown>, fallbackMessage = t('runtimeErrors.streamingRequestFailed')): string | null {
   const error = event.error
   if (isRecord(error)) {
     const message = getStringValue(error, 'message')

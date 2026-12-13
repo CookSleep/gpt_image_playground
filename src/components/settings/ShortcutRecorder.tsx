@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { setShortcutRecording } from '../../hooks/usePrivacyMode'
 import { formatShortcut, getShortcutFromEvent } from '../../lib/keyboardShortcut'
 import { SETTING_ACTION_BUTTON_CLASS } from './settingFields'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 const IS_MAC = navigator.userAgent.includes('Mac')
 // 全局监听会拦截快捷键的默认行为，不能占用全选、复制、粘贴、剪切、撤销和重做
@@ -18,6 +18,7 @@ interface ShortcutRecorderProps {
 }
 
 export default function ShortcutRecorder({ value, defaultValue, onChange }: ShortcutRecorderProps) {
+  useLanguage()
   const [recording, setRecording] = useState(false)
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange

@@ -1,3 +1,4 @@
+import { Trans } from 'react-i18next'
 import {
   DEFAULT_AGENT_MAX_TOOL_ROUNDS,
   type AgentApiConfigMode,
@@ -16,7 +17,7 @@ import { BoundedNumberInput } from '../BoundedNumberInput'
 import Select from '../Select'
 import { Switch } from '../Switch'
 import { SETTING_NUMBER_SM_CLASS, SETTING_SELECT_SM_CLASS, SettingRow } from './settingFields'
-import { t } from '../../lib/i18n'
+import { i18n, t, useLanguage } from '../../lib/i18n'
 
 interface AgentSettingsTabProps {
   draft: AppSettings
@@ -27,6 +28,7 @@ export default function AgentSettingsTab({
   draft,
   commitSettings,
 }: AgentSettingsTabProps) {
+  useLanguage()
   const apiProxyConfig = readClientDevProxyConfig()
   const apiProxyAvailable = isApiProxyAvailable(apiProxyConfig)
   const apiProxyLocked = isApiProxyLocked(apiProxyConfig)
@@ -87,7 +89,7 @@ export default function AgentSettingsTab({
       <SettingRow
         label={t('agentSettingsTab.useSeparateApiConfigurations')}
         control={(
-          <div className="w-20 shrink-0">
+          <div className="w-28 shrink-0">
             <Select
               value={draft.agentApiConfigMode}
               disabled={isPresetAgentFieldLocked('apiConfigMode')}
@@ -107,7 +109,13 @@ export default function AgentSettingsTab({
               <div>{t('agentSettingsTab.someOptionsAreLockedByTheDeployment')}</div>
             )}
             <div>{t('agentSettingsTab.ifYourConfigurationDoesnTSupportNative')}</div>
-            <div>{t('agentSettingsTab.nativeUsesAResponsesApiConfigurationAnd')}<code className="inline-code text-[10px]">image_generation</code> {t('agentSettingsTab.toolToGenerateImages')}</div>
+            <div>
+              <Trans
+                i18n={i18n}
+                i18nKey="agentSettingsTab.nativeModeDescription"
+                components={{ code: <code className="inline-code text-[10px]" /> }}
+              />
+            </div>
             <div>{t('agentSettingsTab.hybridConfigureTheTextAndImageModels')}</div>
           </div>
         )}
@@ -118,7 +126,7 @@ export default function AgentSettingsTab({
           <SettingRow
             label={t('agentSettingsTab.textModelApiConfiguration')}
             control={(
-              <div className="w-40 shrink-0">
+              <div className="w-48 shrink-0">
                 {agentTextProfileOptions.length > 0 ? (
                   <Select
                     value={selectedAgentTextProfile?.id ?? t('agentSettingsTab.selectAConfiguration')}
@@ -144,7 +152,7 @@ export default function AgentSettingsTab({
             <SettingRow
               label={t('agentSettingsTab.imageModelApiConfiguration')}
               control={(
-                <div className="w-40 shrink-0">
+                <div className="w-48 shrink-0">
                   {agentImageProfileOptions.length > 0 ? (
                     <Select
                       value={selectedAgentImageProfile?.id ?? t('agentSettingsTab.selectAConfiguration')}

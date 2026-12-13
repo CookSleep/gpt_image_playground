@@ -4,18 +4,22 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { CustomProviderDefinition } from '../../types'
 import { setLanguage } from '../../lib/i18n'
+import { CUSTOM_PROVIDER_LLM_PROMPT, CUSTOM_PROVIDER_LLM_PROMPT_EN } from '../../lib/settingsCustomProvider'
 import { useStore } from '../../store'
 import CustomProviderModal from './CustomProviderModal'
 
 const initial = useStore.getState()
 const provider = { id: 'example', name: '示例', submit: { path: 'generate' } }
 const readText = vi.fn<() => Promise<string>>()
+const writeText = vi.fn<(text: string) => Promise<void>>()
 let root: Root
 let layer: HTMLDivElement
 
 beforeEach(() => {
+  readText.mockReset()
+  writeText.mockReset().mockResolvedValue()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { readText } }))
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { readText, writeText } }))
   layer = document.createElement('div')
   layer.id = 'app-dialogs'
   document.body.append(layer)
@@ -25,6 +29,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount())
+  setLanguage('zh-CN')
   layer.remove()
   useStore.setState(initial, true)
   vi.unstubAllGlobals()
@@ -86,15 +91,44 @@ it.each([
 
 it('localizes an app-authored import error in English without changing the provider ID', async () => {
   setLanguage('en')
-  try {
-    render()
-    readText.mockResolvedValueOnce(JSON.stringify({ ...provider, id: 'new-api' }))
-    await click('Paste and import')
-    expect(useStore.getState().confirmDialog).toMatchObject({
-      title: 'Could not import custom provider',
-      message: 'Custom provider ID “new-api” conflicts with a built-in provider. Rename the ID and its references, or use the built-in provider.',
-    })
-  } finally {
-    setLanguage('zh-CN')
-  }
+  render()
+  readText.mockResolvedValueOnce(JSON.stringify({ ...provider, id: 'new-api' }))
+  await click('Paste and import')
+  expect(useStore.getState().confirmDialog).toMatchObject({
+    title: 'Could not import custom provider',
+    message: 'Custom provider ID “new-api” conflicts with a built-in provider. Rename the ID and its references, or use the built-in provider.',
+  })
+})
+
+it('中文模式下复制中文提示词并使用中文默认模板名称', async () => {
+  setLanguage('zh-CN')
+  render()
+  const field = layer.querySelector('textarea')!
+  expect(JSON.parse(field.value).name).toBe('自定义服务商')
+
+  await click('复制生成提示词')
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(CUSTOM_PROVIDER_LLM_PROMPT)
+  expect(useStore.getState().showToast).toHaveBeenCalledExactlyOnceWith('LLM 生成提示词已复制', 'success')
+})
+
+it('copies the English prompt and uses the English default template name in English mode', async () => {
+  setLanguage('en')
+  render()
+  const field = layer.querySelector('textarea')!
+  expect(JSON.parse(field.value).name).toBe('Custom Provider')
+
+  await click('Copy generation prompt')
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(CUSTOM_PROVIDER_LLM_PROMPT_EN)
+  const copied = writeText.mock.calls[0][0]
+  expect(copied).toContain('# Role')
+  expect(copied).toContain('$profile.model')
+  expect(copied).not.toMatch(/[\u4e00-\u9fff]/)
+  expect(useStore.getState().showToast).toHaveBeenCalledExactlyOnceWith('Prompt copied', 'success')
+})
+
+it('preserves existing provider JSON when editing in English mode', () => {
+  setLanguage('en')
+  render(provider)
+  const field = layer.querySelector('textarea')!
+  expect(JSON.parse(field.value)).toEqual({ name: '示例', submit: { path: 'generate' } })
 })

@@ -3,9 +3,10 @@ import { updateTasksFavoriteCollections, useStore } from '../../store'
 import { FavoriteIcon } from '../icons'
 import { FavoriteCollectionListModal } from './FavoriteCollectionListModal'
 import { getInitialCheckedCollectionIds } from './favoriteUtils'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 export function FavoriteCollectionPickerModal() {
+  useLanguage()
   const taskIds = useStore((s) => s.favoritePickerTaskIds)
   const tasks = useStore((s) => s.tasks)
   const collections = useStore((s) => s.favoriteCollections)

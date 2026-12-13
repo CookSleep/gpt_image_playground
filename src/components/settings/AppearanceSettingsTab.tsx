@@ -1,5 +1,5 @@
-import type { AppSettings } from '../../types'
-import { setLanguage, t, useLanguage } from '../../lib/i18n'
+import type { AppSettings, LanguageMode } from '../../types'
+import { t, useLanguage } from '../../lib/i18n'
 import Select from '../Select'
 import FontSettingField from './FontSettingField'
 import { SETTING_SELECT_SM_CLASS, SettingRow } from './settingFields'
@@ -10,33 +10,37 @@ interface AppearanceSettingsTabProps {
 }
 
 export default function AppearanceSettingsTab({ draft, commitSettings }: AppearanceSettingsTabProps) {
-  const language = useLanguage()
-  const languageLabel = t('appearanceSettingsTab.language')
+  useLanguage()
 
   return (
     <div className="space-y-8">
-      <SettingRow
-        label={languageLabel}
-        control={(
-          <div className="w-36 shrink-0">
-            <select
-              aria-label={languageLabel}
-              value={language}
-              onChange={(event) => setLanguage(event.currentTarget.value === 'en' ? 'en' : 'zh-CN')}
-              className={SETTING_SELECT_SM_CLASS}
-            >
-              <option value="zh-CN" lang="zh-CN">{t('appearanceSettingsTab.simplifiedChinese')}</option>
-              <option value="en" lang="en">{t('appearanceSettingsTab.english')}</option>
-            </select>
-          </div>
-        )}
-      />
+      <section className="space-y-4">
+        <h4 className="text-sm font-bold text-fg">{t('appearanceSettingsTab.language')}</h4>
+        <SettingRow
+          label={t('appearanceSettingsTab.interfaceLanguage')}
+          control={(
+            <div className="w-40 shrink-0">
+              <Select
+                value={draft.language}
+                onChange={(val) => commitSettings({ ...draft, language: val as LanguageMode })}
+                options={[
+                  { label: t('common.followSystem'), value: 'auto' },
+                  { label: '简体中文', value: 'zh-CN' },
+                  { label: 'English', value: 'en' },
+                ]}
+                className={SETTING_SELECT_SM_CLASS}
+              />
+            </div>
+          )}
+          description={t('appearanceSettingsTab.followSystemMatchesBrowserLanguage')}
+        />
+      </section>
       <section className="space-y-4">
         <h4 className="text-sm font-bold text-fg">{t('appearanceSettingsTab.color')}</h4>
         <SettingRow
           label={t('appearanceSettingsTab.colorMode')}
           control={(
-            <div className="w-28 shrink-0">
+            <div className="w-40 shrink-0">
               <Select
                 value={draft.colorMode}
                 onChange={(val) => commitSettings({ ...draft, colorMode: val as AppSettings['colorMode'] })}

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type TouchEvent } from 'react'
 import { deleteAgentConversation, useStore } from '../store'
-import { getAgentConversationTaskIds, getConversationSearchText } from '../lib/agentConversationState'
+import { getAgentConversationDisplayTitle, getAgentConversationTaskIds, getConversationSearchText } from '../lib/agentConversationState'
 import { useVisibleAgentConversations } from './usePrivacyMode'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 interface UseAgentConversationActionsOptions {
   toastWhenGeneratingTitle?: boolean
@@ -10,6 +10,7 @@ interface UseAgentConversationActionsOptions {
 }
 
 export function useAgentConversationActions(opts: UseAgentConversationActionsOptions = {}) {
+  const language = useLanguage()
   const conversations = useVisibleAgentConversations()
   const activeConversationId = useStore((s) => s.activeAgentConversationId)
   const setActiveConversationId = useStore((s) => s.setActiveAgentConversationId)
@@ -27,8 +28,8 @@ export function useAgentConversationActions(opts: UseAgentConversationActionsOpt
   useEffect(() => {
     if (!editingId) return
     const convo = conversations.find((c) => c.id === editingId)
-    if (convo) setEditingTitle(convo.title)
-  }, [editingId, conversations])
+    if (convo) setEditingTitle(getAgentConversationDisplayTitle(convo))
+  }, [editingId, conversations, language])
 
   const sortedConversations = useMemo(
     () => [...conversations].sort((a, b) => b.updatedAt - a.updatedAt),
@@ -38,8 +39,11 @@ export function useAgentConversationActions(opts: UseAgentConversationActionsOpt
   const filteredConversations = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase()
     if (!query) return sortedConversations
-    return sortedConversations.filter((item) => getConversationSearchText(item).includes(query))
-  }, [searchQuery, sortedConversations])
+    return sortedConversations.filter((item) =>
+      getConversationSearchText(item).includes(query)
+      || getAgentConversationDisplayTitle(item).toLocaleLowerCase().includes(query),
+    )
+  }, [language, searchQuery, sortedConversations])
 
   const startRename = (e: MouseEvent | TouchEvent, id: string, currentTitle: string) => {
     e.stopPropagation()
@@ -52,8 +56,12 @@ export function useAgentConversationActions(opts: UseAgentConversationActionsOpt
   }
 
   const confirmRename = () => {
-    if (editingId && editingTitle.trim() && !agentGeneratingTitleIds[editingId]) {
-      renameConversation(editingId, editingTitle.trim())
+    const trimmed = editingTitle.trim()
+    if (editingId && trimmed && !agentGeneratingTitleIds[editingId]) {
+      const convo = conversations.find((c) => c.id === editingId)
+      if (!convo || trimmed !== getAgentConversationDisplayTitle(convo)) {
+        renameConversation(editingId, trimmed)
+      }
     }
     setEditingId(null)
   }

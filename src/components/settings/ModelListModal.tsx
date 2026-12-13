@@ -12,7 +12,7 @@ import { useStore } from '../../store'
 import { Checkbox } from '../Checkbox'
 import { CloseIcon, SearchIcon } from '../icons'
 import ViewportTooltip from '../ViewportTooltip'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { translateSettingsMessage } from '../../lib/settingsMessages'
 
 interface Props {
@@ -24,6 +24,7 @@ interface Props {
 }
 
 export default function ModelListModal({ profile, customProvider, mapping, onClose, onSave }: Props) {
+  useLanguage()
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const [catalog, setCatalog] = useState<string[] | null>(null)
   const [error, setError] = useState('')

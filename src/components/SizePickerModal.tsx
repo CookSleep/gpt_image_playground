@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { t, translateMessage } from '../lib/i18n'
+import { t, translateMessage, useLanguage } from '../lib/i18n'
 import type { TaskParams } from '../types'
 import type { SizePolicy } from '../domain/image'
 import { SIZE_PATTERN, SIZE_RATIOS, parseRatio } from '../lib/size'
@@ -36,6 +36,7 @@ function findPresetForSize(sizePolicy: SizePolicy, size: string) {
 }
 
 export default function SizePickerModal({ currentSize, onSelect, onClose, autoDisabledReason, resolveSizeSelection, sizePolicy, currentRatio, currentResolution }: Props) {
+  useLanguage()
   const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
   const layer = useDialogLayer(onClose, 'app-dialogs', hasDialogRoot)
 

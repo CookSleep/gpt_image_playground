@@ -1,9 +1,10 @@
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 import { CloseIcon, DownloadIcon, FavoriteIcon, TrashIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
 import { useGalleryBatchSelection } from './useGalleryBatchSelection'
 
 export default function InputBatchBars() {
+  useLanguage()
   const {
     showFavoriteCollectionBatchBar,
     showTaskBatchBar,

@@ -31,16 +31,20 @@ it('localizes announcement controls and preserves fetched content and dismissal'
 
     act(() => setLanguage('en'))
     expect(container.querySelector('button')?.getAttribute('aria-label')).toBe('Close')
-    expect(container.querySelector('h3')?.textContent).toBe(bundled[0].title)
-    expect(container.textContent).toContain(bundled[0].content)
+    expect(container.querySelector('h3')?.textContent).toBe(bundled[0].locales.en.title)
+    expect(container.textContent).toContain(bundled[0].locales.en.content)
     const frame = container.querySelector('iframe')!
-    expect(frame.title).toBe(bundled[0].title)
+    expect(frame.title).toBe(bundled[0].locales.en.title)
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
     expect(new URL(frame.src).searchParams.get('theme')).toBe('light')
 
     clickNext()
-    expect(container.querySelector('h3')?.textContent).toBe(bundled[1].title)
-    expect(container.querySelector('a')?.textContent).toBe(bundled[1].action.label)
+    expect(container.querySelector('h3')?.textContent).toBe(bundled[1].locales.en.title)
+    expect(container.textContent).toContain(bundled[1].locales.en.content)
+    const clientFrame = container.querySelector('iframe')!
+    expect(new URL(clientFrame.src).pathname).toMatch(/\/announcements\/client-intro\.en\.html$/)
+    expect(new URL(clientFrame.src).searchParams.get('theme')).toBe('light')
+    expect(container.querySelector('a')?.textContent).toBe(bundled[1].locales.en.actionLabel)
     expect(container.querySelector('a')?.href).toBe(bundled[1].action.url)
     clickNext()
     expect(container.querySelector('h3')?.textContent).toBe(legacy.title)

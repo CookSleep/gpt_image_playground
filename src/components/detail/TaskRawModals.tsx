@@ -4,7 +4,7 @@ import { useDialogLayer } from '../../hooks/useDialogLayer'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import { useStore } from '../../store'
 import { CloseIcon, CopyIcon } from '../icons'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 interface RawDialogProps {
   title: string
@@ -89,6 +89,7 @@ interface TaskRawModalsProps {
 export default function TaskRawModals({
   rawImageUrls, rawResponsePayload, showUrls, showResponse, onCloseUrls, onCloseResponse,
 }: TaskRawModalsProps) {
+  useLanguage()
   const showToast = useStore((s) => s.showToast)
   const copy = async (value: string) => {
     try {

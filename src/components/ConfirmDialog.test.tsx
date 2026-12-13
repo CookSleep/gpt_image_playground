@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { setLanguage } from '../lib/i18n'
 import { useStore } from '../store'
-import ConfirmDialog from './ConfirmDialog'
+import ConfirmDialog, { renderMessage } from './ConfirmDialog'
 import HistoryModal from './HistoryModal'
 import { AgentConversationSidebar } from './agent/AgentConversationSidebar'
 import ReferenceImageStrip from './input/ReferenceImageStrip'
@@ -80,6 +80,22 @@ it.each(['history', 'sidebar'])('renders a danger confirmation when deleting a c
     confirmLayer.remove()
     useStore.setState(initial, true)
     setLanguage('zh-CN')
+    vi.unstubAllGlobals()
+  }
+})
+
+it('bolds 「…」, “…” and **…** segments in renderMessage', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  try {
+    act(() => root.render(<p>{renderMessage('配置「默认」与 “Default” 以及 **Settings → API**')}</p>))
+    const strongTexts = Array.from(container.querySelectorAll('strong')).map((el) => el.textContent)
+    expect(strongTexts).toEqual(['「默认」', '“Default”', 'Settings → API'])
+  } finally {
+    act(() => root.unmount())
+    container.remove()
     vi.unstubAllGlobals()
   }
 })

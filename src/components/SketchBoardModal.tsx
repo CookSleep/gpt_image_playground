@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { t } from '../lib/i18n'
+import { t, translateError, useLanguage } from '../lib/i18n'
 import type { SketchBoardRequest } from '../types'
 import { useStore } from '../store'
 import { canvasToBlob, loadImage } from '../lib/canvasImage'
@@ -150,6 +150,7 @@ function ShapeIcon({ shape }: { shape: SketchShapeKind }) {
 }
 
 export default function SketchBoardModal() {
+  useLanguage()
   const board = useStore((s) => s.sketchBoard)
   if (!board) return null
   return <SketchBoardEditor baseImageSrc={board.baseImageSrc} replaceImageId={board.replaceImageId} />
@@ -283,7 +284,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
       })
       .catch((err) => {
         if (cancelled) return
-        showToast(t('sketchBoardModal.couldNotLoadTheBaseImage', { detail: err instanceof Error ? err.message : String(err) }), 'error')
+        showToast(t('sketchBoardModal.couldNotLoadTheBaseImage', { detail: translateError(err) }), 'error')
         setSketchBoard(null)
       })
     return () => {
@@ -874,7 +875,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
         closeNow()
       } catch (err) {
         console.error(err)
-        showToast(t('sketchBoardModal.couldNotSaveAnnotations', { detail: err instanceof Error ? err.message : String(err) }), 'error')
+        showToast(t('sketchBoardModal.couldNotSaveAnnotations', { detail: translateError(err) }), 'error')
         setIsSaving(false)
       }
       return
@@ -923,7 +924,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
       closeNow()
     } catch (err) {
       console.error(err)
-      showToast(t('sketchBoardModal.couldNotSaveTheSketch', { detail: err instanceof Error ? err.message : String(err) }), 'error')
+      showToast(t('sketchBoardModal.couldNotSaveTheSketch', { detail: translateError(err) }), 'error')
       setIsSaving(false)
     }
   }

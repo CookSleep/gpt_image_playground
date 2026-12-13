@@ -29,7 +29,7 @@ vi.mock('../lib/browserNotification', async (importOriginal) => ({
 import { showBrowserNotification } from '../lib/browserNotification'
 import { callImageApi } from '../providers/registry'
 import { clearData, editAgentRoundMessage, getErrorToastMessage, getPersistedState, restoreExplicitPresetConfig, setPresetImportedSettings, submitTask, useStore } from './index'
-import { getAgentProfileValidationError } from './state'
+import { getAgentProfileValidationError, translateAgentProfileValidationError } from './state'
 import { agentConversation, deferred, imageA, imageB, resetStoreTestState, task } from '../test/storeTestHarness'
 
 describe('error toast messages', () => {
@@ -38,14 +38,39 @@ describe('error toast messages', () => {
   })
 
   it.each([
-    ['zh-CN', '操作失败', '操作失败，请查看详情'],
-    ['en', 'Operation failed', 'Operation failed. See details'],
-  ] as const)('uses localized fallbacks for empty and long raw errors (%s)', (language, empty, long) => {
+    ['zh-CN', '操作失败', '操作失败，请查看详情', 90],
+    ['en', 'Operation failed', 'Operation failed. See details', 210],
+  ] as const)('uses localized fallbacks for empty and long raw errors (%s)', (language, empty, long, padding) => {
     vi.stubGlobal('localStorage', { setItem: vi.fn() })
     try {
       setLanguage(language)
       expect(getErrorToastMessage(' ')).toBe(empty)
-      expect(getErrorToastMessage(`invalid request ${'x'.repeat(90)}`)).toBe(long)
+      expect(getErrorToastMessage(`invalid request ${'x'.repeat(padding)}`)).toBe(long)
+    } finally {
+      setLanguage('zh-CN')
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('preserves clear single-line English guidance toasts while truncating long or multiline raw errors', () => {
+    vi.stubGlobal('localStorage', { setItem: vi.fn() })
+    try {
+      setLanguage('en')
+
+      const incompleteApi = 'Complete the API configuration first: API key is required'
+      const incompleteAgent = 'Complete the Agent API configuration first: Native Agent mode requires a text model configuration that supports the Responses API. You can switch to Hybrid mode in Settings → Agent configuration.'
+      const clipboardGuide = 'Could not read the clipboard. Grant clipboard access or paste directly into the field.'
+      const skillUpdate = 'Could not update these skills automatically: Claude Code, Codex. Update them in Settings → Skill'
+      const exportReason = 'Export failed: Insufficient disk space'
+
+      expect(getErrorToastMessage(incompleteApi)).toBe(incompleteApi)
+      expect(getErrorToastMessage(incompleteAgent)).toBe(incompleteAgent)
+      expect(getErrorToastMessage(clipboardGuide)).toBe(clipboardGuide)
+      expect(getErrorToastMessage(skillUpdate)).toBe(skillUpdate)
+      expect(getErrorToastMessage(exportReason)).toBe(exportReason)
+
+      expect(getErrorToastMessage(`Export failed: ${'x'.repeat(210)}`)).toBe('Export failed')
+      expect(getErrorToastMessage('Could not save reference image: Error: quota exceeded\n    at db.ts:42')).toBe('Could not save reference image')
     } finally {
       setLanguage('zh-CN')
       vi.unstubAllGlobals()
@@ -1013,7 +1038,7 @@ it('localizes the stock name in Agent setup guidance without changing the profil
     })
     setLanguage('en')
     useStore.getState().setAppMode('agent')
-    expect(useStore.getState().confirmDialog?.message).toContain('“Default” uses the Images API')
+    expect(useStore.getState().confirmDialog?.message).toContain('**Default** uses the Images API')
     setLanguage('zh-CN')
     useStore.getState().setAppMode('agent')
     expect(useStore.getState().confirmDialog?.message).toContain('当前配置「默认」')
@@ -1033,7 +1058,9 @@ it('localizes the stock profile name in the dialog while validation keeps the sa
     useStore.setState({ settings, appMode: 'gallery', confirmDialog: null, setConfirmDialog: useStore.getInitialState().setConfirmDialog })
     useStore.getState().setAppMode('agent')
     expect(useStore.getState().confirmDialog?.message).toContain('“Default” uses an image model')
-    expect(getAgentProfileValidationError(settings)?.message).toContain('「默认」当前使用图像模型')
+    const validationError = getAgentProfileValidationError(settings)!
+    expect(validationError.message).toContain('「默认」当前使用图像模型')
+    expect(translateAgentProfileValidationError(validationError)).toContain('“Default” uses an image model')
   } finally {
     setLanguage('zh-CN')
     useStore.setState(previous, true)
@@ -1041,7 +1068,7 @@ it('localizes the stock profile name in the dialog while validation keeps the sa
 })
 
 it.each([
-  ['off', 'images', 'This configuration does not support native Agent mode', '“我的配置” uses the Images API', 'Open Agent configuration', 'agent'],
+  ['off', 'images', 'This configuration does not support native Agent mode', '**我的配置** uses the Images API', 'Agent settings', 'agent'],
   ['off', 'responses', 'Agent API configuration is incomplete', 'API key is required', 'Open settings', 'api'],
   ['native', 'images', 'Agent API configuration is incomplete', 'Native Agent mode requires a text model configuration', 'Open settings', 'agent'],
 ] as const)('opens localized Agent setup guidance for %s with %s', (mode, apiMode, title, reason, confirmText, tab) => {

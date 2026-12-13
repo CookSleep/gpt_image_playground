@@ -8,6 +8,7 @@ import { storeImage, storeImageWithSize } from '../lib/db'
 import { showBrowserNotification } from '../lib/browserNotification'
 import { cacheImage } from '../lib/imageCache'
 import { t, translateMessage } from '../lib/i18n'
+import { getApiProfileDisplayName } from '../lib/profileDisplay'
 import { normalizeFavoritePatch } from '../lib/favoriteState'
 import type { CallApiResult } from '../providers/imagePipeline'
 import type { AgentApiResultImage } from '../lib/agentApi'
@@ -154,7 +155,10 @@ export function getTaskApiProfile(settings: AppSettings, task: TaskRecord): ApiP
 }
 
 export function getTaskApiProfileName(task: TaskRecord) {
-  return task.apiProfileName || task.apiModel || '未知配置'
+  if (task.apiProfileId && task.apiProfileName) {
+    return getApiProfileDisplayName({ id: task.apiProfileId, name: task.apiProfileName })
+  }
+  return task.apiProfileName || task.apiModel || t('taskRunner.unknownConfiguration')
 }
 
 export { isNetworkRecoverableError }

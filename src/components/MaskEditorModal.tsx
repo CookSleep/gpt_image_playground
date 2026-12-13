@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { t } from '../lib/i18n'
+import { t, translateError, useLanguage } from '../lib/i18n'
 import { useStore } from '../store'
 import { canvasToBlob, loadImage } from '../lib/canvasImage'
 import { blobToDataUrl } from '../lib/dataUrl'
@@ -71,6 +71,7 @@ function drawMaskImageToCanvas(maskImage: HTMLImageElement, maskCanvas: HTMLCanv
 }
 
 export default function MaskEditorModal() {
+  useLanguage()
   const imageId = useStore((s) => s.maskEditorImageId)
   if (!imageId) return null
   // 以图片 id 作为 key，每次打开都是全新的编辑状态
@@ -291,7 +292,7 @@ function MaskEditor({ imageId }: { imageId: string }) {
           } catch (err) {
             fillWhiteMask(maskCanvas)
             showToast(
-              t('maskEditorModal.couldNotLoadTheMaskDraftReset', { value: err instanceof Error ? err.message : String(err) }),
+              t('maskEditorModal.couldNotLoadTheMaskDraftReset', { value: translateError(err) }),
               'error',
             )
           }

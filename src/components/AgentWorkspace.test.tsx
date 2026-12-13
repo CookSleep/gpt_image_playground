@@ -122,7 +122,7 @@ it('移动端长按侧边栏会话显示操作按钮后，松手的兼容点击�
   }
 })
 
-it('localizes read-only stock titles and keeps the saved title in the rename input', () => {
+it('localizes read-only stock titles, rename input, and search without mutating the saved title', () => {
   const initial = useStore.getState()
   const fresh = agentConversation({ id: 'fresh' })
   const named = agentConversation({ id: 'named', updatedAt: 2 })
@@ -141,8 +141,21 @@ it('localizes read-only stock titles and keeps the saved title in the rename inp
     expect(container.querySelector('[data-history]')?.textContent).toContain('New chat')
     expect(Array.from(container.querySelectorAll('button')).some((button) => button.textContent === 'New chat')).toBe(true)
     act(() => stock.querySelector<HTMLButtonElement>('[aria-label="Edit title"]')!.click())
-    expect(stock.querySelector('input')?.value).toBe('新对话')
+    const input = stock.querySelector('input')!
+    expect(input.value).toBe('New chat')
+    act(() => {
+      input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    })
+    expect(useStore.getState().agentEditingConversationId).toBeNull()
     expect(useStore.getState().agentConversations.map((conversation) => conversation.title)).toEqual(['新对话', '新对话'])
+
+    const searchInput = container.querySelector<HTMLInputElement>('[data-history] input[placeholder="Search chats…"]')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(searchInput, 'new chat')
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(container.querySelector('[data-history]')?.textContent).toContain('New chat')
+    expect(container.querySelector('[data-history]')?.textContent).not.toContain('新对话')
   } finally {
     act(() => root.unmount())
     setLanguage('zh-CN')
@@ -177,6 +190,58 @@ it('localizes the image-only assistant fallback and preserves the same provider-
   } finally {
     act(() => root.unmount())
     setLanguage('zh-CN')
+    vi.unstubAllGlobals()
+  }
+})
+
+it('localizes stopped Agent generation bubbles and copied text in English without mutating saved content', async () => {
+  const initial = useStore.getState()
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  const stoppedRound: AgentRound = {
+    id: 'round-stopped', index: 1, userMessageId: 'user-stopped', assistantMessageId: 'reply-stopped', prompt: 'draw',
+    inputImageIds: [], outputTaskIds: [], status: 'error', error: '已停止生成。', createdAt: 1, finishedAt: 2,
+  }
+  const standalone: AgentMessage = { id: 'reply-stopped', role: 'assistant', roundId: stoppedRound.id, content: '已停止生成。', createdAt: 2 }
+  const partial: AgentMessage = { id: 'reply-partial', role: 'assistant', roundId: stoppedRound.id, content: 'Partial answer\n\n已停止生成。', createdAt: 2 }
+  const conversation = agentConversation({ rounds: [stoppedRound], messages: [standalone] })
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const renderItem = (msg: AgentMessage, round: AgentRound) => act(() => root.render(<AgentMessageItem
+    conversation={conversation} message={msg} round={round} tasks={[]} hasNextSameRound={false} renderBranchControls={() => null} />))
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  try {
+    setLanguage('en')
+    renderItem(standalone, stoppedRound)
+    expect(container.querySelector('.markdown-renderer')?.textContent?.trim()).toBe('Generation stopped.')
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Copy response text"]')!.click()
+    })
+    expect(writeText).toHaveBeenLastCalledWith('Generation stopped.')
+    expect(standalone.content).toBe('已停止生成。')
+
+    renderItem(partial, stoppedRound)
+    expect(container.querySelector('.markdown-renderer')?.textContent).toContain('Partial answer')
+    expect(container.querySelector('.markdown-renderer')?.textContent).toContain('Generation stopped.')
+    expect(container.querySelector('.markdown-renderer')?.textContent).not.toContain('已停止生成。')
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Copy response text"]')!.click()
+    })
+    expect(writeText).toHaveBeenLastCalledWith('Partial answer\n\nGeneration stopped.')
+    expect(partial.content).toBe('Partial answer\n\n已停止生成。')
+
+    // 正常完成的回复中如果包含相同字面文案，不应被改写
+    renderItem(standalone, { ...stoppedRound, status: 'done', error: null })
+    expect(container.querySelector('.markdown-renderer')?.textContent?.trim()).toBe('已停止生成。')
+
+    // 切回中文实时恢复中文文案
+    setLanguage('zh-CN')
+    renderItem(standalone, stoppedRound)
+    expect(container.querySelector('.markdown-renderer')?.textContent?.trim()).toBe('已停止生成。')
+  } finally {
+    act(() => root.unmount())
+    setLanguage('zh-CN')
+    useStore.setState(initial, true)
     vi.unstubAllGlobals()
   }
 })

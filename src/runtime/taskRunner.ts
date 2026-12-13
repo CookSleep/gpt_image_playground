@@ -26,6 +26,7 @@ import {
 } from '../store/helpers'
 import { taskExecutions, taskRequestControllers, getTaskQueueCallbacks, stopTaskRequest, pauseTaskForRecovery } from './asyncRecovery'
 import { t, translateMessage } from '../lib/i18n'
+import { getApiProfileDisplayName } from '../lib/profileDisplay'
 
 const syncTaskWatchdogTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -74,12 +75,15 @@ function scheduleSyncTaskWatchdog(taskId: string, timeoutSeconds: number, profil
 
 function createMissingReusedProfileDialog(
   reusedProfileName: string | null | undefined,
-  currentProfileName: string,
+  currentProfile: Pick<ApiProfile, 'id' | 'name'>,
   onConfirm: () => void,
 ) {
   return {
     title: t('taskRunner.apiConfigurationUnavailable'),
-    message: t('taskRunner.theReusedTaskSApiConfigurationIs', { value: reusedProfileName || t('taskRunner.unknownConfiguration'), currentProfileName }),
+    message: t('taskRunner.theReusedTaskSApiConfigurationIs', {
+      value: reusedProfileName || t('taskRunner.unknownConfiguration'),
+      currentProfileName: getApiProfileDisplayName(currentProfile),
+    }),
     confirmText: t('taskRunner.submitWithCurrentConfiguration'),
     cancelText: t('taskRunner.cancelSubmission'),
     action: onConfirm,
@@ -115,9 +119,12 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
       if (options.useCurrentApiProfileWhenReusedMissing) {
         useStore.getState().setReusedTaskApiProfile(null)
       } else {
+        const missingProfileName = reusedTaskApiProfileId && reusedTaskApiProfileName
+          ? getApiProfileDisplayName({ id: reusedTaskApiProfileId, name: reusedTaskApiProfileName })
+          : reusedTaskApiProfileName
         setConfirmDialog(createMissingReusedProfileDialog(
-          reusedTaskApiProfileName,
-          activeProfile.name,
+          missingProfileName,
+          activeProfile,
           () => {
             void submitTask({ ...options, useCurrentApiProfileWhenReusedMissing: true })
           },
@@ -213,7 +220,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
   } catch (err) {
     console.error('保存参考图失败', err)
     endBatch(batchId)
-    showToast(t('taskRunner.couldNotSaveReferenceImage', { detail: err instanceof Error ? err.message : String(err) }), 'error')
+    showToast(t('taskRunner.couldNotSaveReferenceImage'), 'error')
     return []
   }
 
@@ -252,7 +259,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
   }
 
   if (batchPrompts.length) {
-    useStore.getState().showToast(t('taskRunner.submittingABatchOfPrompts', { batchPromptsCount: batchPrompts.length }), 'success')
+    useStore.getState().showToast(t('taskRunner.submittingABatchOfPrompts', { count: batchPrompts.length }), 'success')
   } else {
     await startTask(prompt.trim())
     useStore.getState().showToast(t('taskRunner.taskSubmitted'), 'success')
@@ -330,7 +337,7 @@ async function runBatchPrompts(batchId: symbol, prompts: string[], limit: number
   const summary = succeeded === total
     ? t('taskRunner.titleValue', { title, value: partialFailure ? t('common.partiallyFailed') : t('taskRunner.total', { total }) })
     : t('taskRunner.titleValue2', { title, value: counts.filter(Boolean).join(t('common.separator3')) })
-  const message = remoteCount ? t('taskRunner.imagesCouldNotBeDownloaded', { summary, remoteCount }) : summary
+  const message = remoteCount ? t('taskRunner.imagesCouldNotBeDownloaded', { summary, count: remoteCount }) : summary
   useStore.getState().showToast(message, failed ? 'error' : remoteCount || partialFailure ? 'warning' : pending || deleted ? 'info' : 'success')
   showTaskCompletionNotification(title, t('common.message', { message }))
 }
@@ -340,7 +347,7 @@ export function stopBatchPrompts() {
   const progress = useStore.getState().batchProgress
   if (!progress) return
   endBatch()
-  useStore.getState().showToast(t('taskRunner.batchStoppedAfterSubmittingOfPromptsStarted', { started: progress.started, total: progress.total }), 'info')
+  useStore.getState().showToast(t('taskRunner.batchStoppedAfterSubmittingOfPromptsStarted', { started: progress.started, count: progress.total }), 'info')
 }
 
 async function executeTask(taskId: string, activeProfile: ApiProfile, requestSettings: AppSettings, prepared: ReturnType<typeof prepareImageRequest>, inputImageUrls: (string | null)[]) {
@@ -558,7 +565,7 @@ export async function reuseConfig(task: TaskRecord) {
   const matchedProfile = taskProfile && (!isPresetConfigOnlyEnabled() || isPresetProfile(taskProfile.id)) ? taskProfile : null
   const temporaryProfile = matchedProfile?.id !== currentProfile.id ? matchedProfile : null
   const missingReusedProfile = normalizedSettings.reuseTaskApiProfileTemporarily && !matchedProfile
-  const taskProfileName = matchedProfile?.name || getTaskApiProfileName(task)
+  const taskProfileName = matchedProfile ? getApiProfileDisplayName(matchedProfile) : getTaskApiProfileName(task)
   // 复用当前配置时，任务所用模型仍在模型列表中则同步切换首页选中的模型；临时复用其他配置时模型只随复用状态生效
   const currentProfileRecord = normalizedSettings.profiles.find((item) => item.id === currentProfile.id)
   if (!temporaryProfile && task.apiModel && currentProfileRecord && currentProfileRecord.selectedModel !== task.apiModel && splitModelList(currentProfileRecord.model).includes(task.apiModel)) {
@@ -591,7 +598,7 @@ export async function reuseConfig(task: TaskRecord) {
   if (missingReusedProfile) {
     setConfirmDialog(createMissingReusedProfileDialog(
       taskProfileName,
-      currentProfile.name,
+      currentProfile,
       () => {
         void submitTask({ useCurrentApiProfileWhenReusedMissing: true })
       },
@@ -601,7 +608,7 @@ export async function reuseConfig(task: TaskRecord) {
 
   showToast(
     temporaryProfile
-      ? t('taskRunner.temporarilyUsingTheTaskSApiConfiguration', { name: temporaryProfile.name })
+      ? t('taskRunner.temporarilyUsingTheTaskSApiConfiguration', { name: getApiProfileDisplayName(temporaryProfile) })
       : t('taskRunner.taskSettingsRestored'),
     'success',
   )

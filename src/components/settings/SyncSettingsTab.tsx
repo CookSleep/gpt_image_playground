@@ -216,7 +216,7 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
         <SettingRow
           label={t('syncSettingsTab.storageProtocol')}
           control={(
-            <div className="w-32 shrink-0">
+            <div className="w-48 shrink-0">
               <Select
                 value={syncConfig.protocol}
                 onChange={(val) => updateConfig({ protocol: val as SyncProtocol })}
@@ -408,7 +408,9 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
 
         {showLastSync && syncStatus.lastSyncAt && (
           <p data-selectable-text className="text-xs leading-relaxed text-fg-muted">
-            {t('syncSettingsTab.lastSynced')}{formatSyncTime(syncStatus.lastSyncAt, language)}{lastSyncSummary && t('syncSettingsTab.lastsyncsummary', { lastSyncSummary })}
+            {lastSyncSummary
+              ? t('syncSettingsTab.lastSyncedWithSummary', { time: formatSyncTime(syncStatus.lastSyncAt, language), summary: lastSyncSummary })
+              : t('syncSettingsTab.lastSyncedAt', { time: formatSyncTime(syncStatus.lastSyncAt, language) })}
           </p>
         )}
 

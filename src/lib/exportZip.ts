@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, type AsyncUnzipOptions, unzip, zip } from 'fflate'
 
 import type { AgentConversation, AppSettings, ExportData, FavoriteCollection, StoredImage, StoredImageThumbnail, TaskRecord } from '../types'
+import { t } from '../i18n'
 import { bytesToDataUrl, dataUrlToBytes } from './dataUrl'
 import { getNumberedFileNameBase, sanitizeFileNamePart } from './exportFileName'
 import { addTaskReferencedImageIds, getTaskImageIdsByRole, TASK_IMAGE_ROLES, type TaskImageRole } from './imageReferences'
@@ -195,13 +196,13 @@ export function getExportZipPlan(
   }
 
   for (let index = 0; index < plannedTasks.length; index++) {
-    addItem(taskBytes[index], '单条任务或 Agent 对话超过 2 GB，无法生成备份。', (part) => part.tasks.push(plannedTasks[index]))
+    addItem(taskBytes[index], t('dataTransfer.singleRecordExceeds2Gb'), (part) => part.tasks.push(plannedTasks[index]))
   }
   for (let index = 0; index < plannedConversations.length; index++) {
-    addItem(conversationBytes[index], '单条任务或 Agent 对话超过 2 GB，无法生成备份。', (part) => part.agentConversations.push(plannedConversations[index]))
+    addItem(conversationBytes[index], t('dataTransfer.singleRecordExceeds2Gb'), (part) => part.agentConversations.push(plannedConversations[index]))
   }
   for (const image of plannedImages) {
-    addItem(image.bytes, `图片 ${image.id} 过大，无法放入小于 2 GB 的备份分卷。`, (part) => part.imageIds.push(image.id))
+    addItem(image.bytes, t('dataTransfer.imageExceeds2GbPart', { imageId: image.id }), (part) => part.imageIds.push(image.id))
   }
   return parts
 }

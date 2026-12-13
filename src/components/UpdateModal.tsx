@@ -6,20 +6,21 @@ import { PULL_THRESHOLD, usePullUpToLoad } from '../hooks/usePullUpToLoad'
 import { checkForUpdates, ignoreReleaseVersion, loadOlderReleases, setUpdateModalOpen, useReleaseUpdates } from '../hooks/useReleaseUpdates'
 import { formatUpdateProgress } from '../lib/clientUpdate'
 import { isTauri, openExternal } from '../lib/platform'
-import { compareVersions, MANUAL_CHECK_MIN_INTERVAL_MS, RELEASES_PAGE_URL, shouldShowUpdate, stripReleaseHeading } from '../lib/releaseUpdates'
+import { compareVersions, extractReleaseNotes, MANUAL_CHECK_MIN_INTERVAL_MS, RELEASES_PAGE_URL, shouldShowUpdate } from '../lib/releaseUpdates'
 import { useStore } from '../store'
 import MarkdownRenderer from './MarkdownRenderer'
 import { CloseIcon, ExternalLinkIcon } from './icons'
-import { getLanguage, t } from '../lib/i18n'
+import { t, translateMessage, useLanguage, type Language } from '../lib/i18n'
 
-function formatReleaseDate(value: string) {
+function formatReleaseDate(value: string, language: Language) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString(getLanguage(), { year: 'numeric', month: '2-digit', day: '2-digit' })
+  return date.toLocaleDateString(language, { year: 'numeric', month: '2-digit', day: '2-digit' })
 }
 
 // 下载进度更新频繁，按钮单独订阅 store，避免整个弹窗随之重渲染
 function ClientUpdateButton({ version }: { version: string }) {
+  useLanguage()
   const status = useClientUpdate((s) => s.status)
   const progress = useClientUpdate((s) => s.progress)
 
@@ -53,6 +54,7 @@ function ClientUpdateButton({ version }: { version: string }) {
 }
 
 function UpdateModalContent() {
+  const language = useLanguage()
   const releases = useReleaseUpdates((s) => s.releases)
   const hasMore = useReleaseUpdates((s) => s.hasMore)
   const ignoredVersion = useReleaseUpdates((s) => s.ignoredVersion)
@@ -102,17 +104,19 @@ function UpdateModalContent() {
     if (el && item) el.scrollTo({ top: item.offsetTop - 12, behavior: 'smooth' })
   }, [releases.length])
 
+  const displayError = error ? translateMessage(error) : ''
+  const displayCheckError = checkError ? translateMessage(checkError) : ''
   const hasUpdate = Boolean(latest && compareVersions(latest.version, __APP_VERSION__) > 0)
   const showClientUpdate = isTauri && hasUpdate
   // 没有版本列表时正文已显示加载中或失败详情，标题下只给简短状态，不重复
   const status = !releases.length
-    ? !loading && (error || checkError)
+    ? !loading && (displayError || displayCheckError)
       ? { label: t('updateModal.checkFailed'), text: 'text-tone-red', dot: 'bg-red-500 ring-red-500/20' }
       : { label: t('updateModal.currentVersion'), text: 'text-fg-muted', dot: 'bg-gray-300 ring-gray-300/25 dark:bg-gray-600 dark:ring-gray-600/30' }
     : hasUpdate
       ? { label: t('updateModal.newVersionAvailable'), text: 'font-medium text-tone-blue', dot: 'bg-blue-500 ring-blue-500/20' }
-      : checkError
-        ? { label: t('updateModal.updateCheckFailed', { checkError }), text: 'text-tone-red', dot: 'bg-red-500 ring-red-500/20' }
+      : displayCheckError
+        ? { label: t('updateModal.updateCheckFailed', { checkError: displayCheckError }), text: 'text-tone-red', dot: 'bg-red-500 ring-red-500/20' }
         : { label: t('updateModal.youReRunningTheLatestVersion'), text: 'text-fg-muted', dot: 'bg-emerald-500 ring-emerald-500/20' }
   const pullText = loading
     ? t('common.loading')
@@ -176,9 +180,9 @@ function UpdateModalContent() {
           >
             {releases.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-fg-muted">
-                {loading ? t('updateModal.loadingVersions') : error ? (
+                {loading ? t('updateModal.loadingVersions') : displayError ? (
                   <>
-                    <span>{t('updateModal.couldNotLoadVersions')}{error}</span>
+                    <span>{t('updateModal.couldNotLoadVersions')}{displayError}</span>
                     <button type="button" onClick={() => void run(() => checkForUpdates(MANUAL_CHECK_MIN_INTERVAL_MS))} className="text-blue-500 hover:underline">{t('common.retry')}</button>
                   </>
                 ) : t('updateModal.noVersionInformation')}
@@ -197,19 +201,19 @@ function UpdateModalContent() {
                         <h4 className="text-sm font-bold text-fg">{release.tag}</h4>
                         {idx === 0 && cmp > 0 && <span className="text-xs font-medium text-tone-blue">{t('updateModal.latest')}</span>}
                         {cmp === 0 && <span className="text-xs text-fg-faint">{t('updateModal.currentVersion')}</span>}
-                        <span className="ml-auto text-xs text-fg-faint">{formatReleaseDate(release.publishedAt)}</span>
+                        <span className="ml-auto text-xs text-fg-faint">{formatReleaseDate(release.publishedAt, language)}</span>
                       </div>
                       <div data-selectable-text className="text-sm leading-relaxed text-fg-body">
-                        <MarkdownRenderer content={stripReleaseHeading(release.body, release.version).trim() || t('updateModal.noReleaseNotes')} />
+                        <MarkdownRenderer content={extractReleaseNotes(release.body, release.version, language).trim() || t('updateModal.noReleaseNotes')} />
                       </div>
                     </section>
                   )
                 })}
                 {/* 随列表一起被拉起，松手后一起落回 */}
                 <div className={`flex items-center justify-center gap-2 pb-2 text-xs transition-colors ${armed && hasMore && !loading ? 'text-tone-blue' : 'text-fg-faint'}`}>
-                  {error && !loading ? (
+                  {displayError && !loading ? (
                     <>
-                      <span>{t('updateModal.couldNotLoad')}{error}</span>
+                      <span>{t('updateModal.couldNotLoad')}{displayError}</span>
                       <button type="button" onClick={loadMore} className="text-blue-500 hover:underline">{t('common.retry')}</button>
                     </>
                   ) : (

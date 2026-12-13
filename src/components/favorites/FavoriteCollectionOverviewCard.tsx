@@ -6,7 +6,7 @@ import { useSwipeSelect } from '../../hooks/useSwipeSelect'
 import { TooltipButton as FavoriteActionButton } from '../TooltipButton'
 import { CheckIcon, CloseIcon, EditIcon, FavoriteIcon, FolderIcon, TrashIcon } from '../icons'
 import type { CollectionCard } from './favoriteUtils'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 function CoverThumbnail({ task }: { task?: TaskRecord }) {
   const [src, setSrc] = useState('')
@@ -74,6 +74,7 @@ export function FavoriteCollectionOverviewCard({
   onToggleSelection: () => void
   suppressClickUntilRef: { current: number }
 }) {
+  useLanguage()
   const swipe = useSwipeSelect<HTMLElement>({
     isSelected,
     shouldIgnoreTarget: (target) => target instanceof Element && Boolean(target.closest('button, a, input, textarea, select')),

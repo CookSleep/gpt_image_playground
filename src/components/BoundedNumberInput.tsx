@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 import ViewportTooltip from './ViewportTooltip'
 
 export interface BoundedNumberInputProps {
@@ -29,6 +29,7 @@ export function BoundedNumberInput({
   getWarning,
   onCommit,
 }: BoundedNumberInputProps) {
+  useLanguage()
   const [draft, setDraft] = useState<string | null>(null)
   const [focused, setFocused] = useState(false)
   const [atLimit, setAtLimit] = useState(false)

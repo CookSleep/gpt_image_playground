@@ -17,7 +17,7 @@ import HelpModal from './HelpModal'
 import HistoryModal from './HistoryModal'
 import { useFavoriteCollectionTitle } from './FavoriteCollections'
 import { CloudSyncIcon, DesktopDownloadIcon, EditIcon, HelpCircleIcon, HistoryIcon, InstallIcon, SettingsIcon } from './icons'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>
@@ -34,6 +34,7 @@ function isInstalledPwa() {
 }
 
 export default function Header() {
+  useLanguage()
   const appMode = useStore((s) => s.appMode)
   const setAppMode = useStore((s) => s.setAppMode)
   const setShowSettings = useStore((s) => s.setShowSettings)
@@ -224,7 +225,7 @@ export default function Header() {
                   wrapperClassName="absolute -right-1 -top-1 translate-x-full -translate-y-1/4 inline-flex"
                   className="px-1 py-0.5 rounded-[4px] border border-red-500/30 text-[9px] font-black btn-danger transition-all animate-fade-in leading-none shadow-sm before:absolute before:left-0 before:-right-[9px] before:-inset-y-[9px] before:content-['']"
                 >
-                  {t('header.new')}
+                  NEW
                 </TooltipButton>
               )}
             </h1>

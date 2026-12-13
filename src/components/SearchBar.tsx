@@ -5,9 +5,10 @@ import { isPrivacyHiddenTask } from '../lib/privacyMode'
 import { ChevronLeftIcon, CollectionManageIcon, FavoriteIcon, SearchIcon, TrashIcon } from './icons'
 import Select from './Select'
 import { TooltipButton } from './TooltipButton'
-import { t } from '../lib/i18n'
+import { t, useLanguage } from '../lib/i18n'
 
 export default function SearchBar() {
+  useLanguage()
   const rootRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const searchQuery = useStore((s) => s.searchQuery)
@@ -121,7 +122,7 @@ export default function SearchBar() {
         )}
         {!inCollectionOverview && (
           <>
-            <div className="relative w-[88px]">
+            <div className="relative w-[116px]">
               <Select
                 value={filterStatus}
                 onChange={handleStatusChange}
@@ -136,7 +137,7 @@ export default function SearchBar() {
             </div>
             {isFailedFilter && (
               <TooltipButton
-                tooltip={failedCount > 0 ? t('searchBar.clearFailedTasks', { failedCount }) : t('searchBar.noFailedTasks')}
+                tooltip={failedCount > 0 ? t('searchBar.clearFailedTasks', { count: failedCount }) : t('searchBar.noFailedTasks')}
                 onClick={handleClearFailed}
                 disabled={failedCount === 0}
                 className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-transparent bg-fill text-fg-faint transition-all hover:bg-fill-hover hover:text-fg-secondary focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-fill disabled:hover:text-fg-faint"

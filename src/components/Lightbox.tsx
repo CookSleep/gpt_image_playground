@@ -12,7 +12,7 @@ import { getInputImageProfile, getImageEditSupport } from '../domain/image'
 import { CommentPin } from './CommentMarks'
 import MarkupOverlay from './input/markupOverlay'
 import { CloseIcon, EditIcon, RefreshIcon } from './icons'
-import { t } from '../lib/i18n'
+import { t, translateError, useLanguage } from '../lib/i18n'
 
 const MIN_SCALE = 1
 const MAX_SCALE = 10
@@ -29,6 +29,7 @@ function clamp(v: number, min: number, max: number) {
 }
 
 export default function Lightbox() {
+  useLanguage()
   const lightboxImageId = useStore((s) => s.lightboxImageId)
   const lightboxImageList = useStore((s) => s.lightboxImageList)
   const setLightboxImageId = useStore((s) => s.setLightboxImageId)
@@ -196,7 +197,7 @@ export default function Lightbox() {
       setLightboxImageId(image.id, nextList, lightboxCommentPrompt, lightboxMarkupIds, lightboxContext)
       showToast(t('lightbox.referenceImageReplaced'), 'success')
     } catch (err) {
-      showToast(t('lightbox.couldNotReplaceReferenceImage', { detail: err instanceof Error ? err.message : String(err) }), 'error')
+      showToast(t('lightbox.couldNotReplaceReferenceImage', { detail: translateError(err) }), 'error')
     }
   }, [lightboxCommentPrompt, lightboxImageList, lightboxMarkupIds, lightboxContext, replaceInputImage, setLightboxImageId, showToast])
 

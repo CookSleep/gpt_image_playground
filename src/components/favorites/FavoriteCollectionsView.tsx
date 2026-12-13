@@ -7,9 +7,10 @@ import { FavoriteIcon } from '../icons'
 import { FavoriteCollectionOverviewCard } from './FavoriteCollectionOverviewCard'
 import { getCollectionTasks, getLatestCoverTask, type CollectionCard } from './favoriteUtils'
 import { useFavoriteCollectionActions } from './useFavoriteCollectionActions'
-import { t } from '../../lib/i18n'
+import { t, useLanguage } from '../../lib/i18n'
 
 export function FavoriteCollectionsView() {
+  const language = useLanguage()
   const tasks = useStore((s) => s.tasks)
   const collections = useStore((s) => s.favoriteCollections)
   const defaultFavoriteCollectionId = useStore((s) => s.defaultFavoriteCollectionId)
@@ -43,7 +44,7 @@ export function FavoriteCollectionsView() {
         tasks: getCollectionTasks(collection.id, tasks, defaultFavoriteCollectionId),
       })),
     ]
-  }, [allCollections, collections, defaultFavoriteCollectionId, tasks])
+  }, [allCollections, collections, defaultFavoriteCollectionId, language, tasks])
 
   const filteredCards = useMemo(() => {
     if (!searchQuery.trim()) return cards

@@ -5,7 +5,7 @@ import { compareVersions, LICENSE_URL, MANUAL_CHECK_MIN_INTERVAL_MS } from '../.
 import { useStore } from '../../store'
 import { ChevronRightIcon, ExternalLinkIcon, GithubIcon, HeartIcon, HistoryIcon, RefreshIcon } from '../icons'
 import ViewportTooltip from '../ViewportTooltip'
-import { t } from '../../lib/i18n'
+import { t, translateError, translateMessage, useLanguage } from '../../lib/i18n'
 
 interface AboutRowProps {
   icon: ReactNode
@@ -64,6 +64,7 @@ const CHEVRON = <ChevronRightIcon className="h-4 w-4 shrink-0 text-fg-faint" />
 const EXTERNAL = <ExternalLinkIcon className="h-4 w-4 shrink-0 text-fg-faint" />
 
 export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLicenses: () => void }) {
+  useLanguage()
   const showToast = useStore((s) => s.showToast)
   const latest = useReleaseUpdates((s) => s.releases[0])
   const checkError = useReleaseUpdates((s) => s.checkError)
@@ -78,7 +79,7 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
       if (next && compareVersions(next.version, __APP_VERSION__) > 0) setUpdateModalOpen(true)
       else showToast(t('aboutSettingsTab.youReUpToDate'), 'success')
     } catch (err) {
-      showToast(t('aboutSettingsTab.couldNotCheckForUpdates', { detail: err instanceof Error ? err.message : String(err) }), 'error')
+      showToast(t('aboutSettingsTab.couldNotCheckForUpdates', { detail: translateError(err) }), 'error')
     } finally {
       setChecking(false)
     }
@@ -185,7 +186,7 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
           <AboutRow
             icon={<RefreshIcon className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`} />}
             title={t('aboutSettingsTab.checkForUpdates')}
-            subtitle={checkError && !checking ? checkError : t('aboutSettingsTab.currentVersionV', { value: __APP_VERSION__ })}
+            subtitle={checkError && !checking ? translateMessage(checkError) : t('aboutSettingsTab.currentVersionV', { value: __APP_VERSION__ })}
             onClick={() => void handleCheck()}
             disabled={checking}
             right={checkStatus}
