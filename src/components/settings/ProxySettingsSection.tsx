@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { getCachedProxySetting, getProxySetting, setProxySetting, type ProxyMode, type ProxySetting } from '../../lib/networkProxy'
 import { PasswordInput } from '../PasswordInput'
 import Select from '../Select'
-import { SETTING_INPUT_CLASS, SETTING_SELECT_SM_CLASS } from './settingFields'
+import { SETTING_INPUT_CLASS, SETTING_SELECT_SM_CLASS, SETTING_SELECT_WRAPPER_CLASS } from './settingFields'
 import { t, useLanguage } from '../../lib/i18n'
 
 /** 仅客户端：API 请求和应用内更新使用的网络代理 */
@@ -64,9 +64,10 @@ export default function ProxySettingsSection() {
       <h4 className="text-sm font-bold text-fg">{t('proxySettingsSection.network')}</h4>
       <div className="block">
         <div className="mb-1 flex items-center justify-between gap-3">
-          <span className="block text-sm text-fg-secondary">{t('proxySettingsSection.networkProxy')}</span>
-          <div className="w-44 shrink-0">
+          <span className="block min-w-0 text-sm text-fg-secondary">{t('proxySettingsSection.networkProxy')}</span>
+          <div className={SETTING_SELECT_WRAPPER_CLASS}>
             <Select
+              fitOptions
               value={mode}
               onChange={handleModeChange}
               disabled={!saved}

@@ -29,6 +29,7 @@ import {
   SETTING_INPUT_CLASS,
   SETTING_NUMBER_SM_CLASS,
   SETTING_SELECT_SM_CLASS,
+  SETTING_SELECT_WRAPPER_CLASS,
   SettingRow,
 } from './settingFields'
 import { t, useLanguage, type Language } from '../../lib/i18n'
@@ -216,8 +217,9 @@ export default function SyncSettingsTab({ onBeforeSync, onReloadSettings }: Sync
         <SettingRow
           label={t('syncSettingsTab.storageProtocol')}
           control={(
-            <div className="w-48 shrink-0">
+            <div className={SETTING_SELECT_WRAPPER_CLASS}>
               <Select
+                fitOptions
                 value={syncConfig.protocol}
                 onChange={(val) => updateConfig({ protocol: val as SyncProtocol })}
                 options={[

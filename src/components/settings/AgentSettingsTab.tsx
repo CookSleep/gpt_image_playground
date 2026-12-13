@@ -16,7 +16,7 @@ import { resolveAgentProfile } from '../../store/settingsSchema'
 import { BoundedNumberInput } from '../BoundedNumberInput'
 import Select from '../Select'
 import { Switch } from '../Switch'
-import { SETTING_NUMBER_SM_CLASS, SETTING_SELECT_SM_CLASS, SettingRow } from './settingFields'
+import { SETTING_NUMBER_SM_CLASS, SETTING_SELECT_SM_CLASS, SETTING_SELECT_WRAPPER_CLASS, SettingRow } from './settingFields'
 import { i18n, t, useLanguage } from '../../lib/i18n'
 
 interface AgentSettingsTabProps {
@@ -89,8 +89,9 @@ export default function AgentSettingsTab({
       <SettingRow
         label={t('agentSettingsTab.useSeparateApiConfigurations')}
         control={(
-          <div className="w-28 shrink-0">
+          <div className={SETTING_SELECT_WRAPPER_CLASS}>
             <Select
+              fitOptions
               value={draft.agentApiConfigMode}
               disabled={isPresetAgentFieldLocked('apiConfigMode')}
               onChange={(value) => updateAgentApiConfigMode(value as AgentApiConfigMode)}
@@ -126,9 +127,10 @@ export default function AgentSettingsTab({
           <SettingRow
             label={t('agentSettingsTab.textModelApiConfiguration')}
             control={(
-              <div className="w-48 shrink-0">
+              <div className={SETTING_SELECT_WRAPPER_CLASS}>
                 {agentTextProfileOptions.length > 0 ? (
                   <Select
+                    fitOptions
                     value={selectedAgentTextProfile?.id ?? t('agentSettingsTab.selectAConfiguration')}
                     disabled={isPresetAgentFieldLocked('textProfileId')}
                     onChange={(value) => commitSettings({ ...draft, agentTextProfileId: String(value) })}
@@ -137,7 +139,7 @@ export default function AgentSettingsTab({
                     className={SETTING_SELECT_SM_CLASS}
                   />
                 ) : (
-                  <div className="w-full rounded-xl border border-transparent bg-fill px-3 py-1.5 text-center text-xs text-fg-body transition-all duration-200">
+                  <div className="w-full truncate whitespace-nowrap rounded-xl border border-transparent bg-fill px-3 py-1.5 text-center text-xs text-fg-body transition-all duration-200">
                     {t('agentSettingsTab.noConfigurationsAvailable')}
                   </div>
                 )}
@@ -152,9 +154,10 @@ export default function AgentSettingsTab({
             <SettingRow
               label={t('agentSettingsTab.imageModelApiConfiguration')}
               control={(
-                <div className="w-48 shrink-0">
+                <div className={SETTING_SELECT_WRAPPER_CLASS}>
                   {agentImageProfileOptions.length > 0 ? (
                     <Select
+                      fitOptions
                       value={selectedAgentImageProfile?.id ?? t('agentSettingsTab.selectAConfiguration')}
                       disabled={isPresetAgentFieldLocked('imageProfileId')}
                       onChange={(value) => commitSettings({ ...draft, agentImageProfileId: String(value) })}
@@ -163,7 +166,7 @@ export default function AgentSettingsTab({
                       className={SETTING_SELECT_SM_CLASS}
                     />
                   ) : (
-                    <div className="w-full rounded-xl border border-transparent bg-fill px-3 py-1.5 text-center text-xs text-fg-body transition-all duration-200">
+                    <div className="w-full truncate whitespace-nowrap rounded-xl border border-transparent bg-fill px-3 py-1.5 text-center text-xs text-fg-body transition-all duration-200">
                       {t('agentSettingsTab.noConfigurationsAvailable')}
                     </div>
                   )}

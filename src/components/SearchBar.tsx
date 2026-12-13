@@ -122,8 +122,9 @@ export default function SearchBar() {
         )}
         {!inCollectionOverview && (
           <>
-            <div className="relative w-[116px]">
+            <div className="relative w-max min-w-[5.25rem] max-w-[9rem] shrink-0">
               <Select
+                fitOptions
                 value={filterStatus}
                 onChange={handleStatusChange}
                 options={[

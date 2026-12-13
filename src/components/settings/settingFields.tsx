@@ -6,6 +6,8 @@ export const SETTING_NUMBER_SM_CLASS = 'input-field w-full px-3 py-1.5 text-xs d
 
 export const SETTING_SELECT_SM_CLASS = 'w-full rounded-xl border border-transparent bg-fill px-3 py-1.5 text-xs text-fg-body outline-none transition-all duration-200 hover:bg-fill-hover'
 
+export const SETTING_SELECT_WRAPPER_CLASS = 'w-max min-w-24 max-w-[65%] sm:max-w-56 shrink-0'
+
 export const SETTING_SELECT_MD_CLASS = 'input-field w-full px-3 py-2.5 text-sm transition-all duration-200 hover:bg-fill-hover'
 
 export const SETTING_ACTION_BUTTON_CLASS = 'btn-secondary shrink-0 rounded-xl px-3 py-1.5 text-xs font-medium text-fg-body hover:text-fg disabled:cursor-not-allowed disabled:opacity-50'
@@ -31,7 +33,7 @@ export function SettingRow({ label, description, control, className }: SettingRo
   return (
     <div className={className ?? 'block'}>
       <div className="mb-1 flex items-center justify-between gap-3">
-        <span className="block text-sm text-fg-secondary">{label}</span>
+        <span className="block min-w-0 text-sm text-fg-secondary">{label}</span>
         {control}
       </div>
       {description && (

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { FontMode } from '../../types'
 import { buildFontStack, getFontLabel, resolveFont, resolveSlotFont, type FontSlot, type ResolvedFont } from '../../lib/fonts'
 import Select from '../Select'
-import { SETTING_SELECT_SM_CLASS } from './settingFields'
+import { SETTING_SELECT_SM_CLASS, SETTING_SELECT_WRAPPER_CLASS } from './settingFields'
 import { t, useLanguage } from '../../lib/i18n'
 
 interface FontSettingFieldProps {
@@ -87,9 +87,10 @@ export default function FontSettingField({ slot, label, description, mode, name,
   return (
     <div className="block">
       <div className="mb-1 flex items-center justify-between gap-3">
-        <span className="block text-sm text-fg-secondary">{label}</span>
-        <div className="w-40 shrink-0">
+        <span className="block min-w-0 text-sm text-fg-secondary">{label}</span>
+        <div className={SETTING_SELECT_WRAPPER_CLASS}>
           <Select
+            fitOptions
             value={mode !== 'custom' && mode === deployFont.source ? 'default' : mode}
             onChange={(val) => onChange(val as FontMode, name)}
             options={[

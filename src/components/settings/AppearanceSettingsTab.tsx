@@ -2,7 +2,7 @@ import type { AppSettings, LanguageMode } from '../../types'
 import { t, useLanguage } from '../../lib/i18n'
 import Select from '../Select'
 import FontSettingField from './FontSettingField'
-import { SETTING_SELECT_SM_CLASS, SettingRow } from './settingFields'
+import { SETTING_SELECT_SM_CLASS, SETTING_SELECT_WRAPPER_CLASS, SettingRow } from './settingFields'
 
 interface AppearanceSettingsTabProps {
   draft: AppSettings
@@ -19,8 +19,9 @@ export default function AppearanceSettingsTab({ draft, commitSettings }: Appeara
         <SettingRow
           label={t('appearanceSettingsTab.interfaceLanguage')}
           control={(
-            <div className="w-40 shrink-0">
+            <div className={SETTING_SELECT_WRAPPER_CLASS}>
               <Select
+                fitOptions
                 value={draft.language}
                 onChange={(val) => commitSettings({ ...draft, language: val as LanguageMode })}
                 options={[
@@ -40,8 +41,9 @@ export default function AppearanceSettingsTab({ draft, commitSettings }: Appeara
         <SettingRow
           label={t('appearanceSettingsTab.colorMode')}
           control={(
-            <div className="w-40 shrink-0">
+            <div className={SETTING_SELECT_WRAPPER_CLASS}>
               <Select
+                fitOptions
                 value={draft.colorMode}
                 onChange={(val) => commitSettings({ ...draft, colorMode: val as AppSettings['colorMode'] })}
                 options={[

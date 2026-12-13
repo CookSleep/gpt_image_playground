@@ -101,4 +101,41 @@ describe('Select', () => {
     act(() => { disabledOption.dispatchEvent(new Event('touchcancel', { bubbles: true })) })
     expect(document.body.querySelector('.fixed.pointer-events-none')).toBeNull()
   })
+
+  it('开启 fitOptions 时通过隐藏 data-sizer 占位元素自适应宽度且不污染触发器文本', () => {
+    const onChange = vi.fn()
+    act(() => root.render(
+      <Select
+        fitOptions
+        value="short"
+        onChange={onChange}
+        options={[
+          { value: 'short', label: '短选项' },
+          { value: 'long', label: '一个明显更长的自适应选项文案' },
+        ]}
+      />,
+    ))
+
+    const trigger = container.querySelector<HTMLElement>('.cursor-pointer')!
+    expect(trigger.textContent).toBe('短选项')
+    expect(trigger.className).toContain('gap-2')
+
+    const sizers = Array.from(trigger.querySelectorAll<HTMLElement>('[data-sizer]'))
+    expect(sizers.map((el) => el.getAttribute('data-sizer'))).toEqual([
+      '短选项',
+      '一个明显更长的自适应选项文案',
+    ])
+    for (const sizer of sizers) {
+      expect(sizer.getAttribute('aria-hidden')).toBe('true')
+      expect(sizer.textContent).toBe('')
+    }
+
+    // 点击展开菜单并选中长选项
+    act(() => { trigger.click() })
+    const longOption = container.querySelector<HTMLElement>('[data-option-value="long"]')!
+    expect(longOption).not.toBeNull()
+    act(() => { longOption.click() })
+    expect(onChange).toHaveBeenCalledWith('long')
+    expect(container.querySelector('[data-option-value="long"]')).toBeNull()
+  })
 })

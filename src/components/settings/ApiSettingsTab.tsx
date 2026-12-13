@@ -22,7 +22,7 @@ import Select from '../Select'
 import { Switch } from '../Switch'
 import ApiProfileList from './ApiProfileList'
 import ModelIdInput from './ModelIdInput'
-import { SETTING_INPUT_CLASS, SETTING_NUMBER_SM_CLASS, SETTING_SELECT_MD_CLASS, SETTING_SELECT_SM_CLASS, SettingRow } from './settingFields'
+import { SETTING_INPUT_CLASS, SETTING_NUMBER_SM_CLASS, SETTING_SELECT_MD_CLASS, SETTING_SELECT_SM_CLASS, SETTING_SELECT_WRAPPER_CLASS, SettingRow } from './settingFields'
 import { i18n, t, translateMessage, useLanguage } from '../../lib/i18n'
 
 const ADD_CUSTOM_PROVIDER_VALUE = ''
@@ -427,8 +427,9 @@ export default function ApiSettingsTab({
         <SettingRow
           label={t('common.reasoningEffort')}
           control={(
-            <div className="w-40 shrink-0">
+            <div className={SETTING_SELECT_WRAPPER_CLASS}>
               <Select
+                fitOptions
                 value={activeProfile.reasoningEffort ?? ''}
                 onChange={(value) => updateActiveProfile({ reasoningEffort: value ? value as ReasoningEffort : undefined }, true)}
                 options={[
@@ -517,8 +518,9 @@ export default function ApiSettingsTab({
             <SettingRow
               label={t('common.svgReasoningEffort')}
               control={(
-                <div className="w-40 shrink-0">
+                <div className={SETTING_SELECT_WRAPPER_CLASS}>
                   <Select
+                    fitOptions
                     value={activeProfile.svgReasoningEffort ?? ''}
                     onChange={(value) => updateActiveProfile({ svgReasoningEffort: value ? value as ReasoningEffort : undefined }, true)}
                     options={[
@@ -557,8 +559,9 @@ export default function ApiSettingsTab({
               className={activeProfile.streamImages ? 'block' : 'block opacity-60'}
               label={t('common.numberOfPreviewImages')}
               control={(
-                <div className="w-40 shrink-0">
+                <div className={SETTING_SELECT_WRAPPER_CLASS}>
                   <Select
+                    fitOptions
                     value={normalizeStreamPartialImages(activeProfile.streamPartialImages)}
                     onChange={(value) => updateActiveProfile({ streamPartialImages: normalizeStreamPartialImages(value) }, true)}
                     disabled={!activeProfile.streamImages || activeProfileLocked}
@@ -587,8 +590,9 @@ export default function ApiSettingsTab({
       <SettingRow
         label={t('common.transparentBackgroundMethod')}
         control={(
-          <div className="w-40 shrink-0">
+          <div className={SETTING_SELECT_WRAPPER_CLASS}>
             <Select
+              fitOptions
               value={resolvedActiveProfile.transparentBackgroundMethod}
               onChange={(value) => updateActiveProfile({ transparentBackgroundMethod: value as ApiProfile['transparentBackgroundMethod'] }, true)}
               options={[

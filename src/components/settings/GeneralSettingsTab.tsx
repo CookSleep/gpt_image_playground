@@ -11,7 +11,7 @@ import { useStore } from '../../store'
 import Select from '../Select'
 import { Switch } from '../Switch'
 import ProxySettingsSection from './ProxySettingsSection'
-import { SETTING_ACTION_BUTTON_CLASS, SETTING_SELECT_SM_CLASS, SettingRow } from './settingFields'
+import { SETTING_ACTION_BUTTON_CLASS, SETTING_SELECT_SM_CLASS, SETTING_SELECT_WRAPPER_CLASS, SettingRow } from './settingFields'
 import ShortcutRecorder from './ShortcutRecorder'
 import { ZIP_DOWNLOAD_ROUTE_OPTIONS } from './ZipDownloadRouteModal'
 import { changeSaveDirWithMigration } from './saveDirMigration'
@@ -113,8 +113,9 @@ export default function GeneralSettingsTab({
           className="hidden sm:block"
           label={t('generalSettingsTab.submitTasksWith')}
           control={(
-            <div className="w-44 shrink-0">
+            <div className={SETTING_SELECT_WRAPPER_CLASS}>
               <Select
+                fitOptions
                 value={draft.enterSubmit ? 'enter' : 'ctrl-enter'}
                 onChange={(val) => commitSettings({ ...draft, enterSubmit: val === 'enter' })}
                 options={[
@@ -131,8 +132,9 @@ export default function GeneralSettingsTab({
           className="sm:hidden"
           label={t('generalSettingsTab.submitTasksWith')}
           control={(
-            <div className="w-44 shrink-0">
+            <div className={SETTING_SELECT_WRAPPER_CLASS}>
               <Select
+                fitOptions
                 value={draft.enterSubmit ? 'enter' : 'button'}
                 onChange={(val) => commitSettings({ ...draft, enterSubmit: val === 'enter' })}
                 options={[
@@ -181,8 +183,9 @@ export default function GeneralSettingsTab({
         <SettingRow
           label={t('generalSettingsTab.referenceImageEditor')}
           control={(
-            <div className="w-44 shrink-0">
+            <div className={SETTING_SELECT_WRAPPER_CLASS}>
               <Select
+                fitOptions
                 value={draft.referenceImageEditAction}
                 onChange={(val) => commitSettings({ ...draft, referenceImageEditAction: val as AppSettings['referenceImageEditAction'] })}
                 options={[
@@ -235,8 +238,9 @@ export default function GeneralSettingsTab({
         <SettingRow
           label={t('generalSettingsTab.retryBehavior')}
           control={(
-            <div className="w-44 shrink-0">
+            <div className={SETTING_SELECT_WRAPPER_CLASS}>
               <Select
+                fitOptions
                 value={draft.retryMode}
                 onChange={(val) => commitSettings({ ...draft, retryMode: val as AppSettings['retryMode'] })}
                 options={[
@@ -297,8 +301,9 @@ export default function GeneralSettingsTab({
             <SettingRow
               label={t('generalSettingsTab.fileSaveLocation')}
               control={(
-                <div className="w-44 shrink-0">
+                <div className={SETTING_SELECT_WRAPPER_CLASS}>
                   <Select
+                    fitOptions
                     value={draft.saveLocationMode}
                     onChange={(val) => {
                       markSaveLocationAsked()

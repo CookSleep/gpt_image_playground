@@ -38,9 +38,11 @@ interface SelectProps {
   prefix?: ReactNode
   /** 追加到下拉菜单的类名，如 min-w-max 让菜单宽于触发器 */
   menuClassName?: string
+  /** 按全部选项中最长文本自适应触发器宽度 */
+  fitOptions?: boolean
 }
 
-export default function Select({ value, onChange, onReorder, options, disabled, className, onOpenChange, showValueTooltips = false, prefix, menuClassName }: SelectProps) {
+export default function Select({ value, onChange, onReorder, options, disabled, className, onOpenChange, showValueTooltips = false, prefix, menuClassName, fitOptions = false }: SelectProps) {
   useLanguage()
   const [isOpen, setIsOpen] = useState(false)
   const [menuMaxHeight, setMenuMaxHeight] = useState(DEFAULT_DROPDOWN_MAX_HEIGHT)
@@ -126,11 +128,28 @@ export default function Select({ value, onChange, onReorder, options, disabled, 
           handleToggle(e)
           triggerTooltip.dismiss()
         }}
-        className={`flex items-center justify-between gap-1 w-full cursor-pointer select-none ${className ?? ''} ${
+        className={`flex items-center justify-between ${fitOptions ? 'gap-2' : 'gap-1'} w-full cursor-pointer select-none ${className ?? ''} ${
           disabled ? '!opacity-50 !cursor-not-allowed !bg-gray-100/50 dark:!bg-white/[0.05]' : ''
         }`}
       >
-        <span className="truncate">{prefix}<span style={selectedOption?.style}>{selectedOption?.label ?? value}</span></span>
+        {fitOptions ? (
+          <div className="grid min-w-0 flex-1 items-center">
+            <span className="col-start-1 row-start-1 truncate">
+              {prefix}<span style={selectedOption?.style}>{selectedOption?.label ?? value}</span>
+            </span>
+            {options.map((option) => (
+              <div
+                key={String(option.value)}
+                aria-hidden="true"
+                style={option.style}
+                data-sizer={option.label}
+                className="pointer-events-none invisible col-start-1 row-start-1 h-0 overflow-hidden whitespace-nowrap after:content-[attr(data-sizer)]"
+              />
+            ))}
+          </div>
+        ) : (
+          <span className="truncate">{prefix}<span style={selectedOption?.style}>{selectedOption?.label ?? value}</span></span>
+        )}
         <ChevronDownIcon className={`w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
         {showValueTooltips && (
           <ViewportTooltip visible={triggerTooltip.visible} className="max-w-[300px] break-words whitespace-pre-wrap">
