@@ -53,7 +53,8 @@ async function renderImages(overrides: Partial<TaskRecord>) {
     createdAt: 0, finishedAt: 1, elapsed: 1,
     ...overrides,
   }
-  useStore.setState({ tasks: [task], detailTaskId: task.id })
+  useStore.setState({ tasks: [task] })
+  useStore.getState().setDetailTaskId(task.id)
   await act(async () => root.render(<>
     <section data-testid="card"><TaskCard task={task} onReuse={() => {}} onEditOutputs={() => {}} onDelete={() => {}} onClick={() => {}} /></section>
     <section data-testid="detail"><DetailModal /></section>
@@ -70,16 +71,24 @@ async function renderImages(overrides: Partial<TaskRecord>) {
   }
 }
 
-it('全屏预览按打开时筛选后的图库顺序跨任务切换结果图', async () => {
+it('图库详情按筛选顺序跨任务切换结果，全屏从同一张图开始', async () => {
   const older: TaskRecord = {
-    id: 'older', prompt: 'landscape', params: DEFAULT_PARAMS, inputImageIds: [],
+    id: 'older', prompt: 'landscape older batch', params: DEFAULT_PARAMS, inputImageIds: [],
     outputImages: ['image-a'], status: 'done', error: null,
     createdAt: 1, finishedAt: 2, elapsed: 1,
   }
-  const newer = { ...older, id: 'newer', createdAt: 3, outputImages: ['image-a', 'image-late'] }
+  const newer = {
+    ...older, id: 'newer', prompt: 'landscape newer batch', createdAt: 3, outputImages: ['image-a', 'image-late'],
+    revisedPromptByImage: { 'image-a': 'first image revision', 'image-late': 'last image revision' },
+    remoteOutputs: [{ requestIndex: 1, url: 'https://images.example.com/batch.png', downloadError: 'HTTP 404' }],
+    outputErrors: [{ requestIndex: 2, error: '生成失败' }],
+  }
   const filtered = { ...older, id: 'filtered', prompt: 'portrait', createdAt: 2, outputImages: ['image-b'] }
   const hidden = { ...older, id: 'hidden', createdAt: 4, outputImages: ['image-b'] }
-  const remoteOnly = { ...older, id: 'remote-only', outputImages: [], remoteOutputs: [{ requestIndex: 0, url: 'https://images.example.com/result.png' }] }
+  const remoteOnly = {
+    ...older, id: 'remote-only', prompt: 'landscape remote batch', createdAt: 0, outputImages: [],
+    remoteOutputs: [{ requestIndex: 0, url: 'https://images.example.com/result.png' }],
+  }
   el.id = 'app-layer'
   const dialogs = document.createElement('div')
   dialogs.id = 'app-dialogs'
@@ -88,7 +97,8 @@ it('全屏预览按打开时筛选后的图库顺序跨任务切换结果图', a
     observe() {}
     disconnect() {}
   })
-  vi.mocked(ensureImageCached).mockResolvedValueOnce('data:image/png;base64,bGF0ZQ==')
+  let resolveLateImage!: (src: string) => void
+  vi.mocked(ensureImageCached).mockReturnValue(new Promise((resolve) => { resolveLateImage = resolve }))
 
   const initial = useStore.getState()
   const privacyMode = createPrivacyModeState({ ...initial, tasks: [] }, 0)
@@ -111,7 +121,63 @@ it('全屏预览按打开时筛选后的图库顺序跨任务切换结果图', a
     const card = el.querySelector<HTMLElement>('[data-task-id="older"] .gallery-card')!
     await act(async () => card.click())
     await act(async () => { await applySync(hidden.id) })
-    await act(async () => dialogs.querySelector<HTMLImageElement>('.modal-panel img[data-image-id="image-a"]')!.click())
+
+    const detail = dialogs.querySelector('.modal-panel')!
+    const detailPosition = detail.querySelector('output')!
+    const detailShell = detail.parentElement!
+    const detailPrevious = detailShell.querySelector<HTMLButtonElement>('[aria-keyshortcuts="ArrowLeft"]')!
+    const detailNext = detailShell.querySelector<HTMLButtonElement>('[aria-keyshortcuts="ArrowRight"]')!
+    expect(detailPosition.textContent).toBe('5 / 6')
+    expect(detailShell.querySelectorAll('[aria-keyshortcuts]')).toHaveLength(2)
+    expect(detailPrevious.parentElement).toBe(detailShell)
+    expect(detailNext.parentElement).toBe(detailShell)
+    expect(detail.textContent).toContain('landscape older batch')
+
+    await act(async () => detailPrevious.click())
+    expect(detailPosition.textContent).toBe('4 / 6')
+    expect(detail.querySelector('img[data-image-id]')).toBeNull()
+    expect(detail.textContent).toContain('landscape newer batch')
+    expect(detail.textContent).toContain('last image revision')
+
+    const editable = document.createElement('input')
+    detail.append(editable)
+    await act(async () => editable.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })))
+    editable.remove()
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true })))
+    const topDialog = document.createElement('div')
+    dialogs.append(topDialog)
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' })))
+    topDialog.remove()
+    expect(detailPosition.textContent).toBe('4 / 6')
+
+    await act(async () => resolveLateImage('data:image/png;base64,bGF0ZQ=='))
+    await act(async () => detail.querySelector<HTMLImageElement>('img[data-image-id="image-late"]')!.click())
+    expect(el.querySelector('[data-lightbox-root] output')?.textContent).toBe('第 2 张，共 3 张')
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })))
+    expect(el.querySelector('[data-lightbox-root] output')?.textContent).toBe('第 3 张，共 3 张')
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect(detailPosition.textContent).toBe('4 / 6')
+    expect(dialogs.contains(detail)).toBe(true)
+
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' })))
+    expect(detailPosition.textContent).toBe('3 / 6')
+    expect(detail.textContent).toContain('第 3 张生成失败')
+    await act(async () => detailPrevious.click())
+    expect(detailPosition.textContent).toBe('2 / 6')
+    expect(detail.textContent).toContain('HTTP 404')
+    await act(async () => detailPrevious.click())
+    expect(detailPosition.textContent).toBe('1 / 6')
+    expect(detail.textContent).toContain('first image revision')
+
+    await act(async () => detailPrevious.click())
+    expect(detailPosition.textContent).toBe('6 / 6')
+    expect(detail.textContent).toContain('landscape remote batch')
+    await act(async () => detailNext.click())
+    expect(detailPosition.textContent).toBe('1 / 6')
+    await act(async () => detailPrevious.click())
+    await act(async () => detailPrevious.click())
+    expect(detailPosition.textContent).toBe('5 / 6')
+    await act(async () => detail.querySelector<HTMLImageElement>('img[data-image-id="image-a"]')!.click())
 
     const lightbox = el.querySelector('[data-lightbox-root]')!
     const position = lightbox.querySelector('output')!
@@ -137,7 +203,11 @@ it('全屏预览按打开时筛选后的图库顺序跨任务切换结果图', a
     expect(el.querySelector('[data-lightbox-root]')).toBeNull()
     expect(useStore.getState().lightboxImageList).toEqual([])
     expect(useStore.getState().detailTaskId).toBe(older.id)
+
+    await act(async () => useStore.getState().setDetailTaskId(older.id))
+    expect(detailShell.querySelector('[aria-keyshortcuts]')).toBeNull()
   } finally {
+    vi.mocked(ensureImageCached).mockReset()
     await act(async () => {
       useStore.getState().setLightboxImageId(null)
       useStore.getState().setDetailTaskId(null)
@@ -146,6 +216,34 @@ it('全屏预览按打开时筛选后的图库顺序跨任务切换结果图', a
     dialogs.remove()
     vi.unstubAllGlobals()
   }
+})
+
+it('运行中的流式预览仍按任务内的预览槽位切换', async () => {
+  const { task } = await renderImages({ status: 'running', outputImages: [] })
+  const detail = el.querySelector('[data-testid="detail"]')!
+  const src = 'data:image/png;base64,cHJldmlldw=='
+  try {
+    await act(async () => {
+      useStore.setState({ streamPreviewSlots: { [task.id]: { 1: src } } })
+      useStore.getState().setDetailTaskId(task.id, 'gallery')
+    })
+    expect(detail.querySelector('output')?.textContent).toBe('1 / 2')
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })))
+    expect(detail.querySelector('output')?.textContent).toBe('2 / 2')
+    expect(detail.querySelector('img')?.getAttribute('src')).toBe(src)
+  } finally {
+    await act(async () => {
+      useStore.setState({ streamPreviewSlots: {} })
+      useStore.getState().setDetailTaskId(null)
+    })
+  }
+})
+
+it('任务失败时保留报错面板并隐藏结果切换按钮', async () => {
+  await renderImages({ status: 'error', error: '任务请求失败', outputImages: ['image-a', 'image-b'] })
+  const detail = el.querySelector('[data-testid="detail"]')!
+  expect(detail.textContent).toContain('任务请求失败')
+  expect(detail.querySelector('[aria-keyshortcuts]')).toBeNull()
 })
 
 describe('图片结果参数', () => {
@@ -170,7 +268,7 @@ describe('图片结果参数', () => {
     const remoteOutputs = [{ requestIndex: 1, url: 'https://images.example.com/result.png', downloadError: '图片 URL 下载失败：HTTP 404' }]
     const { card } = await renderImages({ remoteOutputs })
     expect(card.textContent).toContain('已生成，部分图片未下载')
-    const next = el.querySelector<HTMLButtonElement>('[data-testid="detail"] button.absolute.right-2')!
+    const next = el.querySelector<HTMLButtonElement>('[data-testid="detail"] button[aria-keyshortcuts="ArrowRight"]')!
     await act(async () => next.click())
     expect(el.querySelector('[data-testid="detail"]')?.textContent).toContain('HTTP 404')
     const partial = await renderImages({ outputImages: [], remoteOutputs, outputErrors: [{ requestIndex: 0, error: '生成失败' }] })
@@ -231,7 +329,7 @@ describe('图片结果参数', () => {
 
   it('切换结果图时详情按当前图片计算，卡片仍对应封面图', async () => {
     const result = await renderImages({ outputImages: ['image-a', 'image-b'], actualParams: { size: '2k' } })
-    const next = el.querySelector<HTMLButtonElement>('[data-testid="detail"] button.absolute.right-2')!
+    const next = el.querySelector<HTMLButtonElement>('[data-testid="detail"] button[aria-keyshortcuts="ArrowRight"]')!
     await act(async () => next.click())
     const img = el.querySelector<HTMLImageElement>('[data-testid="detail"] img[data-image-id="image-b"]')!
     expect(img).toBeTruthy()

@@ -1,10 +1,11 @@
-import { useMemo, useRef } from 'react'
-import { useStore, reuseConfig, editOutputs, removeTask, getFilteredGalleryTasks } from '../store'
+import { useRef } from 'react'
+import { useStore, reuseConfig, editOutputs, removeTask } from '../store'
 import { getPageScrollTop } from '../lib/pageScroll'
 import { isMac, isTauri } from '../lib/platform'
 import { isPrivacyHiddenTask } from '../lib/privacyMode'
 import { getIndexesInRect } from '../lib/virtualGrid'
 import { useDragSelect } from '../hooks/useDragSelect'
+import { useFilteredGalleryTasks } from '../hooks/useFilteredGalleryTasks'
 import { useVirtualGrid } from '../hooks/useVirtualGrid'
 import { ImageIcon } from './icons'
 import TaskCard from './TaskCard'
@@ -13,10 +14,7 @@ export default function TaskGrid() {
   const tasks = useStore((s) => s.tasks)
   const privacyMode = useStore((s) => s.privacyMode)
   const searchQuery = useStore((s) => s.searchQuery)
-  const filterStatus = useStore((s) => s.filterStatus)
   const filterFavorite = useStore((s) => s.filterFavorite)
-  const activeFavoriteCollectionId = useStore((s) => s.activeFavoriteCollectionId)
-  const defaultFavoriteCollectionId = useStore((s) => s.defaultFavoriteCollectionId)
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const setShowSettings = useStore((s) => s.setShowSettings)
@@ -27,10 +25,7 @@ export default function TaskGrid() {
   const lastToastTimeRef = useRef(0)
   const suppressClickUntil = useRef(0)
 
-  const filteredTasks = useMemo(
-    () => getFilteredGalleryTasks({ tasks, privacyMode, searchQuery, filterStatus, filterFavorite, activeFavoriteCollectionId, defaultFavoriteCollectionId }),
-    [tasks, privacyMode, searchQuery, filterStatus, filterFavorite, activeFavoriteCollectionId, defaultFavoriteCollectionId],
-  )
+  const filteredTasks = useFilteredGalleryTasks()
   // 框选回调经由 ref 读取最新列表
   const filteredTasksRef = useRef(filteredTasks)
   filteredTasksRef.current = filteredTasks

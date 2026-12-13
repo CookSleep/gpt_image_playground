@@ -233,6 +233,10 @@ body.drag-selecting * {
     @apply border border-transparent bg-popover shadow-float ring-1 ring-edge backdrop-blur-xl;
   }
 
+  .image-nav-button {
+    @apply absolute top-1/2 z-10 grid -translate-y-1/2 place-items-center rounded-full border border-white/30 bg-gray-900/90 text-white shadow-lg transition-colors hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white;
+  }
+
   .btn-primary {
     @apply bg-blue-500 text-white;
   }

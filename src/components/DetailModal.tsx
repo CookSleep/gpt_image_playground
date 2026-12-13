@@ -1,8 +1,10 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useCallback, useEffect, useState, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { usesResponsesApi } from '../domain/image/modelCatalog'
 import { useStore, reuseConfig, editOutputs, removeTask, showCodexCliPrompt, getCodexCliPromptKey } from '../store'
 import { useDialogLayer } from '../hooks/useDialogLayer'
+import { useFilteredGalleryTasks } from '../hooks/useFilteredGalleryTasks'
+import { useImageNavigationKeys } from '../hooks/useImageNavigationKeys'
 import { useTooltip } from '../hooks/useTooltip'
 import { ActualValueBadge } from '../lib/paramDisplay'
 import { copyImageSourceToClipboard, copyTextToClipboard, getClipboardFailureMessage } from '../lib/clipboard'
@@ -10,7 +12,7 @@ import { isAgentTaskPromptPending } from '../lib/taskPromptDisplay'
 import { getTaskLifecycle, getTaskOutputSlots } from '../lib/taskState'
 import { getImageComments, getTaskPromptText, replaceImageMentionsForApi } from '../lib/promptImageMentions'
 import { isTauri } from '../lib/platform'
-import { CloseIcon, CopyIcon, EditIcon, FavoriteIcon, InfoCircleIcon, TrashIcon } from './icons'
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, CopyIcon, EditIcon, FavoriteIcon, InfoCircleIcon, TrashIcon } from './icons'
 import { TooltipButton } from './TooltipButton'
 import ViewportTooltip from './ViewportTooltip'
 import { CommentBadge } from './CommentMarks'
@@ -24,6 +26,10 @@ import { useTaskImages } from './detail/useTaskImages'
 export default function DetailModal() {
   const tasks = useStore((s) => s.tasks)
   const detailTaskId = useStore((s) => s.detailTaskId)
+  const detailTaskSource = useStore((s) => s.detailTaskSource)
+  const selectedImageIndex = useStore((s) => s.detailTaskImageIndex)
+  const streamPreviewSrc = useStore((s) => detailTaskId ? s.streamPreviews[detailTaskId] : undefined)
+  const streamPreviewSlots = useStore((s) => detailTaskId ? s.streamPreviewSlots[detailTaskId] : undefined)
   const setDetailTaskId = useStore((s) => s.setDetailTaskId)
   const lightboxOpen = useStore((s) => Boolean(s.lightboxImageId))
   const setLightboxImageId = useStore((s) => s.setLightboxImageId)
@@ -34,7 +40,6 @@ export default function DetailModal() {
   const settings = useStore((s) => s.settings)
   const dismissedCodexCliPrompts = useStore((s) => s.dismissedCodexCliPrompts)
 
-  const [imageIndex, setImageIndex] = useState(0)
   const [now, setNow] = useState(Date.now())
   const [showRawUrlsModal, setShowRawUrlsModal] = useState(false)
   const [showRawResponseModal, setShowRawResponseModal] = useState(false)
@@ -49,6 +54,19 @@ export default function DetailModal() {
   const phase = task && getTaskLifecycle(task)
   const active = phase === 'running' || phase === 'recovering'
   const outputSlots = useMemo(() => task ? getTaskOutputSlots(task) : [], [task])
+  const localCount = task?.status === 'running' ? Math.max(
+    task.params.n,
+    streamPreviewSrc ? 1 : 0,
+    ...Object.entries(streamPreviewSlots ?? {}).filter(([, src]) => src).map(([index]) => Number(index) + 1),
+  ) : task?.status === 'done' ? outputSlots.length : 0
+  const imageIndex = Math.min(selectedImageIndex, Math.max(0, localCount - 1))
+  const galleryTasks = useFilteredGalleryTasks(detailTaskSource === 'gallery' && task?.status === 'done')
+  const gallerySlots = useMemo(() => galleryTasks.flatMap((entry) => entry.status === 'done'
+    ? getTaskOutputSlots(entry).map((slot, index) => ({ taskId: entry.id, index, imageId: slot.imageId }))
+    : []), [galleryTasks])
+  const galleryIndex = gallerySlots.findIndex((slot) => slot.taskId === detailTaskId && slot.index === imageIndex)
+  const navIndex = galleryIndex >= 0 ? galleryIndex : imageIndex
+  const navCount = galleryIndex >= 0 ? gallerySlots.length : localCount
   const currentOutputSlot = outputSlots[imageIndex]
   const currentOutputImageId = currentOutputSlot?.imageId || ''
   const images = useTaskImages(task, currentOutputImageId)
@@ -57,9 +75,22 @@ export default function DetailModal() {
   const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
   const layer = useDialogLayer(() => setDetailTaskId(null), 'app-dialogs', Boolean(task) && !lightboxOpen && hasDialogRoot)
 
+  const navigate = useCallback((step: -1 | 1) => {
+    if (!detailTaskId || navCount < 2) return
+    const next = (navIndex + step + navCount) % navCount
+    const slot = galleryIndex >= 0 ? gallerySlots[next] : null
+    setDetailTaskId(slot?.taskId ?? detailTaskId, detailTaskSource, slot?.index ?? next)
+  }, [detailTaskId, detailTaskSource, galleryIndex, gallerySlots, navCount, navIndex, setDetailTaskId])
+
+  useImageNavigationKeys(
+    Boolean(task) && !lightboxOpen && navCount > 1,
+    navigate,
+    hasDialogRoot ? layer : null,
+  )
+
   useEffect(() => {
-    setImageIndex(0)
-  }, [detailTaskId])
+    if (imageIndex !== selectedImageIndex) setDetailTaskId(detailTaskId, detailTaskSource, imageIndex)
+  }, [detailTaskId, detailTaskSource, imageIndex, selectedImageIndex, setDetailTaskId])
 
   useEffect(() => {
     if (!active) return
@@ -101,6 +132,20 @@ export default function DetailModal() {
   const elapsed = active ? Math.max(0, now - (task.startedAt ?? task.createdAt)) : task.elapsed
   const seconds = Math.floor((elapsed ?? 0) / 1000)
   const duration = elapsed == null ? null : `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+
+  const openOutputImage = () => {
+    if (useStore.getState().detailTaskId !== task.id) return
+    if (galleryIndex >= 0) {
+      const galleryImageSlots = gallerySlots.filter((slot) => slot.imageId)
+      const index = galleryImageSlots.indexOf(gallerySlots[galleryIndex])
+      if (index >= 0) {
+        const taskIds = [...new Set(galleryImageSlots.map((slot) => slot.taskId))]
+        setLightboxImageId(currentOutputImageId, galleryImageSlots.map((slot) => slot.imageId), null, {}, { type: 'gallery', index, taskIds })
+        return
+      }
+    }
+    setLightboxImageId(currentOutputImageId, task.outputImages)
+  }
 
   const handleReuse = () => {
     reuseConfig(task)
@@ -158,10 +203,24 @@ export default function DetailModal() {
   const content = (
     <div
       data-no-drag-select
-      className="modal-shell z-50"
+      className={`modal-shell z-50${navCount > 1 ? ' px-12 sm:px-20' : ''}`}
       onClick={() => setDetailTaskId(null)}
     >
       <div className="modal-backdrop" />
+      {navCount > 1 && (
+        <button
+          type="button"
+          aria-label="上一项结果"
+          aria-keyshortcuts="ArrowLeft"
+          className="image-nav-button left-1 h-10 w-10 sm:left-5 sm:h-12 sm:w-12"
+          onClick={(e) => {
+            e.stopPropagation()
+            navigate(-1)
+          }}
+        >
+          <ChevronLeftIcon strokeWidth={3} aria-hidden="true" />
+        </button>
+      )}
       <div
         className="relative modal-panel max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col md:flex-row z-10 animate-modal-in"
         onClick={(e) => e.stopPropagation()}
@@ -181,7 +240,10 @@ export default function DetailModal() {
           phase={phase}
           outputSlots={outputSlots}
           imageIndex={imageIndex}
-          setImageIndex={setImageIndex}
+          navIndex={navIndex}
+          navCount={navCount}
+          onOpenOutput={openOutputImage}
+          streamPreviewSrc={streamPreviewSlots?.[imageIndex] || (imageIndex === 0 ? streamPreviewSrc ?? '' : '')}
           previewSrc={images.previewSrc}
           imageRatio={images.imageRatio}
           imageSize={images.imageSize}
@@ -372,10 +434,10 @@ export default function DetailModal() {
           </div>
 
           {/* 操作按钮 */}
-          <div className="grid grid-cols-4 sm:flex gap-2 pt-4 border-t border-line">
+          <div className="grid grid-cols-4 lg:flex gap-2 pt-4 border-t border-line">
             <button
               onClick={handleReuse}
-              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-blue text-tone-blue hover:bg-tint-blue-strong transition text-sm font-medium whitespace-nowrap"
+              className="col-span-2 lg:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-blue text-tone-blue hover:bg-tint-blue-strong transition text-sm font-medium whitespace-nowrap"
             >
               <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
@@ -385,14 +447,14 @@ export default function DetailModal() {
             <button
               onClick={handleEdit}
               disabled={!task.outputImages.length}
-              className="col-span-2 sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-green text-tone-green hover:bg-tint-green-strong disabled:opacity-40 disabled:cursor-not-allowed transition text-sm font-medium whitespace-nowrap"
+              className="col-span-2 lg:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-green text-tone-green hover:bg-tint-green-strong disabled:opacity-40 disabled:cursor-not-allowed transition text-sm font-medium whitespace-nowrap"
             >
               <EditIcon className="w-4 h-4 flex-shrink-0" />
               编辑输出
             </button>
             <button
               onClick={handleDelete}
-              className={`${privacyMode ? 'col-span-4' : 'col-span-3'} sm:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-red text-tone-red hover:bg-tint-red-strong transition text-sm font-medium whitespace-nowrap`}
+              className={`${privacyMode ? 'col-span-4' : 'col-span-3'} lg:flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-tint-red text-tone-red hover:bg-tint-red-strong transition text-sm font-medium whitespace-nowrap`}
             >
               <TrashIcon className="w-4 h-4 flex-shrink-0" />
               删除任务
@@ -401,7 +463,7 @@ export default function DetailModal() {
               <TooltipButton
                 tooltip={task.isFavorite ? '编辑收藏夹' : '收藏任务'}
                 onClick={handleToggleFavorite}
-                wrapperClassName="relative col-span-1 sm:flex-none sm:w-11 w-full flex"
+                wrapperClassName="relative col-span-1 lg:flex-none lg:w-11 w-full flex"
                 className={`w-full flex items-center justify-center rounded-xl transition ${
                   task.isFavorite
                     ? 'bg-tint-yellow text-yellow-500 hover:bg-tint-yellow-strong'
@@ -414,6 +476,21 @@ export default function DetailModal() {
           </div>
         </div>
       </div>
+
+      {navCount > 1 && (
+        <button
+          type="button"
+          aria-label="下一项结果"
+          aria-keyshortcuts="ArrowRight"
+          className="image-nav-button right-1 h-10 w-10 sm:right-5 sm:h-12 sm:w-12"
+          onClick={(e) => {
+            e.stopPropagation()
+            navigate(1)
+          }}
+        >
+          <ChevronRightIcon strokeWidth={3} aria-hidden="true" />
+        </button>
+      )}
 
       <TaskRawModals
         rawImageUrls={rawImageUrls}
