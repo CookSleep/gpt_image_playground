@@ -1,0 +1,49 @@
+{
+  "models": {
+    "image": "gpt-image-2.6-sunburst",
+    "text": "gpt-6.2-sol"
+  },
+  "taskIds": {
+    "runningDemo": "mux5i1hx4f73b",
+    "detailDemo": "mox8odcqc65f1",
+    "marqueeStart": "moc8ns3d2hfmm",
+    "marqueeEnd": "mobwz9513u4hz",
+    "mobileTop": "mox8odcqc65f1",
+    "mobileSwipeAnchor": "moc8ns3d2hfmm",
+    "mobileSwipeTarget": "mobwz9513u4hz",
+    "agentConversation": "mpecxevz1snxg"
+  },
+  "zh-CN": {
+    "runningPrompt": "一个青苹果",
+    "batchSelectPrompt": "\u2063@图1\u2064 改为红苹果",
+    "defaultProfileName": "默认",
+    "agentProfileName": "默认（Agent）"
+  },
+  "en": {
+    "runningPrompt": "A green apple",
+    "batchSelectPrompt": "\u2063@图1\u2064 Change to a red apple",
+    "defaultProfileName": "Default",
+    "agentProfileName": "Default (Agent)",
+    "tasks": {
+      "mobww2jw1pyqz": "A North American gray wolf walking through the snow, looking at the camera",
+      "mobwz9513u4hz": "Side-profile shot of it running",
+      "moc8ns3d2hfmm": "In-game screenshot of Detroit: Become Human, Connor licking blood to analyze it while Hank looks disgusted",
+      "mox8odcqc65f1": "An e-commerce poster showcasing flagship over-ear headphones in black and white colorways",
+      "mpa5x7qe47ma7": "A Windows 10 laptop showing a blue screen on the floor, casual phone photo style",
+      "mux5i1hx4f73b": "A green apple",
+      "mux5xow64ygjz": "Create a high-quality vertical e-commerce promotional poster for a hardshell jacket (9:16, single poster, not a collage). Establish the fictional outdoor brand \"LANJIE\" with a mountain-peak emblem and the \"Lingfeng PRO 3-Layer Hardshell Jacket\" in glacier teal with charcoal panels, waterproof zippers, and neon yellow accents against a misty alpine backdrop.",
+      "mux5z47m60q21": "Create a 9:16 vertical jacket poster, #2 in the series, referencing <ref id=\"round-1-image-1\" />. Keep the \"LANJIE\" mark and glacier teal jacket consistent, highlighting three-layer protection with water droplets, hood/zipper/cuff close-ups, and a fabric layer diagram.",
+      "mux5z47v8mer0": "Create a 9:16 vertical jacket poster, #3 in the series, referencing <ref id=\"round-1-image-1\" />. Keep the \"LANJIE\" visual system consistent while showcasing three colorways (Glacier Teal, Sandstone Beige, Obsidian Black) across commuting, hiking, and travel scenarios."
+    },
+    "agentConversation": {
+      "title": "Hardshell Jacket Posters",
+      "userPrompt": "Create three cohesive vertical e-commerce posters for a hardshell jacket with a fictional brand logo, each with a different focus.",
+      "commentaries": [
+        "Starting with the hero visual to set the brand and style, then generating the tech and colorways posters.",
+        "Hero visual set: glacier teal jacket, alpine backdrop, and neon yellow accents for the next two posters.",
+        "Generating both follow-up posters in parallel: three-layer protection details and three colorway options."
+      ],
+      "continueReason": "Hero visual ready; generating the protection and colorways posters in parallel."
+    }
+  }
+}
