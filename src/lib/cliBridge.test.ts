@@ -1106,6 +1106,55 @@ describe('CLI API 配置与服务商管理', () => {
     })).error).toBeUndefined()
   })
 
+  it('save_api_profile 新建 Responses 配置默认开启 streamImages，显式传入和更新已有配置仍尊重原值', async () => {
+    for (const provider of ['openai', 'new-api'] as const) {
+      const created = await send('save_api_profile', {
+        profile: { name: `${provider}-resp`, provider, baseUrl: 'https://api.example.com/v1', apiKey: 'k', apiMode: 'responses' },
+      })
+      expect(created.error).toBeUndefined()
+      expect(created.result.data).toMatchObject({ provider, apiMode: 'responses', streamImages: true })
+
+      const explicitOff = await send('save_api_profile', {
+        profile: { name: `${provider}-resp-off`, provider, baseUrl: 'https://api.example.com/v1', apiKey: 'k', apiMode: 'responses', streamImages: false },
+      })
+      expect(explicitOff.error).toBeUndefined()
+      expect(explicitOff.result.data).toMatchObject({ provider, apiMode: 'responses', streamImages: false })
+    }
+
+    const imagesProfile = await send('save_api_profile', {
+      profile: { name: 'img-default', baseUrl: 'https://api.example.com/v1', apiKey: 'k' },
+    })
+    expect(imagesProfile.result.data).toMatchObject({ apiMode: 'images', streamImages: false })
+
+    // 更新已有配置切换 apiMode 且未传 streamImages 时保留已有开关值
+    const updated = await send('save_api_profile', {
+      id: imagesProfile.result.data.id,
+      profile: { apiMode: 'responses', model: 'gpt-6.2-sol' },
+    })
+    expect(updated.error).toBeUndefined()
+    expect(updated.result.data).toMatchObject({ apiMode: 'responses', streamImages: false })
+  })
+
+  it('get_parameters 在自定义供应商仅配置 excluded 时返回离散 allowed_values', async () => {
+    state.settings = normalizeSettings({
+      activeProfileId: 'excl',
+      profiles: [createDefaultOpenAIProfile({ id: 'excl', provider: 'custom-excl', apiKey: 'k', model: 'example-model' })],
+      customProviders: [{
+        id: 'custom-excl',
+        name: 'Excluded',
+        submit: { path: 'generate', body: { n: '$params.n' } },
+        capabilityRules: [{ params: { n: { min: 1, max: 5, excluded: [3] } } }],
+      }],
+    })
+    const reply = await send('get_parameters', {})
+    expect(reply.error).toBeUndefined()
+    expect(reply.result.data.profiles[0].models[0].parameters.n).toMatchObject({
+      min: 1,
+      max: 5,
+      allowed_values: [1, 2, 4, 5],
+    })
+  })
+
   it('generate_image 与 get_parameters 拦截或标出不支持的模型、new-api Gemini 文本模型与 SVG 编写模型', async () => {
     state.settings = normalizeSettings({
       activeProfileId: 'bad',

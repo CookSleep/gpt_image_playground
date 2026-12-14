@@ -130,9 +130,17 @@ export function evaluateImageCapabilities(rules: readonly ImageModelRule[], data
       const hi = valid[valid.length - 1]
       return valid.length === hi - lo + 1 ? { min: lo, max: hi } : { min: lo, max: hi, allowedValues: valid }
     }
-    while (excluded.has(min)) min++
-    while (excluded.has(max)) max--
-    return min > max ? { allowedValues: [] } : { min, max }
+    while (min <= max && excluded.has(min)) min++
+    while (min <= max && excluded.has(max)) max--
+    if (min > max) return { allowedValues: [] }
+    if (excluded.size && max - min <= 100) {
+      const valid: number[] = []
+      for (let value = min; value <= max; value++) {
+        if (!excluded.has(value)) valid.push(value)
+      }
+      if (valid.length < max - min + 1) return { min, max, allowedValues: valid }
+    }
+    return { min, max }
   }
 
   return {

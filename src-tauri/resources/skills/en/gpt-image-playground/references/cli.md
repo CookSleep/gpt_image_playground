@@ -169,7 +169,7 @@ gpt-image-playground profile delete <profile-id> [--json]
 
 `profile fetch-models` fetches the full model list from the active profile's provider and automatically filters out unsupported legacy or incompatible models; it prints one supported model ID per line, followed by any filtered models and their reasons at the end. Custom providers must configure model list mapping first; cursor-paginated endpoints also require the next-cursor path and query parameter name — see [Custom Provider](custom-provider.md). Use `--id` to target another profile, and `--json` to get an object with `profile_id`, `models`, and `unsupported_models`.
 
-`--append` deduplicates and appends the fetched supported models to the end of the existing list, or appends specific models such as `profile fetch-models --append example-a example-b` (passing an unsupported model returns an error). When appending, it outputs the full saved list.
+`--append` removes any legacy models in the existing list that are no longer supported, then deduplicates and appends the fetched supported models to the end, or appends specific models such as `profile fetch-models --append example-a example-b` (passing an unsupported model returns an error). When appending, it outputs the full saved list.
 
 - `use` switches the active API profile and uses that profile's selected model.
 - `save` creates a new profile when `--id` is omitted and activates it by default (`--no-activate` skips activation); with `--id`, it updates only the provided fields, and `--activate` also activates it. See [settings.md](settings.md) for fields, plus `apiKey`.

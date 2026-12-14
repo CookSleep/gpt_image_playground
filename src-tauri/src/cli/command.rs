@@ -44,7 +44,7 @@ const USAGE_ZH: &str = "用法：
   parameters 查询与参数面板一致的当前值、选项和禁用原因；默认查询当前配置，--all 列出全部配置和模型。
   parameters 可用 --input-count 指定参考图数量、--with-images 查询单张参考图编辑，并用生图参数指定查询条件。
   settings set 的键：设置项名，params.<参数名>，proxy.mode、proxy.url；值按 JSON 解析，不是 JSON 时当作字符串。
-  profile fetch-models 会自动过滤不支持的模型，使用 --append 时仅允许追加受支持的模型。
+  profile fetch-models 会自动过滤不支持的模型，使用 --append 时仅允许追加受支持的模型，并清理原列表中已不再支持的旧模型。
   <JSON> 为 API 配置或服务商的字段，写 - 时从标准输入读取。profile save 不带 --id 时新建，新建的配置默认启用。
   --json 输出 JSON（非 ASCII 字符转义为 \\uXXXX）。
   退出码：0 成功，1 出错，2 用法错误。";
@@ -78,7 +78,7 @@ const USAGE_EN: &str = "Usage:
   parameters queries the current values, options, and disabled reasons matching the parameter panel; defaults to the active profile, or use --all for all profiles and models.
   parameters accepts --input-count or --with-images along with image generation flags to query specific conditions.
   settings set keys: setting name, params.<name>, proxy.mode, proxy.url; values are parsed as JSON and fall back to strings.
-  profile fetch-models filters out unsupported models automatically; --append only allows appending supported models.
+  profile fetch-models filters out unsupported models automatically; --append only allows appending supported models and removes unsupported legacy models from the existing list.
   <JSON> is a JSON object for an API profile or custom provider; pass - to read from stdin. profile save without --id creates a new profile and activates it by default.
   --json outputs compact ASCII JSON (non-ASCII characters escaped as \\uXXXX).
   Exit codes: 0 success, 1 error, 2 usage error.";

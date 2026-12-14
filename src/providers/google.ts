@@ -195,13 +195,19 @@ async function callGoogleImageApiSingle(
       }
     }
 
+    let received = false
     const eventSummaries: Record<string, unknown>[] = []
     const consumed = await consumeGeminiResponse(response, (chunk, isStream) => {
       collectPayload(chunk, isStream)
+      if (isStream && !received && collectedImages.length && finishReason === 'STOP' && !blockReason) {
+        received = true
+        opts.onResultReceived?.()
+      }
       if (isStream && !collectedImages.length) eventSummaries.push(summarizeStreamEvent(chunk))
     }, {
       stream: streaming,
       signals: [controller.signal],
+      acceptInterruptedStream: () => received && !blockReason && !opts.signal?.aborted,
       errorFallback: t('runtimeErrors.googleImageRequestFailed'),
     })
 
@@ -220,6 +226,7 @@ async function callGoogleImageApiSingle(
       throw Object.assign(new Error(message), { rawResponsePayload: JSON.stringify(summarizedPayload, null, 2) })
     }
 
+    if (!received) opts.onResultReceived?.()
     const images: string[] = []
     const actualParamsList: NonNullable<CallApiResult['actualParamsList']> = []
     for (const item of selectedImages) {

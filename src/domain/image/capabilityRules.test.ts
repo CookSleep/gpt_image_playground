@@ -47,7 +47,7 @@ describe('模型能力规则', () => {
       expect(result.valueReason('n', 5)).toBeUndefined()
     }
     const trimmed = evaluateImageCapabilities([{ params: { n: { excluded: [1, 3, 5] } } }], data)
-    expect(trimmed.range('n', 1, 5)).toEqual({ min: 2, max: 4 })
+    expect(trimmed.range('n', 1, 5)).toEqual({ min: 2, max: 4, allowedValues: [2, 4] })
     expect(trimmed.valueReason('n', 3)).toBeTruthy()
     expect(trimmed.maxOutputImages).toBeUndefined()
     const empty = evaluateImageCapabilities([...rules, { params: { n: { min: 7 } } }], data)
@@ -137,6 +137,7 @@ describe('模型能力规则', () => {
     expect(result.range('n', 6, 8)).toEqual({ allowedValues: [] })
     expect(result.maxInputImages).toBe(MAX_INPUT_IMAGES)
     expect(evaluateImageCapabilities([{ params: { n: { excluded: [1, 2, 5] } } }], {}).range('n', 1, 5)).toEqual({ min: 3, max: 4 })
+    expect(evaluateImageCapabilities([{ params: { frame_duration_ms: { excluded: [500] } } }], {}).range('frame_duration_ms', 20, 2000)).toEqual({ min: 20, max: 2000 })
   })
 })
 

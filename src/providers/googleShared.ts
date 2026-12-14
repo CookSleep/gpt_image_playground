@@ -46,6 +46,7 @@ export async function consumeGeminiResponse(
     signals?: Array<AbortSignal | undefined>
     errorFallback?: string
     onComplete?: () => void
+    acceptInterruptedStream?: () => boolean
   },
 ): Promise<{ isStream: boolean; rawPayload?: unknown }> {
   const getEventErrorMessage = (event: Record<string, unknown>) =>
@@ -54,6 +55,7 @@ export async function consumeGeminiResponse(
   if (options.stream && isEventStreamResponse(response)) {
     await readJsonServerSentEvents(response, (event) => onChunk(event, true), {
       signals: options.signals,
+      acceptInterruptedStream: options.acceptInterruptedStream,
       formatErrorMessage: appendStreamingFormatHint,
       getEventErrorMessage,
     }).finally(() => options.onComplete?.())
