@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://gpt-image-playground.cooksleep.dev/sitemap.xml

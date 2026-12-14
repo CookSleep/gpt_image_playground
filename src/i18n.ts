@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { createInstance } from 'i18next'
 import { initReactI18next, useTranslation } from 'react-i18next'
 import type { Language, LanguageMode } from './types'
+import { isEnglishEntry } from './lib/appBase'
 import { readLocal, writeLocal } from './lib/localRecord'
 import { isTauri } from './lib/platform'
 import { getTauriStorageLoadError } from './lib/tauriStorage'
@@ -36,7 +37,8 @@ export function detectBrowserLanguage(
 }
 
 export function resolveLanguage(mode: LanguageMode): Language {
-  return mode === 'auto' ? detectBrowserLanguage() : mode
+  if (mode !== 'auto') return mode
+  return isEnglishEntry() ? 'en' : detectBrowserLanguage()
 }
 
 function applyDocumentLanguage(language: Language) {
@@ -104,7 +106,7 @@ export function setLanguage(language: Language) {
 
 export function syncAutoLanguage() {
   if (currentLanguageMode !== 'auto') return
-  const nextLanguage = detectBrowserLanguage()
+  const nextLanguage = resolveLanguage(currentLanguageMode)
   applyDocumentLanguage(nextLanguage)
   syncNativeLanguage(currentLanguageMode, nextLanguage)
   if (i18n.language !== nextLanguage) void i18n.changeLanguage(nextLanguage)

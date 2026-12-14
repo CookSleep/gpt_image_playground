@@ -11,6 +11,7 @@ function stubNavigatorLanguages(languages: readonly string[], language: string) 
 }
 
 afterEach(() => {
+  delete document.documentElement.dataset.entryLocale
   localStorage.clear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -38,6 +39,23 @@ describe('Playground language', () => {
 
     stubNavigatorLanguages(['de-DE', 'fr-FR'], 'de-DE')
     expect(locale.detectBrowserLanguage()).toBe('en')
+  })
+
+  it.each([
+    ['auto', 'en'],
+    ['zh-CN', 'zh-CN'],
+    ['en', 'en'],
+  ])('resolves %s on the English entry and respects it on language changes', async (mode, expected) => {
+    document.documentElement.dataset.entryLocale = 'en'
+    stubNavigatorLanguages(['zh-CN'], 'zh-CN')
+    localStorage.setItem(languageKey, mode)
+    const locale = await import('./i18n')
+
+    expect(locale.getLanguageMode()).toBe(mode)
+    expect(locale.getLanguage()).toBe(expected)
+    locale.syncAutoLanguage()
+    expect(locale.getLanguage()).toBe(expected)
+    expect(document.documentElement.lang).toBe(expected)
   })
 
   it('auto-detects browser language on first startup and persists explicit selections across reloads', async () => {

@@ -11,6 +11,52 @@
     <link rel="apple-touch-icon" href="./pwa-icon.svg" />
     <link rel="icon" href="./pwa-icon.svg" type="image/svg+xml" />
     <title>GPT Image Playground</title>
+    <meta name="description" content="GPT Image Playground — 支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 的图片生成与编辑工具。提供 Web 与 Windows 端，支持多接口与自定义供应商、画板标注、遮罩编辑与 Agent 多轮对话，数据本地保存。" />
+    <link rel="canonical" href="https://gpt-image-playground.cooksleep.dev/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://gpt-image-playground.cooksleep.dev/" />
+    <link rel="alternate" hreflang="en" href="https://gpt-image-playground.cooksleep.dev/en/" />
+    <link rel="alternate" hreflang="x-default" href="https://gpt-image-playground.cooksleep.dev/" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="GPT Image Playground" />
+    <meta property="og:url" content="https://gpt-image-playground.cooksleep.dev/" />
+    <meta property="og:title" content="GPT Image Playground — 支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 的图片生成与编辑工具" />
+    <meta property="og:description" content="GPT Image Playground — 支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 的图片生成与编辑工具。提供 Web 与 Windows 端，支持多接口与自定义供应商、画板标注、遮罩编辑与 Agent 多轮对话，数据本地保存。" />
+    <meta property="og:image" content="https://gpt-image-playground.cooksleep.dev/og-preview.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="600" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:locale:alternate" content="en_US" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="GPT Image Playground — 支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 的图片生成与编辑工具" />
+    <meta name="twitter:description" content="GPT Image Playground — 支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 的图片生成与编辑工具。提供 Web 与 Windows 端，支持多接口与自定义供应商、画板标注、遮罩编辑与 Agent 多轮对话，数据本地保存。" />
+    <meta name="twitter:image" content="https://gpt-image-playground.cooksleep.dev/og-preview.jpg" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "GPT Image Playground",
+        "alternateName": "GPT Image",
+        "url": "https://gpt-image-playground.cooksleep.dev/",
+        "description": "GPT Image Playground — 支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 的图片生成与编辑工具。提供 Web 与 Windows 端，支持多接口与自定义供应商、画板标注、遮罩编辑与 Agent 多轮对话，数据本地保存。",
+        "applicationCategory": "DesignApplication",
+        "operatingSystem": "Web, Windows",
+        "inLanguage": "zh-CN",
+        "isAccessibleForFree": true,
+        "license": "https://opensource.org/licenses/MIT",
+        "image": "https://gpt-image-playground.cooksleep.dev/og-preview.jpg",
+        "featureList": [
+          "支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 模型",
+          "提供 Web UI 和 Windows 客户端",
+          "支持 OpenAI 兼容、Google、xAI、字节跳动、New API、sub2api、fal.ai 及自定义供应商配置",
+          "支持文本生图、参考图编辑、画板标注、遮罩编辑与 Agent 多轮对话",
+          "图片和历史记录保存在本地"
+        ],
+        "sameAs": "https://github.com/CookSleep/gpt_image_playground"
+      }
+    </script>
     <script src="./color-mode.js"></script>
   </head>
   <body class="bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100 min-h-screen">
@@ -18,5 +64,17 @@
     <div id="app-dialogs" class="relative z-[110]"></div>
     <div id="confirm-dialogs" class="relative z-[115]"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <noscript>
+      <main class="mx-auto max-w-2xl space-y-4 px-6 py-16 text-balance text-center leading-relaxed">
+        <h1 class="text-3xl font-bold">GPT Image Playground</h1>
+        <p class="font-medium">支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 的图片生成与编辑工具</p>
+        <p>提供 Web UI 和 Windows 客户端，支持 OpenAI 兼容、Google、xAI、字节跳动、New API、sub2api 和 fal.ai 接口，也可通过自定义供应商配置接入非标准 API。支持文本生图、参考图编辑、画板标注、遮罩编辑与 Agent 多轮对话，图片和历史记录保存在本地。</p>
+        <p class="font-medium">请启用 JavaScript 后重新加载页面。</p>
+        <p class="space-x-4">
+          <a class="underline underline-offset-4" href="./en/" lang="en" hreflang="en">English</a>
+          <a class="underline underline-offset-4" href="https://github.com/CookSleep/gpt_image_playground">GitHub 仓库</a>
+        </p>
+      </main>
+    </noscript>
   </body>
 </html>

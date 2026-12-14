@@ -31,6 +31,11 @@ export default defineConfig(async ({ command, mode }) => {
   return {
     plugins: [react()],
     base: './',
+    build: {
+      rollupOptions: {
+        input: { main: resolve('index.html'), en: resolve('en/index.html') },
+      },
+    },
     envDir,
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Announcement, AnnouncementContext } from '../lib/announcements'
 import { detectOs, filterAnnouncements, localizeAnnouncement, parseAnnouncements, parseDismissedAnnouncements } from '../lib/announcements'
+import { getAppBase } from '../lib/appBase'
 import { getLanguage, useLanguage } from '../lib/i18n'
 import { readLocal, writeLocal } from '../lib/localRecord'
 import { isTauri } from '../lib/platform'
@@ -8,8 +9,7 @@ import { countSuccessfulOutputImages, isAgentTask, useStore } from '../store'
 
 const DISMISSED_KEY = 'dismissed-announcements'
 
-// 公告列表和媒体都随应用打包（public/），从应用自身的地址读取（base 为 ./，与页面同目录）
-const APP_BASE = new URL(import.meta.env.BASE_URL, window.location.href).href
+const APP_BASE = getAppBase()
 
 function getContext(): AnnouncementContext {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string }; standalone?: boolean }
