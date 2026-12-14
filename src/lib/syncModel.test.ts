@@ -11,15 +11,18 @@ import {
   createEmptyBaseline,
   createEmptyChangeSet,
   diffEntityMap,
+  diffSingleton,
   extractSyncSettingsPreferences,
   gunzipJson,
   gzipJson,
+  hashEntity,
   nextHlc,
   pruneChangeSetTombstones,
   pruneSyncBaseline,
   receiveHlc,
   resolveEntityMap,
   TOMBSTONE_TTL_MS,
+  upgradePreferenceBaseline,
   type BaselineEntry,
   type SyncEntityRecord,
 } from './syncModel'
@@ -147,6 +150,31 @@ describe('syncModel', () => {
     expect(prunedChanges.tasks['live-old']).toBeDefined()
     expect(prunedChanges.tasks['deleted-fresh']).toBeDefined()
     expect(prunedChanges.tasks['deleted-old']).toBeUndefined()
+  })
+
+  it('首次升级时修改新增偏好，或将已同步的偏好改回默认值，都生成本机变更', () => {
+    const prefs = extractSyncSettingsPreferences(DEFAULT_SETTINGS)
+    const { language, showTaskNavigationBar, ...legacy } = prefs
+    const base = { hlc: nextHlc(null, 'deviceA'), hash: hashEntity(legacy) }
+    const edited = { ...prefs, language: 'en' as const }
+    expect(diffSingleton(edited, upgradePreferenceBaseline(edited, base), () => 'edited')?.value).toEqual(edited)
+    const synced = { ...base, hash: hashEntity(edited), keys: SYNC_PREFERENCE_SETTING_KEYS }
+    expect(diffSingleton(prefs, upgradePreferenceBaseline(prefs, synced), () => 'reset')?.value).toEqual(prefs)
+  })
+
+  it('按基线字段清单识别补齐的默认偏好，保留新旧字段的真实修改', () => {
+    const prefs = extractSyncSettingsPreferences(DEFAULT_SETTINGS)
+    const { zipDownloadRoutes, ...previous } = prefs
+    const baseline = {
+      hlc: nextHlc(null, 'deviceA'), hash: hashEntity(previous),
+      keys: SYNC_PREFERENCE_SETTING_KEYS.filter((key) => key !== 'zipDownloadRoutes'),
+    }
+    const upgraded = upgradePreferenceBaseline({ ...prefs, zipDownloadRoutes: [...zipDownloadRoutes] }, baseline)
+    expect(upgraded).toMatchObject({ hlc: baseline.hlc, hash: hashEntity(prefs) })
+    for (const edited of [{ ...prefs, zipDownloadRoutes: [] }, { ...prefs, language: 'en' as const }]) {
+      const diff = diffSingleton(edited, upgradePreferenceBaseline(edited, baseline), () => 'edited')
+      expect(diff?.value).toEqual(edited)
+    }
   })
 
   it('classifies every AppSettings key exhaustively and extracts only syncable preferences', () => {

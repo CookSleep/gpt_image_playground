@@ -72,6 +72,52 @@ it('emits localized stage labels throughout a multipart export', async () => {
   }
 })
 
+it('exports only existing images referenced by persisted tasks or agent conversations', async () => {
+  await resetStoreTestState({ showToast: vi.fn() })
+  await putImage({ id: 'task-out', dataUrl: 'data:image/png;base64,AA==' })
+  await putImage({ id: 'task-in', dataUrl: 'data:image/png;base64,AA==' })
+  await putImage({ id: 'conv-in', dataUrl: 'data:image/png;base64,AA==' })
+  await putImage({ id: 'orphan', dataUrl: 'data:image/png;base64,AA==' })
+  await putImage({ id: 'draft-only', dataUrl: 'data:image/png;base64,AA==' })
+  await putDbTask(task({
+    id: 'exported-task',
+    outputImages: ['task-out', 'missing-in-db'],
+    inputImageIds: ['task-in'],
+  }))
+  useStore.setState({
+    inputImages: [{ id: 'draft-only', dataUrl: 'data:image/png;base64,AA==' }],
+    agentConversations: [agentConversation({
+      rounds: [{
+        id: 'round-a',
+        index: 1,
+        userMessageId: 'msg-a',
+        prompt: 'p',
+        inputImageIds: ['conv-in'],
+        outputTaskIds: [],
+        status: 'done',
+        error: null,
+        createdAt: 1,
+        finishedAt: 2,
+      }],
+    })],
+  })
+
+  const sizes = vi.spyOn(exportImages, 'getExportImageSizes').mockImplementation(async (ids) => ids.map((id) => ({ id, bytes: 100 })))
+  const read = vi.spyOn(exportImages, 'readExportImages').mockResolvedValue({ images: [], thumbnailsByImageId: new Map() })
+  const saveFile = vi.spyOn(save, 'saveFile').mockResolvedValue('backup.zip')
+  try {
+    await exportData({ exportConfig: false, exportTasks: true })
+    expect(sizes).toHaveBeenCalledTimes(1)
+    expect([...sizes.mock.calls[0][0]].sort()).toEqual(['conv-in', 'task-in', 'task-out'])
+    expect(read).toHaveBeenCalledTimes(1)
+    expect([...read.mock.calls[0][0]].sort()).toEqual(['conv-in', 'task-in', 'task-out'])
+  } finally {
+    sizes.mockRestore()
+    read.mockRestore()
+    saveFile.mockRestore()
+  }
+})
+
 describe('data operation locking', () => {
   it('detects running and recoverable work before import or export', () => {
     expect(hasActiveDataOperations([task({ status: 'running' })], [])).toBe(true)

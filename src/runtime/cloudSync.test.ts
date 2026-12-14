@@ -2,15 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoredImage, SyncConfig, TaskRecord } from '../types'
 import { DEFAULT_PARAMS } from '../types'
+import { normalizeAgentConversations } from '../lib/agentConversationState'
 import { cancelDataProgress, useDataProgress } from '../lib/dataProgress'
 import { setPresetConfig } from '../lib/presetConfig'
 import { ALL_FAVORITES_COLLECTION_ID } from '../lib/favoriteState'
 import { DEFAULT_SYNC_CONFIG, getSyncScopeKey } from '../lib/syncConfig'
 import { getLanguage, getLanguageMode, setLanguageMode } from '../lib/i18n'
-import { gunzipJson, gzipJson, type SyncDeltaFile } from '../lib/syncModel'
-import { recordSyncDeletion, resetLocalSyncBaseline } from '../lib/syncStateStorage'
+import { gunzipJson, gzipJson, hashEntity, type SyncDeltaFile } from '../lib/syncModel'
+import { loadLocalSyncState, recordSyncDeletion, refreshSyncStatusFromStorage, resetLocalSyncBaseline, saveLocalSyncState } from '../lib/syncStateStorage'
 import type { SyncStorage } from '../lib/syncStorage'
-import { DEFAULT_SETTINGS } from '../store/settingsSchema'
+import { DEFAULT_SETTINGS, SYNC_PREFERENCE_SETTING_KEYS } from '../store/settingsSchema'
 import { useStore } from '../store/state'
 
 const mockDb = vi.hoisted(() => ({
@@ -74,6 +75,7 @@ vi.mock('../lib/imageCache', async (importOriginal) => {
 })
 
 import { cleanupUnusedCloudImages, clearCloudSyncData, syncCloudData } from './cloudSync'
+import { COMPACTION_DELTA_THRESHOLD } from './cloudSyncRemote'
 
 function createMemoryStorage(): SyncStorage & { files: Map<string, Uint8Array>; putCount: number } {
   const files = new Map<string, Uint8Array>()
@@ -105,6 +107,14 @@ function createMemoryStorage(): SyncStorage & { files: Map<string, Uint8Array>; 
     },
   }
   return storage
+}
+
+async function uploadedProfiles(remote: ReturnType<typeof createMemoryStorage>) {
+  const paths = await remote.list('settings/deltas')
+  return paths.flatMap((path) => {
+    const delta = gunzipJson<SyncDeltaFile>(remote.files.get(path)!)
+    return Object.values(delta.changes.profiles ?? {}).map((record) => record.value)
+  })
 }
 
 function makeTask(id: string, prompt: string, outputImages: string[], createdAt = 1_700_000_000_000): TaskRecord {
@@ -155,6 +165,7 @@ describe('cloudSync end-to-end incremental sync', () => {
       favoriteCollections: [{ id: 'default', name: '默认收藏夹', createdAt: 1, updatedAt: 1 }],
       defaultFavoriteCollectionId: 'default',
       settings: { ...DEFAULT_SETTINGS },
+      dismissedPresetProfileIds: [],
       syncConfig: TEST_SYNC_CONFIG,
       confirmDialog: null,
       toast: null,
@@ -438,6 +449,95 @@ describe('cloudSync end-to-end incremental sync', () => {
     expect(res.synced).toBe(false)
     expect(res.canceled).toBe(true)
     expect(useDataProgress.getState().progress).toBeNull()
+  })
+
+  it('旧设备升级后补齐默认偏好，不覆盖另一端已同步的语言和主题', async () => {
+    const remote = createMemoryStorage()
+    const config = { ...TEST_SYNC_CONFIG, syncTasks: false, syncSettings: true }
+    const sync = () => syncCloudData({ reason: 'manual', configOverride: config, storageOverride: remote })
+    await sync()
+
+    // 两台设备的旧基线均未记录字段清单，云端偏好也缺少两个字段。
+    const path = (await remote.list('settings/deltas'))[0]
+    const delta = gunzipJson<SyncDeltaFile>(remote.files.get(path)!)
+    const prefs = delta.changes.settingsPrefs!
+    const { language, showTaskNavigationBar, ...legacy } = prefs.value!
+    remote.files.set(path, gzipJson({ ...delta, changes: { ...delta.changes, settingsPrefs: { ...prefs, value: legacy } } }))
+    const state = await loadLocalSyncState()
+    state.baseline.settingsPrefs = { hlc: prefs.hlc, hash: hashEntity(legacy) }
+    await saveLocalSyncState(state)
+
+    const changed = { language: 'en', colorMode: 'dark', showTaskNavigationBar: false } as const
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, ...changed } })
+    await sync()
+    const deviceA = mockDb.syncState
+    expect(await remote.list('settings/deltas')).toHaveLength(2)
+
+    await saveLocalSyncState({ ...state, deviceId: 'deviceB' })
+    useStore.setState({ settings: DEFAULT_SETTINGS })
+    await sync()
+    expect(useStore.getState().settings).toMatchObject(changed)
+    expect((await loadLocalSyncState()).baseline.settingsPrefs?.keys).toEqual(SYNC_PREFERENCE_SETTING_KEYS)
+    await sync()
+    expect(await remote.list('settings/deltas')).toHaveLength(2)
+
+    mockDb.syncState = deviceA
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, ...changed } })
+    await sync()
+    expect(useStore.getState().settings).toMatchObject(changed)
+  })
+
+  it.each([false, true])('仅浏览历史分支不覆盖另一端追加的轮次和消息，整条会话旧基线=%s', async (legacy) => {
+    const remote = createMemoryStorage()
+    const sync = () => syncCloudData({ reason: 'manual', configOverride: TEST_SYNC_CONFIG, storageOverride: remote })
+    const [original] = normalizeAgentConversations([{
+      id: 'chat', title: '示例', createdAt: 1, updatedAt: 2, activeRoundId: 'a',
+      rounds: ['a', 'b'].map((id) => ({ id, userMessageId: id, createdAt: 1 })),
+      messages: ['a', 'b'].map((id) => ({ id, role: 'user', roundId: id, content: id, createdAt: 1 })),
+    }])
+    mockDb.conversations.set(original.id, original)
+    useStore.setState({ agentConversations: [original] })
+    await sync()
+    const initialA = mockDb.syncState
+
+    mockDb.syncState = null
+    await sync()
+    if (legacy) {
+      const state = await loadLocalSyncState()
+      state.baseline.agentConversations.chat.hash = hashEntity(original)
+      await saveLocalSyncState(state)
+      await refreshSyncStatusFromStorage([original])
+    }
+    const deviceB = mockDb.syncState
+    useStore.getState().setActiveAgentRoundId('chat', 'b')
+    const viewed = useStore.getState().agentConversations[0]
+    expect(viewed).toMatchObject({ activeRoundId: 'b', visitedRoundIds: ['a'], updatedAt: original.updatedAt })
+
+    mockDb.syncState = initialA
+    const [extended] = normalizeAgentConversations([{
+      ...original, activeRoundId: 'c', updatedAt: 3,
+      rounds: [...original.rounds, { id: 'c', parentRoundId: 'a', userMessageId: 'c', createdAt: 3 }],
+      messages: [...original.messages, { id: 'c', role: 'user', roundId: 'c', content: '继续', createdAt: 3 }],
+    }])
+    mockDb.conversations.set('chat', extended)
+    useStore.setState({ agentConversations: [extended] })
+    await sync()
+    const deviceA = mockDb.syncState
+    const deltas = await remote.list('tasks/deltas')
+
+    mockDb.syncState = deviceB
+    mockDb.conversations.set('chat', viewed)
+    useStore.setState({ agentConversations: [viewed] })
+    await sync()
+    expect(useStore.getState().agentConversations[0].rounds).toEqual(extended.rounds)
+    expect(useStore.getState().agentConversations[0].messages).toEqual(extended.messages)
+    expect(await remote.list('tasks/deltas')).toEqual(deltas)
+
+    mockDb.syncState = deviceA
+    mockDb.conversations.set('chat', extended)
+    useStore.setState({ agentConversations: [extended] })
+    await sync()
+    expect(useStore.getState().agentConversations[0]).toEqual(extended)
   })
 
   it('isolates settings domain from tasks domain when one device disables syncSettings', async () => {
@@ -1092,7 +1192,6 @@ describe('cloudSync end-to-end incremental sync', () => {
     expect(useStore.getState().toast?.message).toContain('已同步变更')
 
     // 2. 启动非严格读取失败时，不覆写已有 syncState
-    const { refreshSyncStatusFromStorage } = await import('../lib/syncStateStorage')
     const savedBeforeFail = mockDb.syncState!
     const dbMod = await import('../lib/db')
     vi.mocked(dbMod.getSyncStateRecord).mockRejectedValueOnce(new Error('transient read error'))
@@ -1312,5 +1411,334 @@ describe('cloudSync end-to-end incremental sync', () => {
     const afterLegacyGc = JSON.parse(mockDb.syncState!)
     expect(afterLegacyGc.scopeKey).toBe(getSyncScopeKey(webdavAlice))
     expect(afterLegacyGc.knownRemoteBlobs).toEqual([keptHash])
+  })
+
+  it('本地重传参考图清除 sourceUrl 后，再次同步不会从旧缓存回填过期链接', async () => {
+    const storage = createMemoryStorage()
+    const syncConfig: SyncConfig = { ...TEST_SYNC_CONFIG, syncSettings: false, syncTasks: true }
+    const taskRecord: TaskRecord = {
+      ...makeTask('task-reupload', 'reupload ref', ['img-out'], 1000),
+      inputImageIds: ['img-ref'],
+    }
+    mockDb.images.set('img-out', { id: 'img-out', dataUrl: IMG_PNG_1, createdAt: 1000, source: 'generated', width: 1, height: 1 })
+    mockDb.images.set('img-ref', { id: 'img-ref', dataUrl: IMG_PNG_2, createdAt: 1000, source: 'upload', width: 1, height: 1 })
+    mockDb.tasks.set(taskRecord.id, taskRecord)
+    useStore.setState({
+      tasks: [taskRecord],
+      imageSourceUrls: { 'img-ref': 'https://cdn.example.com/expired.png' },
+    })
+
+    const first = await syncCloudData({ configOverride: syncConfig, storageOverride: storage })
+    expect(first.synced).toBe(true)
+
+    // 用户改为本地上传相同参考图，清除已过期的 sourceUrl 后再次同步
+    useStore.setState({ imageSourceUrls: {} })
+    const second = await syncCloudData({ configOverride: syncConfig, storageOverride: storage })
+    expect(second.synced).toBe(true)
+    expect(useStore.getState().imageSourceUrls['img-ref']).toBeUndefined()
+  })
+
+  it('拉取压实快照时保留本机对过期参考图链接的清除，仍可接收新链接', async () => {
+    const remote = createMemoryStorage()
+    const sync = () => syncCloudData({ configOverride: TEST_SYNC_CONFIG, storageOverride: remote })
+    const task = { ...makeTask('task', 'example', []), inputImageIds: ['ref'] }
+    const expired = 'https://cdn.example.com/expired.png'
+    mockDb.tasks.set(task.id, task)
+    mockDb.images.set('ref', { id: 'ref', dataUrl: IMG_PNG_1, source: 'upload' })
+    useStore.setState({ tasks: [task], imageSourceUrls: { ref: expired } })
+    await sync()
+    const deviceA = mockDb.syncState
+
+    mockDb.syncState = null
+    mockDb.tasks.clear()
+    mockDb.images.clear()
+    useStore.setState({ tasks: [], imageSourceUrls: {} })
+    expect((await sync()).downloadedImages).toBe(1)
+    expect(useStore.getState().imageSourceUrls.ref).toBe(expired)
+    // B 清除链接后复核云端原图，仍需记住上次看到的链接。
+    useStore.setState({ imageSourceUrls: {} })
+    await remote.put(`blobs/aa/${'a'.repeat(64)}`, new Uint8Array([1]))
+    await cleanupUnusedCloudImages({ configOverride: TEST_SYNC_CONFIG, storageOverride: remote })
+    await sync()
+    expect(useStore.getState().imageSourceUrls.ref).toBeUndefined()
+    expect((await loadLocalSyncState()).remoteImages.ref.sourceUrl).toBe(expired)
+    const deviceB = mockDb.syncState
+
+    // A 的其他任务触发压实，快照仍包含原参考图链接。
+    mockDb.syncState = deviceA
+    useStore.setState({ imageSourceUrls: { ref: expired } })
+    for (let i = 1; i < COMPACTION_DELTA_THRESHOLD; i++) {
+      mockDb.tasks.set('other', makeTask('other', String(i), []))
+      await sync()
+    }
+    expect(await remote.list('tasks/snapshots')).toHaveLength(1)
+    const compactedA = mockDb.syncState
+
+    mockDb.syncState = deviceB
+    mockDb.tasks.delete('other')
+    useStore.setState({ tasks: [task], imageSourceUrls: {} })
+    expect((await sync()).downloadedTasks).toBe(1)
+    expect(useStore.getState().imageSourceUrls.ref).toBeUndefined()
+    const compactedB = mockDb.syncState
+
+    mockDb.syncState = compactedA
+    const fresh = 'https://cdn.example.com/fresh.png'
+    mockDb.tasks.set(task.id, { ...task, prompt: 'updated' })
+    useStore.setState({ imageSourceUrls: { ref: fresh } })
+    await sync()
+
+    mockDb.syncState = compactedB
+    mockDb.tasks.set(task.id, task)
+    useStore.setState({ imageSourceUrls: {} })
+    await sync()
+    expect(useStore.getState().imageSourceUrls.ref).toBe(fresh)
+  })
+
+  it('远端删除最后一个有效 API 配置后，接收端连续同步仍保留空白占位和删除墓碑', async () => {
+    const remote = createMemoryStorage()
+    const config = { ...TEST_SYNC_CONFIG, syncSettings: true, syncTasks: false }
+    const sync = () => syncCloudData({ configOverride: config, storageOverride: remote })
+    const profile = { ...DEFAULT_SETTINGS.profiles[0], id: 'x', name: 'Example', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-example' }
+    useStore.setState({
+      settings: { ...DEFAULT_SETTINGS, profiles: [...DEFAULT_SETTINGS.profiles, profile], activeProfileId: profile.id },
+    })
+    await sync()
+    const deviceA = mockDb.syncState
+
+    mockDb.syncState = null
+    useStore.setState({ settings: DEFAULT_SETTINGS })
+    await sync()
+    const deviceB = mockDb.syncState
+    const settingsB = useStore.getState().settings
+    expect(settingsB.profiles).toMatchObject([{ id: profile.id, apiKey: profile.apiKey }])
+
+    mockDb.syncState = deviceA
+    useStore.setState({ settings: DEFAULT_SETTINGS })
+    await recordSyncDeletion('profiles', [profile.id])
+    await sync()
+    const tombstone = (await loadLocalSyncState()).baseline.profiles[profile.id]
+    expect(tombstone.deleted).toBe(true)
+
+    mockDb.syncState = deviceB
+    useStore.setState({ settings: settingsB })
+    for (let i = 0; i < 2; i++) {
+      expect((await sync()).synced).toBe(true)
+      expect(useStore.getState().settings).toMatchObject({
+        profiles: DEFAULT_SETTINGS.profiles, activeProfileId: DEFAULT_SETTINGS.activeProfileId, apiKey: '',
+      })
+      expect((await loadLocalSyncState()).baseline.profiles[profile.id]).toEqual(tombstone)
+    }
+  })
+
+  it.each([false, true])('两端分别删除一个配置后，空白占位不会重新上传已删的默认配置，预置=%s', async (preset) => {
+    const remote = createMemoryStorage()
+    const config = { ...TEST_SYNC_CONFIG, syncSettings: true, syncTasks: false }
+    const sync = () => syncCloudData({ configOverride: config, storageOverride: remote })
+    const keyed = { ...DEFAULT_SETTINGS.profiles[0], apiKey: 'sk-example' }
+    const other = { ...keyed, id: 'other', name: 'Example' }
+    if (preset) setPresetConfig({ profiles: [keyed], customProviders: [] })
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, profiles: [keyed, other] } })
+    await sync()
+    const deviceA = mockDb.syncState
+    mockDb.syncState = null
+    await sync()
+    const deviceB = mockDb.syncState
+
+    mockDb.syncState = deviceA
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, profiles: [other], activeProfileId: other.id } })
+    await recordSyncDeletion('profiles', [keyed.id])
+    await sync()
+
+    mockDb.syncState = deviceB
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, profiles: [keyed] } })
+    await recordSyncDeletion('profiles', [other.id])
+    await sync()
+    const deltas = await remote.list('settings/deltas')
+    await sync()
+    expect(useStore.getState().settings.profiles).toMatchObject([{ apiKey: '' }])
+    expect((await loadLocalSyncState()).baseline.profiles[keyed.id]?.deleted).toBe(true)
+    if (preset) expect(useStore.getState().dismissedPresetProfileIds).toContain(keyed.id)
+    expect(await remote.list('settings/deltas')).toEqual(deltas)
+  })
+
+  it('两台空白设备同步后，一端导入其他配置不影响另一端填写并上传默认配置的密钥', async () => {
+    const remote = createMemoryStorage()
+    const config = { ...TEST_SYNC_CONFIG, syncSettings: true, syncTasks: false }
+    const sync = () => syncCloudData({ configOverride: config, storageOverride: remote })
+
+    await sync()
+    const deviceA = mockDb.syncState
+    mockDb.syncState = null
+    useStore.setState({ settings: DEFAULT_SETTINGS })
+    await sync()
+    const deviceB = mockDb.syncState
+
+    mockDb.syncState = deviceA
+    const imported = { ...DEFAULT_SETTINGS.profiles[0], id: 'imported', name: 'Example', apiKey: 'sk-imported' }
+    useStore.setState({
+      settings: { ...DEFAULT_SETTINGS, profiles: [...DEFAULT_SETTINGS.profiles, imported], activeProfileId: imported.id },
+    })
+    await sync()
+    expect(await uploadedProfiles(remote)).toMatchObject([{ id: imported.id, apiKey: imported.apiKey }])
+    // 其他配置已有基线时，空白占位仍不参与同步。
+    await sync()
+    expect(await uploadedProfiles(remote)).toHaveLength(1)
+
+    mockDb.syncState = deviceB
+    const keyed = { ...DEFAULT_SETTINGS.profiles[0], apiKey: 'sk-device-b' }
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, profiles: [keyed] } })
+    await sync()
+    const expected = expect.objectContaining({ id: 'default-openai', apiKey: keyed.apiKey })
+    expect(useStore.getState().settings.profiles).toContainEqual(expected)
+    expect(await uploadedProfiles(remote)).toContainEqual(expected)
+  })
+
+  it('空白新设备直接采纳云端配置，不保留默认占位', async () => {
+    const remote = createMemoryStorage()
+    const config = { ...TEST_SYNC_CONFIG, syncSettings: true, syncTasks: false }
+    const cloud = { ...DEFAULT_SETTINGS.profiles[0], id: 'cloud', name: 'Example', apiKey: 'sk-cloud' }
+    useStore.setState({ settings: { ...DEFAULT_SETTINGS, profiles: [cloud], activeProfileId: cloud.id } })
+    await syncCloudData({ configOverride: config, storageOverride: remote })
+
+    mockDb.syncState = null
+    useStore.setState({ settings: DEFAULT_SETTINGS })
+    await syncCloudData({ configOverride: config, storageOverride: remote })
+    expect(useStore.getState().settings.profiles).toMatchObject([{ id: cloud.id, apiKey: cloud.apiKey }])
+    expect(useStore.getState().settings.activeProfileId).toBe(cloud.id)
+  })
+
+  it('首次同步不上传空白默认占位配置，不覆盖另一端的自定义地址与密钥', async () => {
+    const storage = createMemoryStorage()
+    const syncConfig: SyncConfig = { ...TEST_SYNC_CONFIG, syncSettings: true, syncTasks: false }
+
+    // 1. 设备 A 仅有空白默认占位配置，首次同步不上传空白 default-openai
+    useStore.setState({ settings: DEFAULT_SETTINGS })
+    const aSync = await syncCloudData({ configOverride: syncConfig, storageOverride: storage })
+    expect(aSync.synced).toBe(true)
+
+    // 2. 设备 B 已在 default-openai 填好自定义地址与 API Key，接入同一云端目录不会被覆盖
+    mockDb.syncState = null
+    const configuredProfile = {
+      ...DEFAULT_SETTINGS.profiles[0],
+      baseUrl: 'https://custom.example.com/v1',
+      apiKey: 'sk-device-b',
+    }
+    useStore.setState({
+      settings: { ...DEFAULT_SETTINGS, profiles: [configuredProfile], activeProfileId: 'default-openai' },
+    })
+    const bSync = await syncCloudData({ configOverride: syncConfig, storageOverride: storage })
+    expect(bSync.synced).toBe(true)
+    expect(useStore.getState().settings.profiles[0]).toMatchObject({
+      id: 'default-openai',
+      baseUrl: 'https://custom.example.com/v1',
+      apiKey: 'sk-device-b',
+    })
+  })
+
+  it('已有基线的默认配置主动清空密钥后，首次接入的设备也会清空旧密钥', async () => {
+    const syncConfig = { ...TEST_SYNC_CONFIG, syncSettings: true, syncTasks: false }
+    const clearedStorage = createMemoryStorage()
+    const keyedDefault = { ...DEFAULT_SETTINGS.profiles[0], apiKey: 'sk-old' }
+    useStore.setState({
+      settings: { ...DEFAULT_SETTINGS, profiles: [keyedDefault], activeProfileId: 'default-openai' },
+    })
+    await syncCloudData({ configOverride: syncConfig, storageOverride: clearedStorage })
+    useStore.setState({ settings: DEFAULT_SETTINGS })
+    await syncCloudData({ configOverride: syncConfig, storageOverride: clearedStorage })
+    expect(await uploadedProfiles(clearedStorage)).toMatchObject([
+      { id: 'default-openai', apiKey: 'sk-old' },
+      { id: 'default-openai', apiKey: '' },
+    ])
+
+    mockDb.syncState = null
+    useStore.setState({
+      settings: { ...DEFAULT_SETTINGS, profiles: [keyedDefault], activeProfileId: 'default-openai' },
+    })
+    const bClearedSync = await syncCloudData({ configOverride: syncConfig, storageOverride: clearedStorage })
+    expect(bClearedSync.synced).toBe(true)
+    expect(useStore.getState().settings.profiles[0].apiKey).toBe('')
+  })
+
+  it('启动阶段未完成旧版 Agent 会话基线迁移时，直接同步也能识别旧哈希并避免覆盖云端新增轮次', async () => {
+    const storage = createMemoryStorage()
+    const syncConfig: SyncConfig = { ...TEST_SYNC_CONFIG, syncSettings: false, syncTasks: true }
+    const [baseConv] = normalizeAgentConversations([{
+      id: 'conv-unmigrated',
+      title: '旧会话',
+      createdAt: 1000,
+      updatedAt: 1000,
+      activeRoundId: 'r1',
+      rounds: [{ id: 'r1', userMessageId: 'm1', createdAt: 1000 }],
+      messages: [{ id: 'm1', role: 'user', roundId: 'r1', content: '第一轮', createdAt: 1000 }],
+    }])
+    const [updatedRemoteConv] = normalizeAgentConversations([{
+      ...baseConv,
+      updatedAt: 2000,
+      activeRoundId: 'r2',
+      rounds: [
+        ...baseConv.rounds,
+        { id: 'r2', parentRoundId: 'r1', userMessageId: 'm2', createdAt: 2000 },
+      ],
+      messages: [
+        ...baseConv.messages,
+        { id: 'm2', role: 'user', roundId: 'r2', content: '第二轮', createdAt: 2000 },
+      ],
+    }])
+
+    const remoteDelta = {
+      formatVersion: 1,
+      kind: 'delta',
+      deviceId: 'device-a',
+      vaultId: 'vault-conv',
+      hlc: '1700000005000-0000-device-a',
+      createdAt: 1700000005000,
+      changes: {
+        tasks: {},
+        favoriteCollections: {},
+        agentConversations: {
+          [updatedRemoteConv.id]: { hlc: '1700000005000-0000-device-a', value: updatedRemoteConv },
+        },
+        images: {},
+      },
+    }
+    storage.files.set('meta.json', new TextEncoder().encode(JSON.stringify({
+      formatVersion: 1,
+      createdAt: 1700000001000,
+      vaultId: 'vault-conv',
+    })))
+    storage.files.set('tasks/deltas/1700000005000-0000-device-a.json.gz', gzipJson(remoteDelta))
+
+    mockDb.conversations.set(baseConv.id, baseConv)
+    useStore.setState({ agentConversations: [baseConv] })
+    // 模拟启动迁移未执行：baseline 仍保留不带 content: 前缀的旧版整条对象哈希
+    mockDb.syncState = JSON.stringify({
+      deviceId: 'device-b',
+      lastHlc: '1700000001000-0000-device-b',
+      scopeKey: getSyncScopeKey(syncConfig),
+      remoteVaultId: 'vault-conv',
+      remoteBlobsGcAt: null,
+      appliedTaskFiles: [],
+      coveredTaskDeltas: [],
+      appliedSettingsFiles: [],
+      coveredSettingsDeltas: [],
+      knownRemoteBlobs: [],
+      remoteImages: {},
+      baseline: {
+        tasks: {},
+        favoriteCollections: {},
+        agentConversations: {
+          [baseConv.id]: { hlc: '1700000001000-0000-device-b', hash: hashEntity(baseConv) },
+        },
+        profiles: {},
+        customProviders: {},
+      },
+      pendingDeletes: { tasks: {}, favoriteCollections: {}, agentConversations: {}, profiles: {}, customProviders: {} },
+      lastSyncAt: 1700000001000,
+      lastSyncSummary: null,
+    })
+
+    const res = await syncCloudData({ configOverride: syncConfig, storageOverride: storage })
+    expect(res.synced).toBe(true)
+    expect(useStore.getState().agentConversations[0].rounds).toHaveLength(2)
   })
 })

@@ -845,7 +845,7 @@ export const useStore = create<AppState>()(
         }
         return {
           agentConversations: state.agentConversations.map((item) => item === conversation
-            ? { ...item, ...selectAgentBranch(item, roundId), updatedAt: Date.now() } : item),
+            ? { ...item, ...selectAgentBranch(item, roundId) } : item),
           agentInputDrafts: drafts,
           ...(visible ? { agentEditingRoundId: null, ...restoreAgentInputDraftState(drafts, conversationId) } : {}),
         }

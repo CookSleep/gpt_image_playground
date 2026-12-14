@@ -1,8 +1,9 @@
 import { create } from 'zustand'
+import type { AgentConversation } from '../types'
 import { getSyncStateRecord, putSyncStateRecord } from './db'
 import { isRecord } from './isRecord'
 import { isTauri } from './platform'
-import { createEmptyBaseline, nextHlc, parseHlc, type SyncBaseline, type SyncImageMeta } from './syncModel'
+import { createEmptyBaseline, nextHlc, parseHlc, upgradeConversationBaseline, type SyncBaseline, type SyncImageMeta } from './syncModel'
 
 const LEGACY_LOCAL_STORAGE_KEY = 'gpt-image-playground-sync-state'
 
@@ -126,6 +127,10 @@ function normalizeBaselineMap(input: unknown): Record<string, NonNullable<SyncBa
 function normalizeBaseline(input: unknown): SyncBaseline {
   const empty = createEmptyBaseline()
   if (!isRecord(input)) return empty
+  const settingsPrefs: SyncBaseline['settingsPrefs'] = normalizeBaselineEntry(input.settingsPrefs)
+  if (settingsPrefs && isRecord(input.settingsPrefs) && Array.isArray(input.settingsPrefs.keys)) {
+    settingsPrefs.keys = normalizeStringList(input.settingsPrefs.keys)
+  }
   return {
     tasks: normalizeBaselineMap(input.tasks),
     favoriteCollections: normalizeBaselineMap(input.favoriteCollections),
@@ -133,7 +138,7 @@ function normalizeBaseline(input: unknown): SyncBaseline {
     agentConversations: normalizeBaselineMap(input.agentConversations),
     profiles: normalizeBaselineMap(input.profiles),
     customProviders: normalizeBaselineMap(input.customProviders),
-    settingsPrefs: normalizeBaselineEntry(input.settingsPrefs),
+    settingsPrefs,
   }
 }
 
@@ -255,8 +260,19 @@ function publishSyncStatus(state: LocalSyncState) {
   })
 }
 
-export async function refreshSyncStatusFromStorage(): Promise<void> {
-  publishSyncStatus(await loadLocalSyncState({ createIfMissing: false }))
+export function refreshSyncStatusFromStorage(conversations: AgentConversation[] = []): Promise<void> {
+  return enqueueStateTask(async () => {
+    const { raw, failed } = await readRaw()
+    const state = parseSyncState(raw)
+    publishSyncStatus(state)
+    if (failed || !raw) return
+
+    // 在首次切换分支前迁移整条会话哈希，保留尚未同步的编辑。
+    const upgraded = upgradeConversationBaseline(conversations, state.baseline.agentConversations)
+    if (!upgraded.migrated) return
+    state.baseline.agentConversations = upgraded.baseline
+    await writeRaw(JSON.stringify(state))
+  })
 }
 
 export function saveLocalSyncState(state: LocalSyncState): Promise<void> {
