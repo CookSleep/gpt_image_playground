@@ -68,18 +68,28 @@ interface SettingsNavigationProps {
 export default function SettingsNavigation({ activeTab, onChange }: SettingsNavigationProps) {
   useLanguage()
   return (
-    <div className="w-full sm:w-56 shrink-0 flex flex-col border-b sm:border-b-0 sm:border-r border-line bg-fill-subtle">
-      <nav className="flex-1 overflow-x-auto sm:overflow-y-auto custom-scrollbar p-3 space-x-1 sm:space-x-0 sm:space-y-1 flex sm:flex-col">
-        {SETTINGS_TABS.filter((tab) => tab.id !== 'skill' || isTauri).map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => onChange(tab.id)}
-            className={`whitespace-nowrap flex-shrink-0 flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-xl transition-colors ${activeTab === tab.id ? 'raised text-tone-blue font-medium' : 'text-fg-secondary hover:bg-fill'}`}
-          >
-            {tab.icon}
-            {tab.label()}
-          </button>
-        ))}
+    <div className="w-full sm:w-max sm:min-w-40 sm:max-w-64 shrink-0 flex flex-col border-b sm:border-b-0 sm:border-r border-line bg-fill-subtle">
+      <nav className="flex-1 overflow-x-auto sm:overflow-x-hidden sm:overflow-y-auto custom-scrollbar p-3 space-x-1 sm:space-x-0 sm:space-y-1 flex sm:flex-col">
+        {SETTINGS_TABS.filter((tab) => tab.id !== 'skill' || isTauri).map((tab) => {
+          const label = tab.label()
+          return (
+            <button
+              key={tab.id}
+              onClick={() => onChange(tab.id)}
+              className={`whitespace-nowrap flex-shrink-0 flex items-center gap-2.5 px-3 py-2.5 text-sm rounded-xl transition-colors ${activeTab === tab.id ? 'raised text-tone-blue font-medium' : 'text-fg-secondary hover:bg-fill'}`}
+            >
+              {tab.icon}
+              <span className="grid min-w-0 text-left">
+                <span className="col-start-1 row-start-1 truncate">{label}</span>
+                <span
+                  aria-hidden="true"
+                  data-sizer={label}
+                  className="invisible col-start-1 row-start-1 h-0 overflow-hidden font-medium after:content-[attr(data-sizer)]"
+                />
+              </span>
+            </button>
+          )
+        })}
       </nav>
     </div>
   )

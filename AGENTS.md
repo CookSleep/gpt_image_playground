@@ -177,6 +177,7 @@ else params = baseParams
 ## 国际化与双语维护
 
 - 界面文案变更同步维护 `src/locales/zh-CN/translation.json` 与 `src/locales/en/translation.json`（英文带数量词条使用 `_one`/`_other` 复数，遵循 `src/locales/locales.test.ts` 校验）。
+- 多语言控件与导航宽度按内容自适应（优先用 `w-max` 搭配 `min-w-*`/`max-w-*`，或在弹性布局里用 `min-w-0 flex-1` + `truncate`），避免为适配英文写死过宽的固定宽度；下拉框按选项定宽时使用 `Select` 的 `fitOptions`（设置项复用 `SETTING_SELECT_WRAPPER_CLASS`），切换状态或字重易抖动时用 `grid` + `data-sizer`（`after:content-[attr(data-sizer)]`）零高度占位，不污染 `textContent` 与无障碍名称。
 - 英文配置名、选项与设置路径强调与中文 `「...」` 对应：在确认弹窗（`renderMessage`）中用 `**...**` 或 `“...”` 保持加粗，在公告、Toast、气泡与设置说明等纯文本中使用英文弯引号 `“...”`（如 `“Settings → API configuration”`）。
 - 界面提供给用户复制给外部 LLM 的提示词（如 `src/lib/settingsCustomProvider.ts` 中的自定义服务商提示词）按当前界面语言维护中英文版本，并同步更新 `docs/custom-provider-llm-prompt.md` 与 `docs/custom-provider-llm-prompt.en.md`。
 - 客户端附带的面向用户 Skill 位于 `src-tauri/resources/skills/gpt-image-playground/` 与 `src-tauri/resources/skills/en/gpt-image-playground/`（均保留 `name: gpt-image-playground` 供切换语言时自动更新），`references/custom-provider.md` 与 `settingsCustomProvider.ts` 保持同步；面向本仓库开发者的工作区 Skill 统一存放在 `.agents/skills/`。

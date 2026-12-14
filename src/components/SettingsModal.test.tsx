@@ -20,6 +20,14 @@ it('switches the open settings dialog and keeps the active API profile', () => {
       useStore.getState().setShowSettings(true)
       root.render(<SettingsModal />)
     })
+    const checkTabSizers = () => {
+      for (const tab of container.querySelectorAll('nav button')) {
+        const sizer = tab.querySelector('[data-sizer]')
+        expect(sizer?.getAttribute('data-sizer')).toBe(tab.textContent)
+        expect(sizer?.getAttribute('aria-hidden')).toBe('true')
+        expect(sizer?.classList.contains('font-medium')).toBe(true)
+      }
+    }
     const clickTab = (label: string) => {
       const tab = Array.from(container.querySelectorAll('nav button')).find((button) => button.textContent === label) as HTMLButtonElement
       act(() => tab.click())
@@ -43,11 +51,13 @@ it('switches the open settings dialog and keeps the active API profile', () => {
     const persistedStock = () => JSON.parse(localStorage.getItem(useStore.persist.getOptions().name!)!).state.settings.profiles.find((profile: { id: string }) => profile.id === stockId)
 
     expect(container.querySelector<HTMLInputElement>('[aria-label="配置名称"]')?.value).toBe('默认')
+    checkTabSizers()
     clickTab('外观配置')
     expect(container.querySelector('select')).toBeNull()
     selectLanguage('en')
     expect(useStore.getState().settings.language).toBe('en')
     expect(container.querySelector('h3')?.textContent).toBe('Settings')
+    checkTabSizers()
 
     clickTab('API configuration')
     const name = container.querySelector<HTMLInputElement>('[aria-label="Configuration name"]')!
