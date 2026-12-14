@@ -1,6 +1,6 @@
 import type { ApiProfile, AppSettings, TaskParams } from '../../types'
 import { getCustomProviderDefinition } from '../../providers/profileConfig'
-import { normalizeSeedreamImageSize, SEEDREAM_RESOLUTIONS } from '../../lib/size'
+import { normalizeSeedreamImageSize, SEEDREAM_AUTO_RESOLUTIONS, SEEDREAM_RESOLUTIONS } from '../../lib/size'
 import { getCustomRequestCapabilities } from './customCapabilities'
 import { getImageModelFamily, getImageModelFieldsForProfile } from './modelCatalog'
 import { getImageParameterPatch, parseCliParameterPatch } from './parameterSchema'
@@ -50,7 +50,7 @@ export function resolveCliParams(
       patch.aspect_ratio = 'custom'
       patch.resolution = undefined
     } else {
-      explicitError = `Seedream size 必须是 auto、${SEEDREAM_RESOLUTIONS.join('、')} 或正整数宽高（如 1281x721）`
+      explicitError = `Seedream size 必须是 auto、${SEEDREAM_AUTO_RESOLUTIONS.join('、')} 或正整数宽高（如 1281x721）`
     }
   } else if (sizeMode === 'seedream' && patch.resolution !== undefined && draft.aspect_ratio === 'custom' && patch.aspect_ratio === undefined) {
     patch.aspect_ratio = 'auto'
@@ -59,7 +59,17 @@ export function resolveCliParams(
     patch.background = patch.transparent_output ? 'transparent' : 'opaque'
   }
 
-  const spec = resolveImageSpec(settings, profile, { ...draft, ...patch }, { ...context, explicitParams: input, formatPolicy: 'requested' })
+  const resolve = () => resolveImageSpec(settings, profile, { ...draft, ...patch }, { ...context, explicitParams: input, formatPolicy: 'requested' })
+  let spec = resolve()
+  if (sizeMode === 'seedream' && patch.resolution === undefined
+    && (patch.aspect_ratio === undefined || patch.aspect_ratio === 'auto')
+    && spec.params.aspect_ratio === 'auto' && spec.error) {
+    const auto = spec.resolveSizeSelection({ ...patch, aspect_ratio: 'auto' }, 'ratio')
+    if (!auto.error && auto.params.resolution !== spec.params.resolution) {
+      patch.resolution = auto.params.resolution
+      spec = resolve()
+    }
+  }
   for (const key of ['quality', 'complexity', 'moderation'] as const) {
     const value = spec.output.choices[key].value
     if (args[key] === undefined && value !== undefined && key in spec.draftChanges) Object.assign(patch, { [key]: value })
@@ -68,8 +78,10 @@ export function resolveCliParams(
   if (args.transparent_output !== undefined && patch.background) explicitError ??= spec.output.valueReason('background', patch.background)
   for (const key of Object.keys(spec.controls) as Array<keyof TaskParams>) {
     if (args[key] === undefined) continue
-    if (key === 'size') {
-      const selecting = sizeMode === 'seedream' && patch.aspect_ratio === 'auto' ? patch.resolution ? 'tier' : 'ratio' : undefined
+    const seedreamSize = sizeMode === 'seedream' && (key === 'aspect_ratio' || key === 'resolution' && patch.resolution === spec.params.resolution)
+    if (key === 'size' || seedreamSize) {
+      if (key === 'aspect_ratio') explicitError ??= getParameterError(spec, key, patch[key])
+      const selecting = sizeMode !== 'seedream' ? undefined : patch.resolution ? 'tier' : 'ratio'
       explicitError ??= spec.controls.size.disabledReason ?? spec.resolveSizeSelection(patch, selecting).error
       if (!explicitError) patch.size = spec.params.size
     } else {

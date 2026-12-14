@@ -64,6 +64,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
   }
 
   const tieredAuto = sizePolicy.mode === 'seedream'
+  const tierGrid = sizePolicy.resolutionChoices.length === 4 ? 'grid-cols-4' : 'grid-cols-3'
   const autoTier = tieredAuto && sizePolicy.resolutionChoices.includes(currentSize) ? currentSize : undefined
   const savedRatio = tieredAuto && currentRatio && !['auto', 'custom'].includes(currentRatio) ? currentRatio : undefined
   const currentPreset = findPresetForSize(sizePolicy, currentSize)
@@ -151,11 +152,23 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
     onMouseEnter: () => {
       if (disabled) setDisabledHint(key)
     },
-    onMouseLeave: () => setDisabledHint(null),
+    // 触屏轻点后浏览器会模拟鼠标移出，提示由下一次点击关闭。
+    onPointerLeave: (e: React.PointerEvent) => {
+      if (e.pointerType !== 'touch') setDisabledHint(null)
+    },
     onTouchEnd: () => {
       if (disabled) setDisabledHint(key)
     },
   })
+
+  const changeMode = (next: Mode) => {
+    setDisabledHint(null)
+    if (next === 'auto' && tieredAuto) {
+      const auto = resolveSelection(tier, 'auto', tier, 'ratio')
+      if (auto.params.resolution) setTier(auto.params.resolution)
+    }
+    setMode(next)
+  }
 
   const applySize = () => {
     if (!previewSize || previewError) return
@@ -200,24 +213,24 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
           <div className="flex rounded-xl bg-fill p-1">
             <div className="relative flex flex-1" {...disabledHintHandlers('auto', Boolean(autoDisabledReason))}>
               <button
-                onClick={() => setMode('auto')}
+                onClick={() => changeMode('auto')}
                 disabled={Boolean(autoDisabledReason)}
                 className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'auto' ? 'raised text-fg' : 'text-fg-muted hover:text-fg-body'}`}
               >
                 {tieredAuto ? t('sizePickerModal.autoAspectRatio') : t('common.auto')}
               </button>
-              <ViewportTooltip visible={disabledHint === 'auto'} className={TOOLTIP_CLASS}>
+              <ViewportTooltip visible={disabledHint === 'auto'} onDismiss={() => setDisabledHint(null)} className={TOOLTIP_CLASS}>
                 {autoDisabledReason && translateMessage(autoDisabledReason)}
               </ViewportTooltip>
             </div>
             <button
-              onClick={() => setMode('ratio')}
+              onClick={() => changeMode('ratio')}
               className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'ratio' ? 'raised text-fg' : 'text-fg-muted hover:text-fg-body'}`}
             >
               {t('sizePickerModal.aspectRatio')}
             </button>
             <button
-              onClick={() => setMode('resolution')}
+              onClick={() => changeMode('resolution')}
               className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'resolution' ? 'raised text-fg' : 'text-fg-muted hover:text-fg-body'}`}
             >
               {t('sizePickerModal.customWidthAndHeight')}
@@ -235,13 +248,13 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                   </div>
                   <h4 className="text-sm font-medium text-fg">{tieredAuto ? t('sizePickerModal.autoAspectRatio') : t('sizePickerModal.autoSize')}</h4>
                   {tieredAuto && (
-                    <div className="mt-4 grid grid-cols-3 gap-2">
+                    <div className={`mt-4 grid ${tierGrid} gap-2`}>
                       {sizePolicy.resolutionChoices.map((item) => {
                         const reason = resolveSelection(item, 'auto', item, 'tier').error
                         return (
                           <div key={item} className="relative" {...disabledHintHandlers(item, Boolean(reason))}>
                             <button className={`${buttonClass(tier === item)} w-full disabled:cursor-not-allowed disabled:opacity-40`} disabled={Boolean(reason)} onClick={() => setTier(item)}>{item}</button>
-                            <ViewportTooltip visible={disabledHint === item} className={TOOLTIP_CLASS}>{reason && translateMessage(reason)}</ViewportTooltip>
+                            <ViewportTooltip visible={disabledHint === item} onDismiss={() => setDisabledHint(null)} className={TOOLTIP_CLASS}>{reason && translateMessage(reason)}</ViewportTooltip>
                           </div>
                         )
                       })}
@@ -264,7 +277,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
               <div className="space-y-5 animate-fade-in">
                 <section>
                   <div className="mb-2 text-xs font-medium text-fg-faint">{t('sizePickerModal.baseResolution')}</div>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className={`grid ${tierGrid} gap-2`}>
                     {sizePolicy.resolutionChoices.map((item) => {
                       const currentReason = ratioReason(item, activeRatio, 'tier')
                       const alternative = currentReason ? candidateRatios.find((aspect) => aspect !== 'auto' && aspect !== activeRatio && !ratioReason(item, aspect, 'tier')) : undefined
@@ -287,7 +300,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                           >
                             {item}
                           </button>
-                          <ViewportTooltip visible={disabledHint === item} className={TOOLTIP_CLASS}>
+                          <ViewportTooltip visible={disabledHint === item} onDismiss={() => setDisabledHint(null)} className={TOOLTIP_CLASS}>
                             {reason && translateMessage(reason)}
                           </ViewportTooltip>
                         </div>
@@ -322,7 +335,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                             </div>
                             <span className="text-xs">{aspect}</span>
                           </button>
-                          <ViewportTooltip visible={disabledHint === aspect} className={TOOLTIP_CLASS}>{reason && translateMessage(reason)}</ViewportTooltip>
+                          <ViewportTooltip visible={disabledHint === aspect} onDismiss={() => setDisabledHint(null)} className={TOOLTIP_CLASS}>{reason && translateMessage(reason)}</ViewportTooltip>
                         </div>
                       )
                     })}

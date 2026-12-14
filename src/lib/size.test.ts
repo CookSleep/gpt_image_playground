@@ -54,6 +54,13 @@ describe('getActualRatioAndResolution', () => {
     expect(getActualRatioAndResolution('5504x3072', { aspect_ratio: '16:9', resolution: '2K' })).toEqual({ aspect_ratio: '16:9', resolution: '4K' })
   })
 
+  it.each([
+    ['3840x2160', '16:9'], ['2880x2880', '1:1'], ['2160x3840', '9:16'],
+  ])('按 Seedream 基准边长识别 %s 的实际档位', (size, aspect_ratio) => {
+    expect(getActualRatioAndResolution(size, { resolution: '2K' }, 'seedream')).toEqual({ aspect_ratio, resolution: '4K' })
+    expect(getActualRatioAndResolution(size, { resolution: '4K' }).resolution).toBe('3K')
+  })
+
   it('keeps requested values within rounding differences', () => {
     expect(getActualRatioAndResolution('1184x864', { aspect_ratio: '4:3', resolution: '1K' })).toEqual({ aspect_ratio: '4:3', resolution: '1K' })
     expect(getActualRatioAndResolution('2730x1536', { aspect_ratio: '16:9', resolution: '2K' })).toEqual({ aspect_ratio: '16:9', resolution: '2K' })

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { getLanguageMode, setLanguageMode, translateMessage } from '../lib/i18n'
+import { SEEDREAM_SIZE_LIMIT_TEXT } from '../lib/size'
 import zhCN from './zh-CN/translation.json'
 import en from './en/translation.json'
 
@@ -45,6 +47,15 @@ function extractVariables(text: string): Set<string> {
 describe('locale consistency', () => {
   const zhEntries = flattenLocale(zhCN)
   const enEntries = flattenLocale(en)
+
+  it('翻译 Seedream 总像素范围和自动比例限制', ({ onTestFinished }) => {
+    const mode = getLanguageMode()
+    onTestFinished(() => setLanguageMode(mode))
+    expect(zhCN.imageMessages.sizesOutsideTheModelLimitsAreAdjusted2).toBe(SEEDREAM_SIZE_LIMIT_TEXT)
+    setLanguageMode('en')
+    expect(translateMessage(SEEDREAM_SIZE_LIMIT_TEXT)).toContain('921,600–8,294,400')
+    expect(translateMessage('自动比例不支持 4K 分辨率')).toBe('Auto aspect ratio does not support 4K resolution')
+  })
 
   it('keeps zh-CN and en key sets aligned including plural suffixes', () => {
     const zhBaseKeys = new Set(Array.from(zhEntries.keys(), toBaseKey))

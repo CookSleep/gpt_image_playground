@@ -15,11 +15,14 @@ import DetailModal from './DetailModal'
 import TaskGrid from './TaskGrid'
 import { AgentMessageItem } from './agent/AgentMessageItem'
 
+const imageSize = (id: string) => id === 'image-4k' ? { width: 3840, height: 2160 }
+  : id === 'image-a' ? { width: 2496, height: 1664 } : { width: 1024, height: 1024 }
+
 vi.mock('../lib/imageCache', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/imageCache')>(),
-  ensureImageDimensionsCached: async (id: string) => id === 'image-a' ? { width: 2496, height: 1664 } : { width: 1024, height: 1024 },
+  ensureImageDimensionsCached: async (id: string) => imageSize(id),
   getCachedImage: () => 'data:image/png;base64,aW1hZ2U=',
-  ensureImageThumbnailCached: async () => ({ src: 'data:image/png;base64,aW1hZ2U=', width: 2496, height: 1664 }),
+  ensureImageThumbnailCached: async (id: string) => ({ src: 'data:image/png;base64,aW1hZ2U=', ...imageSize(id) }),
   subscribeImageThumbnail: () => () => {},
 }))
 
@@ -81,9 +84,10 @@ async function renderImages(overrides: Partial<TaskRecord>) {
     <section data-testid="card"><TaskCard task={task} onReuse={() => {}} onEditOutputs={() => {}} onDelete={() => {}} onClick={() => {}} /></section>
     <section data-testid="detail"><DetailModal /></section>
   </>))
-  const img = el.querySelector<HTMLImageElement>('[data-testid="detail"] img[data-image-id="image-a"]')!
+  const img = el.querySelector<HTMLImageElement>(`[data-testid="detail"] img[data-image-id="${task.outputImages[0]}"]`)
   if (img) {
-    Object.defineProperties(img, { naturalWidth: { value: 2496, configurable: true }, naturalHeight: { value: 1664, configurable: true } })
+    const size = imageSize(task.outputImages[0])
+    Object.defineProperties(img, { naturalWidth: { value: size.width, configurable: true }, naturalHeight: { value: size.height, configurable: true } })
     await act(async () => img.dispatchEvent(new Event('load')))
   }
   return {
@@ -219,6 +223,18 @@ describe('图片结果参数', () => {
     const highlighted = Array.from(result.card.querySelectorAll('.bg-tint-yellow-strong')).map((item) => item.textContent)
     expect(highlighted).toEqual(resolution === '1K' ? ['2K'] : [])
     expect(result.detail.textContent).toContain(resolution === '1K' ? '分辨率1K|2K' : '分辨率2K')
+  })
+
+  it('Seedream 4K 成图在卡片和详情中显示 4K 且不标黄', async () => {
+    const result = await renderImages({
+      apiModel: 'doubao-seedream-5-5-261028', outputImages: ['image-4k'],
+      params: { ...DEFAULT_PARAMS, size: '3840x2160', aspect_ratio: '16:9', resolution: '4K' },
+    })
+    for (const view of [result.card, result.detail]) {
+      expect(view.textContent).toContain('分辨率4K')
+      expect(view.textContent).not.toContain('3K')
+      expect(view.querySelector('.bg-tint-yellow-strong')).toBeNull()
+    }
   })
 
   it('Seedream 自定义像素尺寸不一致时仍标黄', async () => {

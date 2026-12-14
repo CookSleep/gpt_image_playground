@@ -1,4 +1,5 @@
 import { t } from '../i18n'
+import { SEEDREAM_SIZE_LIMIT_TEXT } from './size'
 
 // 图像参数与模型校验使用固定的中文消息；仅在界面显示时翻译。
 const imageMessages = new Map<string, () => string>([
@@ -61,6 +62,7 @@ const imageMessages = new Map<string, () => string>([
   ['当前模型不支持此分辨率', () => t('imageMessages.thisModelDoesNotSupportThatResolution')],
   ['当前接口不支持分辨率参数', () => t('imageMessages.thisApiDoesNotSupportTheResolution')],
   ['当前接口未映射尺寸参数', () => t('imageMessages.thisApiDoesNotMapTheSize')],
+  ['自动比例不支持 4K 分辨率', () => t('imageMessages.autoAspectRatioDoesNotSupport4K')],
   ['当前模型的文生图模式不支持自动尺寸', () => t('imageMessages.autoSizeIsUnavailableForThisModel')],
   ['当前模型不支持此安全容忍度', () => t('imageMessages.thisModelDoesNotSupportThatSafety')],
   ['当前模型不支持此质量', () => t('imageMessages.thisModelDoesNotSupportThatQuality')],
@@ -107,7 +109,7 @@ const imageMessages = new Map<string, () => string>([
   ['SVG 编写模型 ID', () => t('imageMessages.svgWriterModelId')],
   ['由于模型限制，不符合要求的分辨率会被自动规整：\n宽高均为 16 的倍数，最大边长 3840px，宽高比不超过 3:1，总像素限制为 655360-8294400。', () => t('imageMessages.sizesOutsideTheModelLimitsAreAdjusted')],
   ['由于模型和 Codex CLI 限制，不符合要求的分辨率会被自动规整：\n宽高均为 16 的倍数，宽高比不超过 3:1，分辨率不超过 1K。', () => t('imageMessages.sizesOutsideTheModelAndCodexCli')],
-  ['由于模型限制，不符合要求的分辨率会被自动规整：\n宽高比不超过 16:1，总像素限制为 921600-4624220。', () => t('imageMessages.sizesOutsideTheModelLimitsAreAdjusted2')],
+  [SEEDREAM_SIZE_LIMIT_TEXT, () => t('imageMessages.sizesOutsideTheModelLimitsAreAdjusted2')],
   ['遮罩尺寸与当前图片不一致', () => t('imageMessages.theMaskSizeDoesNotMatchThe')],
   ['当前配置已包含图像模型，混合模式将优先使用图像模型', () => t('imageMessages.thisProfileIncludesAnImageModelHybrid')],
   ['不是有效的图片', () => t('imageMessages.thisFileIsNotAValidImage')],

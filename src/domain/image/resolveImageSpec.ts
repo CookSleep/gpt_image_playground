@@ -6,7 +6,7 @@ import {
 import { getActiveApiProfile, getAgentImageApiProfile } from '../../store/settingsSchema'
 import { getCustomProviderDefinition, resolveApiProfileModel } from '../../providers/profileConfig'
 import { isPresetProfileLocked } from '../../lib/presetConfig'
-import { calculateImageSize, normalizeImageSize, parseImageDimensions, SIZE_PATTERN, SIZE_RATIOS, SIZE_TIERS } from '../../lib/size'
+import { calculateImageSize, normalizeImageSize, parseImageDimensions, SEEDREAM_AUTO_RESOLUTIONS, SIZE_PATTERN, SIZE_RATIOS, SIZE_TIERS } from '../../lib/size'
 import { customProviderSupportsNativeTransparentBackground, getCustomRequestCapabilities, type CustomRequestCapabilities } from './customCapabilities'
 import { evaluateImageCapabilities, type CapabilityEvaluation, type ImageModelRule } from './capabilityRules'
 import {
@@ -82,8 +82,11 @@ export function getImageSizeMode(family: ImageModelFamily, request?: CustomReque
 
 function getImageModelRules(profile: ApiProfile, request: CustomRequestCapabilities | undefined, edit: boolean, agent: boolean | undefined, transparent: boolean | undefined) {
   const spec = resolveModelSpec(profile, { maps: request?.maps, customImageSize: request?.imageSize })
-  const { family, fields, sizeOptions: modelOptions } = spec
+  const { family, fields } = spec
   const sizeMode = getImageSizeMode(family, request)
+  const modelOptions = family === 'seedream' && sizeMode === 'aspect-ratio' && !request?.imageSize
+    ? { ...spec.sizeOptions, resolutions: [...SEEDREAM_AUTO_RESOLUTIONS], resolutionChoices: SEEDREAM_AUTO_RESOLUTIONS }
+    : spec.sizeOptions
   const ratios = sizeMode !== 'pixels' && (!request || request.aspectRatio) ? modelOptions.ratios : []
   const resolutions = sizeMode !== 'pixels' && (!request || request.resolution) ? modelOptions.resolutions : []
   const canSetPixels = !request || (profile.codexCli ? request.maps('$prompt') : request.pixelSize)
@@ -138,6 +141,7 @@ function getImageModelRules(profile: ApiProfile, request: CustomRequestCapabilit
     sizeMode === 'pixels' ? pixelSize : ratios.length ? '当前模型不支持此比例' : '当前接口未映射比例参数')
   limit('resolution', resolutions.length ? { allowed: resolutions } : false,
     sizeMode === 'pixels' ? pixelSize : resolutions.length ? '当前模型不支持此分辨率' : '当前接口不支持分辨率参数')
+  if (sizeMode === 'seedream') limit('resolution', { excluded: ['4K'] }, '自动比例不支持 4K 分辨率', { aspect_ratio: 'auto' })
   if (!canSetPixels && sizeMode !== 'aspect-ratio') limit('size', false, '当前接口未映射尺寸参数')
   if (request && request.inputLimit < MAX_INPUT_IMAGES) {
     limit('input_image_count', { max: request.inputLimit }, `当前接口最多支持 ${request.inputLimit} 张参考图`, { mode: 'edit' })
@@ -442,12 +446,14 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
     : ratios.find((value) => value === params.aspect_ratio) ?? ratios[0]
   const resolution = ratio === 'custom' ? undefined : resolutions.find((value) => value === params.resolution?.toUpperCase())
     ?? (resolutions.length ? sizePolicy.defaultResolution : undefined)
+  const fallbackTiers = sizePolicy.defaultResolution
+    ? [sizePolicy.defaultResolution, ...resolutions.filter((tier) => tier !== sizePolicy.defaultResolution)] : resolutions
   const requested = evaluate(ratio, resolution)
   let selected = requested
   // 整理草稿时只替换受限的尺寸选项，保留用作条件的比例或档位。
   if (requested.dimensionError && context.formatPolicy !== 'requested') {
     for (const aspect of requested.ratioError ? ratios : [ratio]) {
-      const tiers = aspect === 'custom' ? [undefined] : requested.resolutionError ? resolutions : [resolution]
+      const tiers = aspect === 'custom' ? [undefined] : requested.resolutionError ? fallbackTiers : [resolution]
       for (const tier of tiers) {
         const candidate = evaluate(aspect, tier)
         if (!candidate.dimensionError) {
@@ -463,7 +469,7 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
     || (resolution === params.resolution?.toUpperCase() && resolution !== selected.dimensions.resolution)
   const requestedDimensionError = correctedExplicitSize && !context.agent && context.formatPolicy !== 'retry' ? requested.dimensionError : undefined
   const formats = getImageFormatOptions(model.formats, formatLockReason, model.fixedOutputFormat, selected.valueReason)
-  function resolveSizeSelection(next: Partial<TaskParams>, selecting?: 'ratio' | 'tier') {
+  function checkSizeSelection(next: Partial<TaskParams>, selecting?: 'ratio' | 'tier') {
     const aspect = next.aspect_ratio ?? selected.dimensions.aspect_ratio
     const tier = aspect === 'custom' ? undefined : next.resolution ?? selected.dimensions.resolution
     const candidate = next.size === selected.size && aspect === selected.dimensions.aspect_ratio && tier === selected.dimensions.resolution
@@ -473,6 +479,15 @@ function getModeOptions(profile: ApiProfile, provider: CustomProviderDefinition 
       ?? (selecting === 'tier' || next.resolution && selecting !== 'ratio' ? candidate.disabledReason('resolution') : undefined)
       ?? candidate.capability.valueReason('size', candidate.promptSize ?? candidate.requestData.size)
     return { params: { size: candidate.size, ...candidate.dimensions }, error }
+  }
+  function resolveSizeSelection(next: Partial<TaskParams>, selecting?: 'ratio' | 'tier') {
+    const selection = checkSizeSelection(next, selecting)
+    if (!selection.error || sizeMode !== 'seedream' || selecting !== 'ratio' || next.aspect_ratio !== 'auto') return selection
+    for (const tier of fallbackTiers) {
+      const candidate = checkSizeSelection({ size: tier, aspect_ratio: 'auto', resolution: tier }, 'tier')
+      if (!candidate.error) return candidate
+    }
+    return selection
   }
   return {
     ...selected, family, modelFields: fields, request, sizePolicy, modelOptions, providerFormat: spec.fixedProviderOutputFormat,

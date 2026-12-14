@@ -1,4 +1,5 @@
 import type { TaskParams } from '../types'
+import type { ImageModelFamily } from '../domain/image/modelCatalog'
 
 export const SIZE_PATTERN = /^\s*(\d+)\s*[xX×]\s*(\d+)\s*$/
 const RATIO_PATTERN = /^\s*(\d+(?:\.\d+)?)\s*[:xX×]\s*(\d+(?:\.\d+)?)\s*$/
@@ -13,7 +14,7 @@ export type SizeTier = '1K' | '2K' | '4K'
 export const SIZE_TIERS: SizeTier[] = ['1K', '2K', '4K']
 export const SIZE_LIMIT_TEXT = '由于模型限制，不符合要求的分辨率会被自动规整：\n宽高均为 16 的倍数，最大边长 3840px，宽高比不超过 3:1，总像素限制为 655360-8294400。'
 export const CODEX_CLI_SIZE_LIMIT_TEXT = '由于模型和 Codex CLI 限制，不符合要求的分辨率会被自动规整：\n宽高均为 16 的倍数，宽高比不超过 3:1，分辨率不超过 1K。'
-export const SEEDREAM_SIZE_LIMIT_TEXT = '由于模型限制，不符合要求的分辨率会被自动规整：\n宽高比不超过 16:1，总像素限制为 921600-4624220。'
+export const SEEDREAM_SIZE_LIMIT_TEXT = '由于模型限制，不符合要求的分辨率会被自动规整：\n宽高比不超过 16:1，总像素限制为 921600-8294400。'
 export const SIZE_RATIOS = [
   { label: '1:1', value: '1:1' },
   { label: '3:2', value: '3:2' },
@@ -25,8 +26,16 @@ export const SIZE_RATIOS = [
   { label: '21:9', value: '21:9' },
 ]
 
-/** Seedream 5.5 的分辨率档位，每档对应基准边长 1K=1024、1.5K=1536、2K=2048 */
-export const SEEDREAM_RESOLUTIONS = ['1K', '1.5K', '2K'] as const
+// Seedream 5.5 的 4K 仅支持指定像素宽高，16:9 对应 3840×2160。
+export const SEEDREAM_AUTO_RESOLUTIONS = ['1K', '1.5K', '2K'] as const
+export const SEEDREAM_RESOLUTIONS = [...SEEDREAM_AUTO_RESOLUTIONS, '4K'] as const
+const SEEDREAM_TIERS = [
+  { label: '1K', side: 1024 },
+  { label: '1.5K', side: 1536 },
+  { label: '2K', side: 2048 },
+  { label: '4K', side: 2880 },
+]
+
 type PresetRatio = '1:1' | '3:2' | '2:3' | '16:9' | '9:16' | '4:3' | '3:4' | '21:9'
 
 function roundToMultiple(value: number, multiple: number) {
@@ -104,8 +113,8 @@ export function normalizeSeedreamImageSize(size: string) {
       const scale = Math.sqrt(921600 / pixels)
       width = Math.ceil(width * scale)
       height = Math.ceil(height * scale)
-    } else if (pixels > 4624220) {
-      const scale = Math.sqrt(4624220 / pixels)
+    } else if (pixels > MAX_PIXELS) {
+      const scale = Math.sqrt(MAX_PIXELS / pixels)
       width = Math.floor(width * scale)
       height = Math.floor(height * scale)
     }
@@ -118,7 +127,7 @@ export function getSeedreamRatioSize(resolution: string, ratio: string) {
   const parsed = parseRatio(ratio)
   if (!parsed) return ''
   const { width, height } = parsed
-  const side = resolution === '1K' ? 1024 : resolution === '1.5K' ? 1536 : 2048
+  const side = SEEDREAM_TIERS.find((tier) => tier.label === resolution)?.side ?? 2048
   const short = Math.floor(side / Math.sqrt(Math.max(width, height) / Math.min(width, height)))
   const long = Math.floor(short * Math.max(width, height) / Math.min(width, height))
   return normalizeSeedreamImageSize(width >= height ? `${long}x${short}` : `${short}x${long}`)
@@ -260,7 +269,11 @@ const RATIO_TOLERANCE = 0.04
  * 由实际像素推算比例和分辨率档位，供按比例和分辨率出图的模型与请求值对比，这类接口一般不回传这两项。
  * 比例在取整误差内沿用请求值，档位由像素决定。
  */
-export function getActualRatioAndResolution(size: string | undefined, requested: Pick<TaskParams, 'aspect_ratio' | 'resolution'>): Pick<TaskParams, 'aspect_ratio' | 'resolution'> {
+export function getActualRatioAndResolution(
+  size: string | undefined,
+  requested: Pick<TaskParams, 'aspect_ratio' | 'resolution'>,
+  family?: ImageModelFamily,
+): Pick<TaskParams, 'aspect_ratio' | 'resolution'> {
   const match = size?.match(SIZE_PATTERN)
   if (!match) return {}
   const width = Number(match[1])
@@ -273,7 +286,8 @@ export function getActualRatioAndResolution(size: string | undefined, requested:
   const side = Math.sqrt(width * height)
   const requestedRatio = parseRatio(requested.aspect_ratio ?? '')
   const closestRatio = MODEL_RATIOS.reduce((best, item) => distance(ratio, item.value) < distance(ratio, best.value) ? item : best)
-  const closestTier = RESOLUTION_TIERS.reduce((best, tier) => distance(side, tier.side) < distance(side, best.side) ? tier : best)
+  const tiers = family === 'seedream' ? SEEDREAM_TIERS : RESOLUTION_TIERS
+  const closestTier = tiers.reduce((best, tier) => distance(side, tier.side) < distance(side, best.side) ? tier : best)
 
   return {
     aspect_ratio: requestedRatio && distance(ratio, requestedRatio.width / requestedRatio.height) <= RATIO_TOLERANCE

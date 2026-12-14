@@ -264,6 +264,7 @@ describe('callFalAiImageApi', () => {
 
   it.each([
     ['auto', '1.5K', 'auto_1.5K'],
+    ['16:9', '4K', { width: 3840, height: 2160 }],
     ['custom', undefined, { width: 2048, height: 1024 }],
   ])('maps Seedream size %s and native transparent output', async (aspect_ratio, resolution, image_size) => {
     falMock.subscribe.mockResolvedValue({ requestId: 'req-1', data: { images: [{ b64_json: 'aW1hZ2U=' }] } })

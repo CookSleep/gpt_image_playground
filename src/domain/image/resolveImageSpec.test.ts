@@ -91,6 +91,46 @@ describe('parameter compatibility', () => {
     expect(normalizeParamsForSettings(params, settings, { hasInputImages: true })).toMatchObject({ aspect_ratio: undefined, resolution: undefined, quality: 'auto' })
   })
 
+  it('Seedream 自动比例排除 4K，草稿回退到默认档位', () => {
+    const profile = createDefaultOpenAIProfile({ provider: 'bytedance', model: 'seedream-5.5' })
+    const params = { ...DEFAULT_PARAMS, resolution: '4K', aspect_ratio: 'auto' }
+    const auto = resolveImageSpec(DEFAULT_SETTINGS, profile, params)
+    expect(auto.params).toMatchObject({ size: '2K', resolution: '2K', aspect_ratio: 'auto' })
+    expect(auto.controls.resolution.options?.find((item) => item.value === '4K')?.disabledReason).toBe('自动比例不支持 4K 分辨率')
+    const fixed = resolveImageSpec(DEFAULT_SETTINGS, profile, { ...params, aspect_ratio: '16:9' })
+    expect(fixed.error).toBeNull()
+    expect(fixed.params).toMatchObject({ size: '3840x2160', resolution: '4K' })
+    expect(fixed.controls.size.options?.[0]).toMatchObject({ value: 'auto', disabledReason: undefined })
+    expect(fixed.controls.resolution.options?.find((item) => item.value === '4K')?.disabledReason).toBeUndefined()
+  })
+
+  it('Seedream 自动比例的默认档位受限时选择首个可用档位', () => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'seedream-5.5' })
+    const settings = normalizeSettings({
+      profiles: [profile], activeProfileId: profile.id,
+      customProviders: [{
+        id: profile.provider, name: 'Example', submit: { path: 'example', body: { size: '$params.size' } },
+        capabilityRules: [{ when: { aspect_ratio: 'auto' }, params: { resolution: { excluded: ['2K'] } } }],
+      }],
+    })
+    const spec = resolveImageSpec(settings, profile, { ...DEFAULT_PARAMS, aspect_ratio: '16:9', resolution: '4K' })
+    expect(spec.controls.size.options?.[0]?.disabledReason).toBeUndefined()
+    expect(spec.resolveSizeSelection({ aspect_ratio: 'auto' }, 'ratio').params).toMatchObject({ size: '1K', resolution: '1K' })
+  })
+
+  it('Seedream 仅映射比例和档位时使用原生档位，显式 imageSize 优先', () => {
+    const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'seedream-5.5' })
+    const provider = { id: profile.provider, name: 'Example', submit: { path: 'example', body: { ratio: '$params.aspect_ratio', resolution: '$params.resolution' } } }
+    const settings = normalizeSettings({ profiles: [profile], activeProfileId: profile.id, customProviders: [provider] })
+    const params = { ...DEFAULT_PARAMS, aspect_ratio: '16:9', resolution: '4K' }
+    const spec = resolveImageSpec(settings, profile, params)
+    expect(spec.sizePolicy.mode).toBe('aspect-ratio')
+    expect(spec.controls.resolution.options?.map((item) => item.value)).toEqual(['1K', '1.5K', '2K'])
+    expect(spec.params.resolution).toBe('2K')
+    settings.customProviders[0].imageSize = { mode: 'aspect-ratio', ratios: ['16:9'], resolutions: ['4K'] }
+    expect(resolveImageSpec(settings, profile, params).params.resolution).toBe('4K')
+  })
+
   it('参考图规则命中时使用服务商上限，其余情况沿用模型默认上限', () => {
     const profile = createDefaultOpenAIProfile({ id: 'example', provider: 'custom-example', model: 'seedream-5.5-example' })
     const settings = normalizeSettings({

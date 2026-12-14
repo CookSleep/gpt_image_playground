@@ -189,7 +189,7 @@ describe('Seedream 5.5', () => {
       fields: { sizeMode: 'seedream', watermark: true, background: true, formats: ['png', 'jpeg'] },
       sizeOptions: {
         ratios: [...RATIOS, '1:2', '2:1', '1:4', '4:1', '1:8', '8:1', '1:16', '16:1'],
-        resolutions: ['1K', '1.5K', '2K'], resolutionChoices: ['1K', '1.5K', '2K'],
+        resolutions: ['1K', '1.5K', '2K', '4K'], resolutionChoices: ['1K', '1.5K', '2K', '4K'],
       },
     })
     const policy = resolveSizePolicy(api, spec.fields.sizeMode, { ...spec.sizeOptions, hasCustomImageSize: false, codexCliSize: false })
@@ -198,6 +198,8 @@ describe('Seedream 5.5', () => {
       normalizePixels: normalizeSeedreamImageSize, ratioToPixels: getSeedreamRatioSize,
     })
     expect(policy.ratioToPixels('1.5K', '16:1')).toBe('6144x384')
+    expect(policy.ratioToPixels('4K', '1:1')).toBe('2880x2880')
+    expect(policy.ratioToPixels('4K', '16:9')).toBe('3840x2160')
   })
 
   it('档位、指定比例及自定义宽高可写回任务参数', () => {
@@ -207,6 +209,7 @@ describe('Seedream 5.5', () => {
       expect(params).toEqual({ size: tier, aspect_ratio: 'auto', resolution: tier })
       expect(getSeedreamSize({ ...DEFAULT_PARAMS, ...params })).toBe(tier)
     }
+    expect(getSeedreamSizeParams('4K').aspect_ratio).not.toBe('auto')
     const custom = getSeedreamSizeParams('100x100')
     expect(custom).toStrictEqual({ size: '100x100', aspect_ratio: 'custom', resolution: undefined })
     expect(getSeedreamSize({ ...DEFAULT_PARAMS, ...custom })).toBe('960x960')

@@ -239,10 +239,8 @@ export default function InputBar() {
   const stopActiveAgentResponse = useCallback(() => {
     stopAgentResponse(activeAgentConversationId)
   }, [activeAgentConversationId])
-  const sizeOptions = imageSpec.controls.size.options
-  const autoSizeReason = imageSpec.sizePolicy.mode === 'seedream' && sizeOptions?.slice(1).some((option) => !option.disabledReason)
-    ? undefined : sizeOptions?.[0]?.disabledReason
 
+  const autoSizeReason = imageSpec.controls.size.options?.[0]?.disabledReason
   const uploadImageTooltipText = t('inputBar.addImage')
   useEffect(() => {
     if (Object.keys(imageSpec.draftChanges).length) setParams(imageSpec.draftChanges)

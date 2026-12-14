@@ -315,6 +315,34 @@ describe('参考图超限提示', () => {
     expect(useStore.getState().params).toMatchObject({ aspect_ratio: '1:1', resolution: '2K' })
   })
 
+  it('Seedream 按比例可选 4K，切回自动比例时提示限制并使用 2K', () => {
+    act(() => useStore.setState({
+      settings: normalizeSettings({ activeProfileId: 'example',
+        profiles: [{ id: 'example', provider: 'bytedance', model: 'seedream-5.5', apiKey: 'example' }],
+      }),
+      inputImages: [], params: { ...DEFAULT_PARAMS, aspect_ratio: 'auto', resolution: '1K' },
+    }))
+    const button = (label: string) => Array.from(container.querySelectorAll('button')).find((el) => el.textContent === label)!
+    act(() => button('尺寸1K').click())
+    act(() => button('按比例').click())
+    expect(button('4K').closest('.grid-cols-4')).toBeTruthy()
+    act(() => button('4K').click())
+    act(() => button('16:9').click())
+    expect(container.textContent).toContain('3840x2160')
+    act(() => button('确定').click())
+    expect(useStore.getState().params).toMatchObject({ size: '3840x2160', aspect_ratio: '16:9', resolution: '4K' })
+    act(() => button('尺寸3840x2160').click())
+    expect(button('自动比例').disabled).toBe(false)
+    act(() => button('自动比例').click())
+    expect(button('4K').disabled).toBe(true)
+    expect(button('4K').closest('.grid-cols-4')).toBeTruthy()
+    act(() => button('4K').parentElement!.dispatchEvent(new Event('touchend', { bubbles: true })))
+    act(() => button('4K').parentElement!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: container })))
+    expect(container.textContent).toContain('自动比例不支持 4K 分辨率')
+    act(() => button('确定').click())
+    expect(useStore.getState().params).toMatchObject({ size: '2K', aspect_ratio: 'auto', resolution: '2K' })
+  })
+
   it('Seedream 禁用档位时，尺寸弹窗用模型默认档位预览和应用所选比例', () => {
     act(() => useStore.setState({
       settings: normalizeSettings({ activeProfileId: 'example',
