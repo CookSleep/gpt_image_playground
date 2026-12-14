@@ -1,25 +1,23 @@
-## v0.10.2（2026-12-14）
+## v0.10.3（2026-12-15）
 
-### 变更
+### 新增
 
-- 设置页桌面端侧栏宽度改为按当前语言最长标签自适应，收紧中文界面下的多余留白，并在切换标签时保持侧栏宽度稳定不抖动。
-- 精简云同步基线升级与预置配置回退、Google 流式断流兜底及全屏预览焦点相关的内部实现。
+- Seedream 5.5 放开总像素上限至 8,294,400（1:1 最高 2880×2880，16:9 最高 3840×2160），并在尺寸选择中新增 4K 快捷档位；选择具体比例时按对应像素宽高发送，自动比例模式下因上游接口不支持 4K 档位而置灰提示，切回自动比例时自动回退至 2K。
 
 ### 修复
 
-- 修复触屏设备上点击外部关闭气泡提示后，多处界面提示需再次触发两次才能重新显示的问题。
-- 修复自定义服务商仅排除个别压缩率值时，参数提示气泡与 CLI 参数查询展开过多离散数值的问题。
+- 修复触屏设备上轻点尺寸弹窗中的禁用按钮时，提示气泡容易立即消失且关闭后状态未重置的问题。
+- 修复 Seedream 模式下通过 CLI 仅修改 `aspect_ratio` 时未同步更新已保存 `size` 的问题。
 
 ---
 
-## v0.10.2 (2026-12-14)
+## v0.10.3 (2026-12-15)
 
-### Changed
+### Added
 
-- Changed the desktop settings sidebar to adapt its width to the longest tab label in the current language, reducing excess whitespace in Chinese while keeping the sidebar width stable when switching tabs.
-- Simplified internal implementations for cloud sync baseline upgrades and preset fallbacks, Google stream interruption handling, and lightbox focus management.
+- Raised the Seedream 5.5 total pixel limit to 8,294,400 (up to 2880×2880 at 1:1 and 3840×2160 at 16:9) and added a 4K resolution tier in the size picker; selecting a specific aspect ratio sends the computed pixel dimensions, while auto aspect ratio disables 4K with a tooltip and falls back to 2K when switching back.
 
 ### Fixed
 
-- Fixed an issue on touch devices where dismissing a tooltip by tapping outside required two attempts to show it again across multiple UI controls.
-- Fixed an issue where excluding individual compression values in a custom provider could expand excessively long discrete value lists in parameter tooltips and CLI parameter queries.
+- Fixed an issue on touch devices where tapping a disabled button in the size picker could dismiss its tooltip immediately or fail to reset tooltip state after closing.
+- Fixed an issue where updating only `aspect_ratio` for Seedream via the CLI did not sync the saved `size` parameter.
