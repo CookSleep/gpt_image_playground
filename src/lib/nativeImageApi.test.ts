@@ -298,8 +298,10 @@ describe('Google 单次生成', () => {
     expect(received).not.toHaveBeenCalled()
   })
 
-  it('最终图后收到服务端错误仍报告错误', async () => {
-    await expect(streamImages([finalImage, { error: { message: '服务异常' } }], vi.fn())).rejects.toThrow('服务异常')
+  it('收到服务端错误时报告错误，不通知完成', async () => {
+    const received = vi.fn()
+    await expect(streamImages([{ error: { message: '服务异常' } }], received)).rejects.toThrow('服务异常')
+    expect(received).not.toHaveBeenCalled()
   })
 
   it('收到最终图后主动取消仍终止请求', async () => {
@@ -308,6 +310,7 @@ describe('Google 单次生成', () => {
   })
 
   it('发送单轮图文、比例和分辨率，使用实际 MIME 并排除思考图片', async () => {
+    const received = vi.fn()
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ candidates: [{ content: { parts: [
       { thought: true, inlineData: { mimeType: 'image/png', data: 'draft' } },
       { text: '完成' },
@@ -316,7 +319,9 @@ describe('Google 单次生成', () => {
     const result = await callImageApi({
       settings: settings({ provider: 'google', model: 'gemini-3.1-flash-image', baseUrl: 'https://generativelanguage.googleapis.com/v1beta' }),
       prompt: '修改背景', params: { ...DEFAULT_PARAMS, aspect_ratio: '16:9', resolution: '2K' }, inputImageDataUrls: [PNG],
+      onResultReceived: received,
     })
+    expect(received).toHaveBeenCalledOnce()
     expect(fetchMock).toHaveBeenCalledOnce()
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent')

@@ -525,8 +525,8 @@ export function validateApiProfile(
   return null
 }
 
-export function isDefaultOpenAIProfile(profile: ApiProfile, defaultId = DEFAULT_OPENAI_PROFILE_ID): boolean {
-  if (profile.id !== defaultId || profile.apiKey || profile.isDefault || profile.provider !== 'openai') return false
+export function isDefaultOpenAIProfile(profile: ApiProfile): boolean {
+  if (profile.id !== DEFAULT_OPENAI_PROFILE_ID || profile.apiKey || profile.isDefault || profile.provider !== 'openai') return false
   return getApiProfileContentKey(profile) === getApiProfileContentKey(normalizeApiProfile(createDefaultOpenAIProfile()))
 }
 

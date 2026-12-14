@@ -2,7 +2,6 @@ import { gunzipSync, gzipSync, strFromU8, strToU8 } from 'fflate'
 import type { AgentConversation, ApiProfile, AppSettings, CustomProviderDefinition, FavoriteCollection, TaskRecord } from '../types'
 import {
   DEFAULT_SETTINGS,
-  LEGACY_SYNC_PREFERENCE_KEYS,
   pickSettingFields,
   SYNC_PREFERENCE_SETTING_KEYS,
   type SyncPreferenceSettingKey,
@@ -211,18 +210,16 @@ export function hashConversationContent(conversation: AgentConversation): string
 export function upgradeConversationBaseline(
   conversations: Iterable<AgentConversation>,
   baseline: Record<string, BaselineEntry>,
-): { baseline: Record<string, BaselineEntry>; migrated: boolean } {
-  const needsMigration = Object.values(baseline).some((entry) => !entry.deleted && !entry.hash.startsWith('content:'))
-  if (!needsMigration) return { baseline, migrated: false }
-  let next: Record<string, BaselineEntry> | null = null
+): Record<string, BaselineEntry> {
+  let next = baseline
   for (const conversation of conversations) {
     const entry = baseline[conversation.id]
     if (!entry || entry.deleted || entry.hash.startsWith('content:')) continue
     if (entry.hash !== hashEntity(conversation)) continue
-    if (!next) next = { ...baseline }
+    if (next === baseline) next = { ...baseline }
     next[conversation.id] = { ...entry, hash: hashConversationContent(conversation) }
   }
-  return next ? { baseline: next, migrated: true } : { baseline, migrated: false }
+  return next
 }
 
 // ===== 实体 Diff 与 LWW 合并 =====
@@ -506,10 +503,22 @@ export function extractSyncSettingsPreferences(settings: AppSettings): SyncSetti
   }
 }
 
+// 这两版基线未保存字段清单，需要按当时的同步范围还原哈希。
+const PREFERENCE_KEYS_0_9_11: readonly string[] = [
+  'providerOrder', 'clearInputAfterSubmit', 'persistInputOnRestart', 'reuseTaskApiProfileTemporarily',
+  'alwaysShowRetryButton', 'saveTasksToActiveFavoriteCollection', 'retryMode', 'allowPromptRewrite',
+  'imagePromptHints', 'taskCompletionNotification', 'autoCheckUpdate', 'enterSubmit', 'privacyModeShortcut',
+  'colorMode', 'uiFont', 'uiFontName', 'monoFont', 'monoFontName', 'showBatchPrompt', 'batchPromptEnabled',
+  'batchPromptMode', 'batchPromptConcurrencyLimited', 'batchPromptConcurrency', 'referenceImageEditAction',
+  'zipDownloadRoutes', 'agentScrollToBottomAfterSubmit', 'agentMaxToolRounds', 'agentWebSearch',
+  'agentMathFormattingPrompt', 'agentApiConfigMode', 'agentTextProfileId', 'agentImageProfileId', 'activeProfileId',
+]
+const PREFERENCE_KEYS_0_10_0: readonly string[] = [...PREFERENCE_KEYS_0_9_11, 'showTaskNavigationBar', 'language']
+
 /** 只有缺失字段都取默认值且其余内容匹配时，才沿用旧基线的时钟。 */
 export function upgradePreferenceBaseline(prefs: SyncSettingsPreferences, baseline: SyncBaseline['settingsPrefs']) {
   if (!baseline || baseline.deleted) return baseline
-  for (const keys of baseline.keys ? [baseline.keys] : LEGACY_SYNC_PREFERENCE_KEYS) {
+  for (const keys of baseline.keys ? [baseline.keys] : [PREFERENCE_KEYS_0_10_0, PREFERENCE_KEYS_0_9_11]) {
     const added = SYNC_PREFERENCE_SETTING_KEYS.filter((key) => !keys.includes(key))
     if (!added.length || added.some((key) => stableStringify(prefs[key]) !== stableStringify(DEFAULT_SETTINGS[key]))) continue
     const previous: Partial<SyncSettingsPreferences> = { ...prefs }

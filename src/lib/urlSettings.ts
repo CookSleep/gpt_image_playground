@@ -72,6 +72,7 @@ function ensureUrlSettingsProfileIds(value: { profiles?: unknown, customProvider
   const usedIds = new Set(current.profiles.map((profile) => profile.id))
   const explicitIds = new Set<string>()
   const emittedIds = new Set<string>()
+  const defaultName = t('providers.urlParamConfiguration')
   for (const item of value.profiles) {
     const id = isRecord(item) && typeof item.id === 'string' ? item.id.trim() : ''
     if (id) {
@@ -84,7 +85,6 @@ function ensureUrlSettingsProfileIds(value: { profiles?: unknown, customProvider
     profiles: value.profiles.map((profile) => {
       if (!isRecord(profile)) return profile
       const hasName = typeof profile.name === 'string' && Boolean(profile.name.trim())
-      const defaultName = t('providers.urlParamConfiguration')
       if (typeof profile.id === 'string' && profile.id.trim() && !emittedIds.has(profile.id.trim())) {
         const id = profile.id.trim()
         emittedIds.add(id)

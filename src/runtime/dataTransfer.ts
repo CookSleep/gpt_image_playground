@@ -88,11 +88,11 @@ export async function initStore(applyPresetSettings?: () => Promise<void>) {
       console.warn('读取图片清理列表失败', err)
       return [] as string[]
     }),
+    refreshSyncStatusFromStorage().catch((err) => {
+      console.warn('加载同步状态失败', err)
+    }),
   ])
   const storedAgentConversations = normalizeAgentConversations(conversations)
-  await refreshSyncStatusFromStorage(getPersistableAgentConversations(storedAgentConversations)).catch((err) => {
-    console.warn('加载同步状态失败', err)
-  })
   let loadedAgentConversations = mergePersistedAgentConversations(storedAgentConversations, legacyAgentConversations)
   const currentAgentConversations = normalizeAgentConversations(useStore.getState().agentConversations)
   loadedAgentConversations = mergePersistedAgentConversations(loadedAgentConversations, currentAgentConversations)

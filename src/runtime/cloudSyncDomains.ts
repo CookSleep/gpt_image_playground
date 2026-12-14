@@ -44,7 +44,7 @@ import {
 import type { LocalSyncState, SyncDeleteEntityType } from '../lib/syncStateStorage'
 import type { SyncStorage } from '../lib/syncStorage'
 import { isHttpUrl } from '../providers/imagePipeline'
-import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, DEFAULT_OPENAI_PROFILE_ID, isDefaultOpenAIProfile } from '../providers/profileConfig'
+import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, isDefaultOpenAIProfile } from '../providers/profileConfig'
 import { deleteUnreferencedImageIds } from '../store/helpers'
 import { getPersistableTask } from '../store/persistence'
 import {
@@ -194,8 +194,9 @@ export async function reconcileTaskDomainAndImages({
     localFavMetaDiff,
     taskPull.changes.favoriteMeta,
   )
-  const convBaseline = upgradeConversationBaseline(storedConversations, localSync.baseline.agentConversations).baseline
-  const convRes = reconcileEntityMap('agentConversations', localConvMap, taskPull.changes.agentConversations, localSync, bumpHlc, hashConversationContent, convBaseline)
+  const remoteConversations = taskPull.changes.agentConversations
+  const convBaseline = upgradeConversationBaseline(storedConversations, localSync.baseline.agentConversations)
+  const convRes = reconcileEntityMap('agentConversations', localConvMap, remoteConversations, localSync, bumpHlc, hashConversationContent, convBaseline)
 
   const sanitizedTasksMap: Record<string, TaskRecord> = {}
   for (const [id, task] of Object.entries(taskRes.items)) {
@@ -472,17 +473,12 @@ export function reconcileSettingsDomain({
     remoteProviders[id] = rec
   }
 
-  // 占位与预置共用 ID 时，预置策略会把它当作已恢复的配置。
-  const placeholder = createDefaultOpenAIProfile()
-  for (let suffix = 2; presetProfileIds.has(placeholder.id); suffix++) {
-    placeholder.id = `${DEFAULT_OPENAI_PROFILE_ID}-${suffix}`
-  }
   const isFirstSettingsSync = Object.keys(localSync.baseline.profiles).length === 0
   const localProfiles = Object.fromEntries(currentSettings.profiles
     .filter((p) => {
       // 已同步的配置即使为空，也可能是用户主动清空了密钥。
       const entry = localSync.baseline.profiles[p.id]
-      return (entry && !entry.deleted) || !isDefaultOpenAIProfile(p, placeholder.id)
+      return (entry && !entry.deleted) || !isDefaultOpenAIProfile(p)
     })
     .map((p) => [p.id, stripProfileDefaultFlag(p)]))
   const localProviders = Object.fromEntries(currentSettings.customProviders.map((p) => [p.id, p]))
@@ -530,7 +526,7 @@ export function reconcileSettingsDomain({
       ...prefsRes.value,
       customProviders: nextProviders,
       // 空数组会触发旧版配置迁移，沿用已删配置的顶层地址和密钥。
-      profiles: nextProfiles.length ? nextProfiles : [placeholder],
+      profiles: nextProfiles.length ? nextProfiles : [createDefaultOpenAIProfile()],
       ...pickSettingFields(currentSettings, LOCAL_ONLY_SETTING_KEYS),
     })
     : null

@@ -31,22 +31,41 @@ export { normalizeDeploymentProfileEntries, validateDeploymentProviderIds } from
 
 export type AppSettingScope = 'sync' | 'local' | 'legacy' | 'entity'
 
-// 未保存字段清单的两代本机基线，字段范围固定，供跨版本升级时还原哈希。
-const SYNC_PREFS_0_9_11 = {
+/**
+ * 全部 AppSettings 字段的归属分类：
+ * - sync：随云同步与备份迁移的全局偏好
+ * - local：仅本机生效，不参与云同步，也不被导入覆盖
+ * - legacy：旧版顶层活跃配置镜像字段，用于旧版导入与查询参数兼容
+ * - entity：作为独立实体集合同步与合并的配置/服务商列表
+ */
+export const APP_SETTINGS_SCOPE = {
+  baseUrl: 'legacy',
+  apiKey: 'legacy',
+  model: 'legacy',
+  timeout: 'legacy',
+  apiMode: 'legacy',
+  codexCli: 'legacy',
+  apiProxy: 'legacy',
+  streamImages: 'legacy',
+  streamPartialImages: 'legacy',
+  customProviders: 'entity',
   providerOrder: 'sync',
   clearInputAfterSubmit: 'sync',
   persistInputOnRestart: 'sync',
   reuseTaskApiProfileTemporarily: 'sync',
   alwaysShowRetryButton: 'sync',
+  showTaskNavigationBar: 'sync',
   saveTasksToActiveFavoriteCollection: 'sync',
   retryMode: 'sync',
   allowPromptRewrite: 'sync',
   imagePromptHints: 'sync',
   taskCompletionNotification: 'sync',
   autoCheckUpdate: 'sync',
+  writeLogFile: 'local',
   enterSubmit: 'sync',
   privacyModeShortcut: 'sync',
   colorMode: 'sync',
+  language: 'sync',
   uiFont: 'sync',
   uiFontName: 'sync',
   monoFont: 'sync',
@@ -58,6 +77,7 @@ const SYNC_PREFS_0_9_11 = {
   batchPromptConcurrency: 'sync',
   referenceImageEditAction: 'sync',
   zipDownloadRoutes: 'sync',
+  saveLocationMode: 'local',
   agentScrollToBottomAfterSubmit: 'sync',
   agentMaxToolRounds: 'sync',
   agentWebSearch: 'sync',
@@ -65,39 +85,8 @@ const SYNC_PREFS_0_9_11 = {
   agentApiConfigMode: 'sync',
   agentTextProfileId: 'sync',
   agentImageProfileId: 'sync',
-  activeProfileId: 'sync',
-} as const
-
-const SYNC_PREFS_0_10_0 = {
-  ...SYNC_PREFS_0_9_11,
-  showTaskNavigationBar: 'sync',
-  language: 'sync',
-} as const
-
-export const LEGACY_SYNC_PREFERENCE_KEYS = [Object.keys(SYNC_PREFS_0_10_0), Object.keys(SYNC_PREFS_0_9_11)]
-
-/**
- * 全部 AppSettings 字段的归属分类：
- * - sync：随云同步与备份迁移的全局偏好
- * - local：仅本机生效，不参与云同步，也不被导入覆盖
- * - legacy：旧版顶层活跃配置镜像字段，用于旧版导入与查询参数兼容
- * - entity：作为独立实体集合同步与合并的配置/服务商列表
- */
-export const APP_SETTINGS_SCOPE = {
-  ...SYNC_PREFS_0_10_0,
-  baseUrl: 'legacy',
-  apiKey: 'legacy',
-  model: 'legacy',
-  timeout: 'legacy',
-  apiMode: 'legacy',
-  codexCli: 'legacy',
-  apiProxy: 'legacy',
-  streamImages: 'legacy',
-  streamPartialImages: 'legacy',
-  customProviders: 'entity',
-  writeLogFile: 'local',
-  saveLocationMode: 'local',
   profiles: 'entity',
+  activeProfileId: 'sync',
 } as const satisfies Record<keyof AppSettings, AppSettingScope>
 
 type KeysWithScope<S extends AppSettingScope> = {

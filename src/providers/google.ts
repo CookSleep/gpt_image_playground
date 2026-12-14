@@ -207,8 +207,10 @@ async function callGoogleImageApiSingle(
     }, {
       stream: streaming,
       signals: [controller.signal],
-      acceptInterruptedStream: () => received && !blockReason && !opts.signal?.aborted,
       errorFallback: t('runtimeErrors.googleImageRequestFailed'),
+    }).catch((err) => {
+      if (opts.signal?.aborted || !received) throw err
+      return { isStream: true } as const
     })
 
     const svgImages = isSvg ? collectedImages.filter((item) => item.mime.toLowerCase().startsWith('image/svg+xml')) : []

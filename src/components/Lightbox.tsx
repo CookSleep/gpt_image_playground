@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useRef, useCallback } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import type { ImageComment, TaskRecord } from '../types'
 import { createInputImageFromFile, deleteImageIfUnreferenced, useStore } from '../store'
@@ -340,7 +340,6 @@ export default function Lightbox() {
         markupImageId={lightboxMarkupIds[lightboxImageId]}
         imageId={lightboxImageId}
         maskPreviewSrc={maskPreviewSrc}
-        manageFocus={!hasDialogLayer}
         onClose={close}
         showNav={showNav}
         currentIndex={currentIndex}
@@ -379,7 +378,6 @@ interface LightboxInnerProps {
   imageId: string
   markupImageId?: string
   maskPreviewSrc?: string
-  manageFocus: boolean
   onClose: () => void
   showNav: boolean
   currentIndex: number
@@ -404,7 +402,6 @@ function LightboxInner({
   imageId,
   markupImageId,
   maskPreviewSrc,
-  manageFocus,
   onClose,
   showNav,
   currentIndex,
@@ -526,18 +523,6 @@ function LightboxInner({
       suppressClickTimerRef.current = null
     }, 350)
   }, [])
-
-  useLayoutEffect(() => {
-    if (!manageFocus) return
-    const previous = document.activeElement
-    const container = containerRef.current!
-    container.focus({ preventScroll: true })
-    return () => {
-      if (container.contains(document.activeElement) && previous instanceof HTMLElement && previous.isConnected) {
-        previous.focus({ preventScroll: true })
-      }
-    }
-  }, [manageFocus])
 
   const resetTouchGesture = useCallback(() => {
     touchStartRef.current = null
@@ -917,8 +902,7 @@ function LightboxInner({
     <div
       ref={containerRef}
       data-lightbox-root
-      tabIndex={-1}
-      className="fixed inset-0 z-[60] flex items-center justify-center select-none outline-none"
+      className="fixed inset-0 z-[60] flex items-center justify-center select-none"
       style={{ cursor: isZoomed ? (isDragging ? 'grabbing' : 'grab') : 'pointer' }}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
