@@ -127,6 +127,22 @@ describe('BoundedNumberInput', () => {
     expect(tooltip()).toBe('此值不能大于 16')
   })
 
+  it('触顶最大值后未修改直接失焦，再次聚焦不会残留旧上限提示', () => {
+    const { input, tooltip } = render({ value: 16, min: 1, max: 16 })
+
+    act(() => { input.focus() })
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    })
+    expect(tooltip()).toBe('此值不能大于 16')
+
+    act(() => { input.blur() })
+    expect(tooltip()).toBeNull()
+
+    act(() => { input.focus() })
+    expect(tooltip()).toBeNull()
+  })
+
   it('合法但超过 getWarning 阈值时显示警告气泡', () => {
     const { input, tooltip } = render({
       value: 3,

@@ -1,6 +1,6 @@
 import type { ApiProfile, CustomProviderDefinition } from '../types'
 import { supportsResponsesApi } from '../domain/image/modelCatalog'
-import { DEFAULT_IMAGES_MODEL, DEFAULT_OPENAI_API_PROXY, normalizeApiProfile } from '../providers/profileConfig'
+import { DEFAULT_IMAGES_MODEL, DEFAULT_OPENAI_API_PROXY, getApiProfileNameKey, normalizeApiProfile } from '../providers/profileConfig'
 import { BUILT_IN_PROFILE_OPTIONS, getNativeImageProvider, isBuiltInProvider } from '../providers/providerOptions'
 import { normalizeProfileBaseUrl, normalizeStreamPartialImages } from './defaultApiUrl'
 
@@ -25,12 +25,20 @@ export function createProfileImportUrl(
   const apiKey = options.includeApiKey ? profile.apiKey.trim() : options.useNewApiKey ? '{key}' : ''
   const model = variables && options.useNewApiModel ? '{model}' : profile.model.trim()
   const provider = profile.provider
+  const explicitName = getApiProfileNameKey(profile) ? '' : profile.name.trim()
   const proxyDefault = DEFAULT_OPENAI_API_PROXY && supportsResponsesApi(provider)
   if (!isBuiltInProvider(provider) || customProvider || profile.description || profile.selectedModel || profile.providerDrafts || profile.apiProxy || proxyDefault) {
     url.searchParams.set('settings', JSON.stringify({
       ...(customProvider ? { customProviders: [customProvider] } : {}),
       profiles: [{
-        ...profile, id: undefined, isDefault: undefined, showInModelList: Boolean(profile.showInModelList), baseUrl, apiKey: apiKey || undefined, model,
+        ...profile,
+        id: undefined,
+        isDefault: undefined,
+        name: explicitName || undefined,
+        showInModelList: Boolean(profile.showInModelList),
+        baseUrl,
+        apiKey: apiKey || undefined,
+        model,
       }],
     }))
   } else {
@@ -41,7 +49,7 @@ export function createProfileImportUrl(
     params.set('apiUrl', variables && options.useNewApiAddress ? baseUrl : normalizeProfileBaseUrl(provider, baseUrl))
     if (apiKey) params.set('apiKey', apiKey)
     params.set('model', model || normalizeApiProfile(profile).model)
-    if (profile.name.trim()) params.set('profileName', profile.name.trim())
+    if (explicitName) params.set('profileName', explicitName)
     params.set('showInModelList', String(Boolean(profile.showInModelList)))
     params.set('timeout', String(profile.timeout))
 

@@ -46,6 +46,7 @@ export default function DetailModal() {
   const [now, setNow] = useState(Date.now())
   const [showRawUrlsModal, setShowRawUrlsModal] = useState(false)
   const [showRawResponseModal, setShowRawResponseModal] = useState(false)
+  const panelRef = useRef<HTMLDivElement>(null)
   const infoScrollRef = useRef<HTMLDivElement>(null)
   const retriedAtTooltip = useTooltip()
   const copyTaskIdTooltip = useTooltip()
@@ -75,9 +76,8 @@ export default function DetailModal() {
   const currentOutputImageId = currentOutputSlot?.imageId || ''
   const images = useTaskImages(task, currentOutputImageId)
 
-  // 大图灯箱在 #app-layer 内，打开灯箱时暂退弹窗层避免遮挡和 inert 锁定
   const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
-  const layer = useDialogLayer(() => setDetailTaskId(null), 'app-dialogs', Boolean(task) && !lightboxOpen && hasDialogRoot)
+  const layer = useDialogLayer(() => setDetailTaskId(null), 'app-dialogs', Boolean(task) && hasDialogRoot)
   const nav = useTaskNavigation({
     active: Boolean(task) && !lightboxOpen,
     currentTaskId: detailTaskId,
@@ -91,6 +91,7 @@ export default function DetailModal() {
   useEffect(() => {
     setShowRawUrlsModal(false)
     setShowRawResponseModal(false)
+    if (panelRef.current) panelRef.current.scrollTop = 0
     if (infoScrollRef.current) infoScrollRef.current.scrollTop = 0
   }, [detailTaskId])
 
@@ -214,7 +215,8 @@ export default function DetailModal() {
         className={`relative z-10 pointer-events-none flex w-full max-w-4xl max-h-full flex-col items-center${nav.enabled ? ' gap-3 pb-[var(--safe-area-bottom)]' : ''}`}
       >
         <div
-          className={`relative modal-panel pointer-events-auto w-full ${nav.enabled ? 'min-h-0 max-h-[calc(100dvh-5.5rem-var(--safe-area-bottom))] md:max-h-[calc(90vh-3.75rem)]' : 'max-h-[90vh]'} overflow-hidden flex flex-col md:flex-row animate-modal-in`}
+          ref={panelRef}
+          className={`relative modal-panel pointer-events-auto w-full ${nav.enabled ? 'min-h-0 max-h-[calc(100dvh-5.5rem-var(--safe-area-bottom))] md:max-h-[calc(90vh-3.75rem)]' : 'max-h-[90vh]'} overflow-y-auto overscroll-contain md:overflow-hidden flex flex-col md:flex-row animate-modal-in`}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex h-14 shrink-0 items-center justify-end px-4 md:hidden">
@@ -244,7 +246,7 @@ export default function DetailModal() {
           />
 
           {/* 右侧：信息 */}
-          <div ref={infoScrollRef} className="md:w-1/2 w-full min-h-0 flex-1 p-5 overflow-y-auto overscroll-contain flex flex-col">
+          <div ref={infoScrollRef} className="md:w-1/2 w-full md:min-h-0 md:flex-1 p-5 md:overflow-y-auto md:overscroll-contain flex flex-col">
             <button
               onClick={() => setDetailTaskId(null)}
               className="modal-close absolute top-3 right-3 hidden z-10 md:block"

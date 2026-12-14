@@ -9,13 +9,16 @@ vi.mock('../lib/imageCache', async (importOriginal) => {
   return {
     ...actual,
     ensureImageCached: vi.fn(actual.ensureImageCached),
+    ensureImageDimensionsCached: vi.fn(async () => undefined),
   }
 })
 
 import { useStore } from '../store'
 import { useGlobalClickSuppression } from '../lib/clickSuppression'
 import { cacheImage, deleteCachedImage, ensureImageCached } from '../lib/imageCache'
+import { normalizeSettings } from '../store/settingsSchema'
 import { agentConversation, deferred, task } from '../test/storeTestHarness'
+import DetailModal from './DetailModal'
 import Lightbox from './Lightbox'
 import ImageContextMenu from './ImageContextMenu'
 
@@ -87,9 +90,66 @@ describe('Lightbox 移动端触控与长按菜单交互', () => {
   afterEach(() => {
     act(() => root.unmount())
     appLayer.remove()
-    useStore.setState({ lightboxImageId: null, lightboxImageList: [], detailTaskId: null })
+    document.getElementById('app-dialogs')?.remove()
+    useStore.setState({ lightboxImageId: null, lightboxImageList: [], detailTaskId: null, detailTaskSource: null, tasks: [], searchQuery: '' })
     vi.unstubAllGlobals()
     vi.useRealTimers()
+  })
+
+  function openGalleryDetail() {
+    const dialogs = document.createElement('div')
+    dialogs.id = 'app-dialogs'
+    document.body.append(dialogs)
+    const search = document.createElement('input')
+    search.value = 'prompt'
+    appLayer.append(search)
+    search.focus()
+    act(() => {
+      useStore.setState({
+        searchQuery: search.value,
+        tasks: [
+          task({ id: 'task-1', outputImages: [imageId, 'second'], createdAt: 2 }),
+          task({ id: 'task-2', outputImages: ['third'] }),
+        ],
+        detailTaskSource: { type: 'gallery' },
+        lightboxImageId: null,
+      })
+      cacheImage('second', imageUrl)
+      cacheImage('third', imageUrl)
+      root.render(<><DetailModal /><TestHost /></>)
+    })
+    return dialogs.querySelector<HTMLImageElement>(`img[data-image-id="${imageId}"]`)!
+  }
+
+  it('从搜索框进入详情再打开全屏，焦点跟随全屏，方向键可切图和切任务', () => {
+    const img = openGalleryDetail()
+    act(() => img.click())
+    const lightboxEl = document.querySelector('[data-lightbox-root]')
+    expect(lightboxEl).not.toBeNull()
+    expect(document.activeElement?.contains(lightboxEl)).toBe(true)
+    expect(appLayer.hasAttribute('inert')).toBe(true)
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('second')
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', ctrlKey: true, bubbles: true }))
+    })
+    expect(useStore.getState().lightboxImageId).toBe('third')
+  })
+
+  it('详情页按方向键切换任务时关闭上一张图片的菜单', () => {
+    const img = openGalleryDetail()
+    act(() => {
+      img.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    })
+    const menuButton = () => Array.from(document.querySelectorAll('button')).find((btn) => btn.textContent === '复制')
+    expect(menuButton()).toBeDefined()
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    })
+    expect(useStore.getState().detailTaskId).toBe('task-2')
+    expect(menuButton()).toBeUndefined()
   })
 
   it('长按图片弹出上下文菜单后松手不关闭全屏预览', () => {
@@ -192,7 +252,12 @@ describe('Lightbox 移动端触控与长按菜单交互', () => {
 
     // 第一次点按背景：只关闭菜单，保留全屏预览
     act(() => {
-      lightboxRoot.dispatchEvent(createTouchEvent('touchstart', [{ clientX: 20, clientY: 20 }]))
+      const start = createTouchEvent('touchstart', [{ clientX: 20, clientY: 20 }])
+      const onStart = vi.fn()
+      lightboxRoot.addEventListener('touchstart', onStart)
+      lightboxRoot.dispatchEvent(start)
+      expect(onStart).not.toHaveBeenCalled()
+      expect(start.defaultPrevented).toBe(true)
       lightboxRoot.dispatchEvent(createTouchEvent('touchend', [{ clientX: 20, clientY: 20 }]))
     })
     act(() => {
@@ -310,6 +375,7 @@ describe('Lightbox 跨任务与组内导航', () => {
       settings: { ...baseSettings, showTaskNavigationBar: true },
       tasks: [],
       inputImages: [],
+      confirmDialog: null,
       agentConversations: [],
       detailTaskId: null,
       detailTaskSource: null,
@@ -619,6 +685,59 @@ describe('Lightbox 跨任务与组内导航', () => {
     expect(container.querySelector('img')?.getAttribute('data-image-id')).toBe('img-2a')
   })
 
+  it('参考图加载中和加载失败时仅禁用编辑，加载完成后可以打开编辑选项', async () => {
+    const pending = deferred<string | undefined>()
+    vi.mocked(ensureImageCached).mockReturnValueOnce(pending.promise)
+    act(() => {
+      useStore.setState({ inputImages: [{ id: 'ref', dataUrl: sampleUrl }] })
+      useStore.getState().setLightboxImageId('ref', ['ref'], null, {}, { type: 'input' })
+    })
+    const button = (label: string) => Array.from(container.querySelectorAll('button')).find((btn) => btn.textContent === label)!
+    const expectEditDisabled = () => {
+      expect(button('替换图片').disabled).toBe(false)
+      expect(button('编辑图片').disabled).toBe(true)
+      act(() => button('编辑图片').click())
+      expect(useStore.getState().confirmDialog).toBeNull()
+    }
+
+    expectEditDisabled()
+    await act(async () => {
+      pending.resolve(sampleUrl)
+      await pending.promise
+    })
+    expect(button('编辑图片').disabled).toBe(false)
+    act(() => button('编辑图片').click())
+    expect(useStore.getState().confirmDialog?.title).toBe('编辑图片')
+
+    act(() => {
+      useStore.getState().setConfirmDialog(null)
+      container.querySelector('img')!.dispatchEvent(new Event('error'))
+    })
+    expectEditDisabled()
+  })
+
+  it('参考图读取失败时仍可移除当前模型不支持的遮罩', async ({ onTestFinished }) => {
+    const settings = useStore.getState().settings
+    onTestFinished(() => {
+      useStore.setState({ settings, maskDraft: null, toast: null })
+    })
+    const profile = { id: 'example', provider: 'openai', model: 'seedream-5-5-example' }
+    vi.mocked(ensureImageCached).mockResolvedValueOnce(undefined)
+    await act(async () => {
+      useStore.setState({
+        settings: normalizeSettings({ profiles: [profile], activeProfileId: profile.id }),
+        inputImages: [{ id: 'missing-ref', dataUrl: '' }],
+        maskDraft: { targetImageId: 'missing-ref', maskDataUrl: sampleUrl, updatedAt: 1 },
+      })
+      useStore.getState().setLightboxImageId('missing-ref', ['missing-ref'], null, {}, { type: 'input' })
+    })
+    expect(container.textContent).toContain('图片加载失败')
+    const remove = Array.from(container.querySelectorAll('button')).find((btn) => btn.textContent === '移除遮罩')!
+    act(() => remove.click())
+    expect(useStore.getState().maskDraft).toBeNull()
+    expect(container.querySelector('button:disabled')?.textContent).toBe('编辑图片')
+  })
+
   it('缓存未命中时展示加载态与失败占位，期间禁用缩放且仍可切换任务与关闭', async () => {
     deleteCachedImage('img-async')
     deleteCachedImage('img-missing')
@@ -713,5 +832,84 @@ describe('Lightbox 跨任务与组内导航', () => {
       rootEl.click()
     })
     expect(useStore.getState().lightboxImageId).toBeNull()
+  })
+
+  it('存在 #app-dialogs 时全屏接入弹窗层，未缓存图片加载中按 Escape 只关闭全屏不关详情', async () => {
+    const existingAppLayer = document.getElementById('app-layer')
+    const appLayer = existingAppLayer ?? document.createElement('div')
+    if (!existingAppLayer) {
+      appLayer.id = 'app-layer'
+      document.body.append(appLayer)
+    }
+    const appDialogs = document.createElement('div')
+    appDialogs.id = 'app-dialogs'
+    document.body.append(appDialogs)
+
+    const pendingLoad = deferred<string | undefined>()
+    vi.mocked(ensureImageCached).mockImplementationOnce(() => pendingLoad.promise)
+
+    const targetTask = task({
+      id: 'task-dialog-esc',
+      createdAt: 1000,
+      inputImageIds: ['img-uncached-ref'],
+      outputImages: ['img-1a'],
+    })
+
+    try {
+      act(() => {
+        useStore.setState({
+          tasks: [targetTask],
+          detailTaskId: targetTask.id,
+          detailTaskSource: { type: 'gallery' },
+          detailTaskImageIndex: 0,
+        })
+        root.render(
+          <>
+            <DetailModal />
+            <Lightbox />
+          </>,
+        )
+      })
+
+      // 打开未缓存参考图，Lightbox 立即占位顶层弹窗层并将详情置为 inert
+      act(() => {
+        useStore.getState().setLightboxImageId('img-uncached-ref')
+      })
+      expect(appLayer.hasAttribute('inert')).toBe(true)
+      expect(appDialogs.children.length).toBe(2)
+      expect(appDialogs.children[0].hasAttribute('inert')).toBe(true)
+
+      // 加载期间按 Escape 只关闭 Lightbox，详情弹窗保持打开并解除 inert
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      })
+      expect(useStore.getState().lightboxImageId).toBeNull()
+      expect(useStore.getState().detailTaskId).toBe(targetTask.id)
+      expect(appDialogs.children.length).toBe(1)
+      expect(appDialogs.children[0].hasAttribute('inert')).toBe(false)
+
+      pendingLoad.resolve(sampleUrl)
+      await pendingLoad.promise
+
+      // 非任务输出参考图加载失败时，仍渲染失败占位且可点击背景关闭（不残留空 inert 弹窗层）
+      vi.mocked(ensureImageCached).mockResolvedValueOnce(undefined)
+      await act(async () => {
+        useStore.getState().setLightboxImageId('img-missing-ref')
+        await Promise.resolve()
+      })
+      const failedLightbox = appDialogs.querySelector<HTMLElement>('[data-lightbox-root]')
+      expect(failedLightbox).not.toBeNull()
+      expect(failedLightbox!.textContent).toContain('图片加载失败')
+      act(() => {
+        vi.advanceTimersByTime(400)
+        failedLightbox!.click()
+      })
+      expect(useStore.getState().lightboxImageId).toBeNull()
+      expect(appDialogs.children.length).toBe(1)
+    } finally {
+      act(() => root.unmount())
+      if (!existingAppLayer) appLayer.remove()
+      appDialogs.remove()
+    }
   })
 })

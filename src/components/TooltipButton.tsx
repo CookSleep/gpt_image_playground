@@ -52,7 +52,7 @@ export function TooltipButton({
       >
         {children}
       </button>
-      <ViewportTooltip visible={tooltipState.visible} className={tooltipClassName}>
+      <ViewportTooltip visible={tooltipState.visible} onDismiss={tooltipState.dismiss} className={tooltipClassName}>
         {tooltip}
       </ViewportTooltip>
     </span>

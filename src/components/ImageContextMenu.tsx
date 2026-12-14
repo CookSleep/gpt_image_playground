@@ -68,20 +68,29 @@ export default function ImageContextMenu() {
         setMenuInfo(null)
         return
       }
-      if (e.type === 'mousedown' || e.type === 'touchstart') {
-        if (e.target instanceof Element && e.target.closest('[data-lightbox-root]')) {
-          window.dispatchEvent(new CustomEvent('image-context-menu-dismiss-lightbox-click', { detail: { type: e.type } }))
-        }
+      if (e.type === 'touchstart' && e.target instanceof Element && e.target.closest('[data-lightbox-root]')) {
+        // 收起菜单的触摸不启动全屏手势，也不合成点击。
+        e.stopPropagation()
+        if (e.cancelable) e.preventDefault()
+        else suppressGlobalClicks()
+      } else if (e.type === 'mousedown' || e.type === 'touchstart') {
         suppressGlobalClicks()
       }
       setMenuInfo(null)
     }
+    const unsubscribe = useStore.subscribe((state, prev) => {
+      if (state.appMode !== prev.appMode || state.detailTaskId !== prev.detailTaskId
+        || state.detailTaskImageIndex !== prev.detailTaskImageIndex || state.lightboxImageId !== prev.lightboxImageId) {
+        setMenuInfo(null)
+      }
+    })
     window.addEventListener('mousedown', close, { capture: true })
-    window.addEventListener('touchstart', close, { capture: true })
+    window.addEventListener('touchstart', close, { capture: true, passive: false })
     window.addEventListener('wheel', close, { capture: true })
     window.addEventListener('scroll', close, { capture: true })
     window.addEventListener('resize', close)
     return () => {
+      unsubscribe()
       window.removeEventListener('mousedown', close, { capture: true })
       window.removeEventListener('touchstart', close, { capture: true })
       window.removeEventListener('wheel', close, { capture: true })

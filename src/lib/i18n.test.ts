@@ -305,7 +305,9 @@ describe('Playground language', () => {
       'blocked\nBlocked at: generated output; Categories: violence, sexual',
     )
 
-    expect(() => parseReleasePage({})).toThrow('Invalid release data format')
+    expect(() => parseReleasePage({})).toThrow('Release 数据格式不正确')
+    expect(locale.translateMessage('Release 数据格式不正确')).toBe('Invalid release data format')
+    expect(locale.translateMessage('GitHub 请求过于频繁，请稍后再试')).toBe('Too many requests to GitHub. Try again later.')
     expect(() => importCustomProviderSettingsFromJson(JSON.stringify({
       profiles: [{ name: 'Legacy', provider: 'openai', model: 'dall-e-3' }],
     }))).toThrow('API configuration “Legacy” contains an unsupported model: dall-e-3 (DALL·E models are unsupported)')

@@ -1,7 +1,9 @@
-import { useEffect, useState, useRef, useCallback } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import type { ImageComment, TaskRecord } from '../types'
 import { createInputImageFromFile, deleteImageIfUnreferenced, useStore } from '../store'
 import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
+import { useDialogLayer } from '../hooks/useDialogLayer'
 import { useImageNavigationKeys } from '../hooks/useImageNavigationKeys'
 import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
 import { useTaskNavigation } from '../hooks/useTaskNavigation'
@@ -66,9 +68,13 @@ export default function Lightbox() {
   const isTaskOutput = lightboxContext?.type === 'task-output'
   const taskOutputTaskId = isTaskOutput ? lightboxContext.taskId : null
 
+  const hasDialogRoot = typeof document !== 'undefined' && Boolean(document.getElementById('app-dialogs'))
+  const hasDialogLayer = Boolean(lightboxImageId) && hasDialogRoot
+
   const close = useCallback(() => setLightboxImageId(null), [setLightboxImageId])
-  useCloseOnEscape(Boolean(lightboxImageId), close)
-  usePreventBackgroundScroll(Boolean(lightboxImageId))
+  const layer = useDialogLayer(close, 'app-dialogs', hasDialogLayer)
+  useCloseOnEscape(Boolean(lightboxImageId) && !hasDialogLayer, close)
+  usePreventBackgroundScroll(Boolean(lightboxImageId) && !hasDialogLayer)
 
   // 图片加载
   useEffect(() => {
@@ -317,15 +323,16 @@ export default function Lightbox() {
     })
   }, [close, isInputImage, lightboxImageId, maskDraft, maskDisabledReason, setConfirmDialog, setMaskEditorImageId, setSettings, setSketchBoard, settings.referenceImageEditAction, showToast, src])
 
-  useImageNavigationKeys(Boolean(lightboxImageId) && showNav, navigateImage, { mode: 'plain-horizontal' })
-  useImageNavigationKeys(Boolean(lightboxImageId) && taskNav.enabled, taskNav.navigate, { mode: 'modified-all' })
+  const navLayer = hasDialogLayer ? layer : null
+  useImageNavigationKeys(Boolean(lightboxImageId) && showNav, navigateImage, { layer: navLayer, mode: 'plain-horizontal' })
+  useImageNavigationKeys(Boolean(lightboxImageId) && taskNav.enabled, taskNav.navigate, { layer: navLayer, mode: 'modified-all' })
 
-  if (!lightboxImageId || (!isTaskOutput && !src)) return null
+  if (!lightboxImageId) return null
 
   // 打开预览的入口（输入栏、任务详情、Agent 消息）会传入对应的提示词，图片在列表中的位置即其序号
   const comments = lightboxCommentPrompt != null && currentIndex >= 0 ? getImageComments(lightboxCommentPrompt, currentIndex) : []
 
-  return (
+  const content = (
     <>
       <LightboxInner
         src={src}
@@ -333,6 +340,7 @@ export default function Lightbox() {
         markupImageId={lightboxMarkupIds[lightboxImageId]}
         imageId={lightboxImageId}
         maskPreviewSrc={maskPreviewSrc}
+        manageFocus={!hasDialogLayer}
         onClose={close}
         showNav={showNav}
         currentIndex={currentIndex}
@@ -361,6 +369,8 @@ export default function Lightbox() {
       />
     </>
   )
+
+  return hasDialogLayer ? createPortal(content, layer) : content
 }
 
 interface LightboxInnerProps {
@@ -369,6 +379,7 @@ interface LightboxInnerProps {
   imageId: string
   markupImageId?: string
   maskPreviewSrc?: string
+  manageFocus: boolean
   onClose: () => void
   showNav: boolean
   currentIndex: number
@@ -393,6 +404,7 @@ function LightboxInner({
   imageId,
   markupImageId,
   maskPreviewSrc,
+  manageFocus,
   onClose,
   showNav,
   currentIndex,
@@ -471,7 +483,6 @@ function LightboxInner({
   const touchMovedRef = useRef(false)
   const swipeHandledRef = useRef(false)
   const doubleTapHandledRef = useRef(false)
-  const suppressIncomingTouchRef = useRef(false)
   const touchSuppressedRef = useRef(false)
   const closeTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -516,22 +527,17 @@ function LightboxInner({
     }, 350)
   }, [])
 
-  useEffect(() => {
-    const suppressClick = (e: Event) => {
-      cancelCloseTap()
-      tapRef.current = { time: 0, x: 0, y: 0 }
-      suppressNextClickBriefly()
-      if (e instanceof CustomEvent && e.detail?.type === 'touchstart') {
-        suppressIncomingTouchRef.current = true
-        queueMicrotask(() => {
-          suppressIncomingTouchRef.current = false
-        })
+  useLayoutEffect(() => {
+    if (!manageFocus) return
+    const previous = document.activeElement
+    const container = containerRef.current!
+    container.focus({ preventScroll: true })
+    return () => {
+      if (container.contains(document.activeElement) && previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus({ preventScroll: true })
       }
     }
-
-    window.addEventListener('image-context-menu-dismiss-lightbox-click', suppressClick)
-    return () => window.removeEventListener('image-context-menu-dismiss-lightbox-click', suppressClick)
-  }, [cancelCloseTap, suppressNextClickBriefly])
+  }, [manageFocus])
 
   const resetTouchGesture = useCallback(() => {
     touchStartRef.current = null
@@ -660,14 +666,6 @@ function LightboxInner({
     if (!el) return
 
     const onTouchStart = (e: TouchEvent) => {
-      if (suppressIncomingTouchRef.current) {
-        suppressIncomingTouchRef.current = false
-        touchSuppressedRef.current = true
-        cancelCloseTap()
-        tapRef.current = { time: 0, x: 0, y: 0 }
-        resetTouchGesture()
-        return
-      }
       if (touchSuppressedRef.current) return
 
       if (e.touches.length === 2) {
@@ -870,7 +868,6 @@ function LightboxInner({
       tapRef.current = { time: 0, x: 0, y: 0 }
       hadMultiTouchRef.current = false
       doubleTapHandledRef.current = false
-      suppressIncomingTouchRef.current = false
       touchSuppressedRef.current = false
       pinchRef.current.active = false
       dragRef.current.active = false
@@ -920,7 +917,8 @@ function LightboxInner({
     <div
       ref={containerRef}
       data-lightbox-root
-      className="fixed inset-0 z-[60] flex items-center justify-center select-none"
+      tabIndex={-1}
+      className="fixed inset-0 z-[60] flex items-center justify-center select-none outline-none"
       style={{ cursor: isZoomed ? (isDragging ? 'grabbing' : 'grab') : 'pointer' }}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
@@ -1068,7 +1066,8 @@ function LightboxInner({
           </button>
           <button
             type="button"
-            className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl btn-primary px-5 py-2.5 text-sm font-medium shadow-md transition hover:shadow-blue-500/25 active:scale-95"
+            disabled={!onRemoveMask && !hasDisplayableImage}
+            className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl btn-primary px-5 py-2.5 text-sm font-medium shadow-md transition enabled:hover:shadow-blue-500/25 enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
             onClick={onRemoveMask ?? onEdit}
           >
             {onRemoveMask ? <CloseIcon className="w-4 h-4" /> : <EditIcon className="w-4 h-4" />}

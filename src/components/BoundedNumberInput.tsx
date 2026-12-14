@@ -112,6 +112,7 @@ export function BoundedNumberInput({
         onFocus={() => setFocused(true)}
         onBlur={() => {
           setFocused(false)
+          setAtLimit(false)
           commit()
         }}
         onKeyDown={(e) => {

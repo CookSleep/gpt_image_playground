@@ -1,4 +1,4 @@
-import { t, type Language } from '../i18n'
+import type { Language } from '../i18n'
 
 export const RELEASE_REPO = 'CookSleep/gpt_image_playground'
 export const RELEASES_PAGE_URL = `https://github.com/${RELEASE_REPO}/releases`
@@ -138,7 +138,7 @@ export function extractReleaseNotes(body: string, version: string, language: Lan
 
 /** 解析 Releases API 的一页；rawCount 用于判断是否还有下一页（草稿和预发布会被过滤掉） */
 export function parseReleasePage(data: unknown) {
-  if (!Array.isArray(data)) throw new Error(t('releaseUpdates.invalidReleaseDataFormat'))
+  if (!Array.isArray(data)) throw new Error('Release 数据格式不正确')
   return {
     rawCount: data.length,
     releases: data.map(normalizeRelease).filter((item): item is ReleaseInfo => item !== null),

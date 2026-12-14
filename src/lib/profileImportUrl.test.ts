@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUILT_IN_PROVIDER_IDS, createDefaultOpenAIProfile, DEFAULT_FAL_BASE_URL, normalizeApiProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { importCustomProviderSettingsFromJson } from '../providers/presetMerge'
+import { setLanguage } from './i18n'
 import { createProfileImportUrl } from './profileImportUrl'
 import { buildSettingsFromUrlParams } from './urlSettings'
 import { parseDefaultApiUrl } from './defaultApiUrl'
@@ -381,4 +382,46 @@ it('部署 Key 仅用于初始配置，无 Key 的分享链接预览和导入均
     const next = buildSettingsFromUrlParams(DEFAULT_SETTINGS, params)
     expect(next.profiles?.find((p) => p.id === next.activeProfileId)).toMatchObject({ provider, apiKey: '' })
   }
+})
+
+describe('默认配置名与手动中文名的分享导入', () => {
+  afterEach(() => {
+    setLanguage('zh-CN')
+  })
+
+  it('省略自动生成的默认/新配置名，英文导入按当前语言展示默认名，手动填写的中文名原样保留', () => {
+    setLanguage('en')
+    const stockDefault = createDefaultOpenAIProfile({ baseUrl: 'https://share.example.test/v1', apiKey: 'k1' })
+    const stockNew = createDefaultOpenAIProfile({ id: 'openai-m42gt5-abc12', name: '新配置', baseUrl: 'https://share.example.test/v1', apiKey: 'k2' })
+
+    for (const source of [stockDefault, stockNew]) {
+      const flatUrl = new URL(createProfileImportUrl('https://example.test', source, undefined, SHARE_OPTIONS))
+      expect(flatUrl.searchParams.has('profileName')).toBe(false)
+      const imported = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, flatUrl.searchParams))
+      const added = imported.profiles.find((p) => p.id === imported.activeProfileId)!
+      expect(added.name).toBe('URL parameter configuration')
+      // 再次导入或导回原配置均复用已有配置
+      expect(describeImportLink(flatUrl.searchParams, imported).hasConfigChanges).toBe(false)
+      expect(describeImportLink(flatUrl.searchParams, normalizeSettings({ profiles: [source] })).hasConfigChanges).toBe(false)
+
+      const provider = { id: 'custom-share', name: 'Custom Share', submit: { path: 'generate' } }
+      const customSource = { ...source, provider: provider.id }
+      const jsonUrl = new URL(createProfileImportUrl('https://example.test', customSource, provider, SHARE_OPTIONS))
+      expect(JSON.parse(jsonUrl.searchParams.get('settings')!).profiles[0]).not.toHaveProperty('name')
+      const importedJson = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, jsonUrl.searchParams))
+      const addedJson = importedJson.profiles.find((p) => p.id === importedJson.activeProfileId)!
+      expect(addedJson.name).toBe('URL parameter configuration')
+      expect(describeImportLink(jsonUrl.searchParams, importedJson).hasConfigChanges).toBe(false)
+      expect(describeImportLink(jsonUrl.searchParams, normalizeSettings({ customProviders: [provider], profiles: [customSource] })).hasConfigChanges).toBe(false)
+    }
+
+    // 用户手动填写的中文名（含“默认”“我的配置”）保留原名，不误翻译
+    for (const [id, name] of [['custom-id', '默认'], ['default-openai', '我的配置']] as const) {
+      const manual = createDefaultOpenAIProfile({ id, name, baseUrl: 'https://manual.example.test/v1', apiKey: 'k3' })
+      const url = new URL(createProfileImportUrl('https://example.test', manual, undefined, SHARE_OPTIONS))
+      expect(url.searchParams.get('profileName')).toBe(name)
+      const imported = normalizeSettings(buildSettingsFromUrlParams(DEFAULT_SETTINGS, url.searchParams))
+      expect(imported.profiles.find((p) => p.id === imported.activeProfileId)?.name).toBe(name)
+    }
+  })
 })

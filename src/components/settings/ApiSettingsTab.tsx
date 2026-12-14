@@ -410,7 +410,7 @@ export default function ApiSettingsTab({
           ) : !features.openAICompatible ? (
             <Trans i18n={i18n} i18nKey="apiSettingsTab.nonOpenAiModelsDescription" values={{ defaultModel }} components={{ code: inlineCode }} />
           ) : activeCustomProvider ? (
-            <Trans i18n={i18n} i18nKey="apiSettingsTab.customProviderModelsDescription" values={{ providerName: activeCustomProvider.name }} components={{ code: inlineCode }} />
+            <Trans i18n={i18n} i18nKey="apiSettingsTab.customProviderModelsDescription" values={{ providerName: getApiProviderDisplayLabel(draft, activeProfile.provider) }} components={{ code: inlineCode }} />
           ) : isResponsesProfile ? (
             <Trans i18n={i18n} i18nKey="apiSettingsTab.responsesModelsDescription" values={{ defaultModel: DEFAULT_RESPONSES_MODEL }} components={{ code: inlineCode }} />
           ) : (

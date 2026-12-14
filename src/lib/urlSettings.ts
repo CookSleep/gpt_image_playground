@@ -83,23 +83,33 @@ function ensureUrlSettingsProfileIds(value: { profiles?: unknown, customProvider
     ...value,
     profiles: value.profiles.map((profile) => {
       if (!isRecord(profile)) return profile
+      const hasName = typeof profile.name === 'string' && Boolean(profile.name.trim())
+      const defaultName = t('providers.urlParamConfiguration')
       if (typeof profile.id === 'string' && profile.id.trim() && !emittedIds.has(profile.id.trim())) {
-        emittedIds.add(profile.id.trim())
-        return { ...profile, id: profile.id.trim() }
+        const id = profile.id.trim()
+        emittedIds.add(id)
+        const existing = !hasName ? current.profiles.find((saved) => saved.id === id) : undefined
+        return { ...profile, id, ...(!hasName && { name: existing?.name ?? defaultName }) }
       }
       if (typeof profile.id !== 'string' || !profile.id.trim()) {
         const normalized = normalizeSettings({ customProviders: value.customProviders, profiles: [profile] }).profiles[0]
-        const contentKey = query ? getApiProfileDedupKey : getApiProfileContentKey
+        const contentKey = query
+          ? getApiProfileDedupKey
+          : (item: ApiProfile) => getApiProfileContentKey(hasName ? item : { ...item, name: '' })
         const key = contentKey(normalized)
         const existing = current.profiles.find((saved) =>
           !explicitIds.has(saved.id) && !emittedIds.has(saved.id)
           && (!query?.name || saved.name.trim() === query.name) && contentKey(saved) === key)
         if (existing) {
           emittedIds.add(existing.id)
-          return { ...profile, id: existing.id }
+          return { ...profile, id: existing.id, ...(!hasName && { name: existing.name }) }
         }
       }
-      return { ...profile, id: createImportedProfileId(typeof profile.provider === 'string' ? profile.provider : 'openai', usedIds) }
+      return {
+        ...profile,
+        id: createImportedProfileId(typeof profile.provider === 'string' ? profile.provider : 'openai', usedIds),
+        ...(!hasName && { name: defaultName }),
+      }
     }),
   }
 }

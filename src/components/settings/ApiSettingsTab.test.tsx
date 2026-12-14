@@ -58,6 +58,22 @@ it('uses icons and localized labels for English custom provider actions', () => 
   }
 })
 
+it('uses localized display label for sb2api-async model description in English', () => {
+  const draft = normalizeSettings({ profiles: [{ provider: 'sb2api-async', model: 'gpt-image-2' }] })
+  try {
+    setLanguage('en')
+    const html = renderToStaticMarkup(<ApiSettingsTab
+      draft={draft} activeProfile={draft.profiles[0]} activeProfileLocked={false} adapter={builtinAdapters.get('sb2api-async')!}
+      proxy={{ available: false, locked: false, checked: false }} updateActiveProfile={vi.fn()} commitSettings={vi.fn()}
+      onEditProvider={vi.fn()} onOpenModelList={vi.fn()} onCopyImportUrl={vi.fn()}
+    />)
+    expect(html).toContain('sub2api (async)')
+    expect(html).not.toContain('sub2api（异步）')
+  } finally {
+    setLanguage('zh-CN')
+  }
+})
+
 it.each<[ApiMode, string, string, boolean]>([
   ['responses', 'text-example', '', true],
   ['responses', 'text-example', 'gpt-image-2.6-example', true],
