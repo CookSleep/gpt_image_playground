@@ -26,7 +26,7 @@ function KeyReuseHint() {
         <path d="M12 9v4" />
         <path d="M12 17h.01" />
       </svg>
-      <ViewportTooltip visible={tooltip.visible} className="max-w-[16rem]">
+      <ViewportTooltip {...tooltip.tooltipProps} className="max-w-[16rem]">
         {keyReuseHint}
       </ViewportTooltip>
     </button>

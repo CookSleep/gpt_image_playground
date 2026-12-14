@@ -324,7 +324,7 @@ export default function Header() {
                 >
                   <DesktopDownloadIcon className="w-5 h-5 text-fg-secondary" />
                 </a>
-                <ViewportTooltip visible={clientTooltip.visible} className="whitespace-nowrap">
+                <ViewportTooltip {...clientTooltip.tooltipProps} className="whitespace-nowrap">
                   {t('header.downloadDesktopApp')}
                 </ViewportTooltip>
               </div>

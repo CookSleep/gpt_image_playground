@@ -74,14 +74,13 @@ describe('ViewportTooltip', () => {
     expect(onClick).toHaveBeenCalledTimes(1)
   })
 
-  it('TooltipButton 触屏点击外部关闭提示后，再次长按可重新弹出', () => {
+  it.each([
+    ['TooltipButton', 'button', <TooltipButton tooltip="删除任务" className="btn">删除</TooltipButton>],
+    ['Select', '.cursor-pointer', <Select value="a" onChange={vi.fn()} showValueTooltips options={[{ value: 'a', label: '删除任务' }]} />],
+  ] as const)('%s 触屏点击外部关闭提示后，再次长按可重新弹出', (_, selector, element) => {
     vi.useFakeTimers()
-    act(() => root.render(
-      <TooltipButton tooltip="删除任务" className="btn">
-        删除
-      </TooltipButton>,
-    ))
-    const button = container.querySelector('button')!
+    act(() => root.render(element))
+    const button = container.querySelector(selector)!
 
     act(() => { button.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true })) })
     act(() => { vi.advanceTimersByTime(500) })

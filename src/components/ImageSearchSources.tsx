@@ -33,7 +33,7 @@ function SourceLink({ source }: { source: ImageSearchGrounding['sources'][number
         <span className="min-w-0 truncate font-medium">{source.title}</span>
       </a>
       {source.imageUri && (
-        <ViewportTooltip visible={tooltip.visible} className="w-[216px]">
+        <ViewportTooltip {...tooltip.tooltipProps} className="w-[216px]">
           {/* 仅作展示不读取像素，无需 CORS；不发送 Referer 以免被防盗链拦截 */}
           <div className="relative mx-auto flex items-center justify-center overflow-hidden rounded bg-white/[0.06]" style={box}>
             {status !== 'error' && (

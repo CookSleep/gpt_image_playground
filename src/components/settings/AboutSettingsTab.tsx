@@ -161,7 +161,7 @@ export default function AboutSettingsTab({ onOpenFontLicenses }: { onOpenFontLic
           >
             <GithubIcon className="h-6 w-6" />
           </a>
-          <ViewportTooltip visible={githubTooltip.visible} className="whitespace-nowrap">
+          <ViewportTooltip {...githubTooltip.tooltipProps} className="whitespace-nowrap">
             {t('aboutSettingsTab.githubRepository')}
           </ViewportTooltip>
         </span>

@@ -1210,7 +1210,7 @@ function SketchBoardEditor({ baseImageSrc, replaceImageId }: SketchBoardRequest)
                 aria-label={t('sketchBoardModal.customColor')}
               />
             </label>
-            <ViewportTooltip visible={customColorTooltip.visible} className="whitespace-nowrap">{t('sketchBoardModal.customColor')}</ViewportTooltip>
+            <ViewportTooltip {...customColorTooltip.tooltipProps} className="whitespace-nowrap">{t('sketchBoardModal.customColor')}</ViewportTooltip>
           </span>
           {[{ value: inkColor, label: () => isDark ? t('sketchBoardModal.white') : t('sketchBoardModal.black') }, ...PALETTE].map((item) => (
             <TooltipButton

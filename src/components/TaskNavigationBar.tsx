@@ -58,7 +58,7 @@ export function TaskNavigationBar({
         <output className="min-w-[3.75rem] px-2 text-center text-xs sm:text-sm font-medium tabular-nums text-fg-secondary select-none">
           {currentIndex + 1} / {total}
         </output>
-        <ViewportTooltip visible={counterTooltip.visible} onDismiss={counterTooltip.dismiss} className="whitespace-nowrap">
+        <ViewportTooltip {...counterTooltip.tooltipProps} className="whitespace-nowrap">
           {counterTooltipText}
         </ViewportTooltip>
       </span>

@@ -381,7 +381,7 @@ export default function DetailModal() {
                     >
                       <InfoCircleIcon className="h-3.5 w-3.5" />
                     </button>
-                    <ViewportTooltip visible={retriedAtTooltip.visible} className="whitespace-nowrap">
+                    <ViewportTooltip {...retriedAtTooltip.tooltipProps} className="whitespace-nowrap">
                       {t('detailModal.retried')} {formatTime(task.startedAt)}
                     </ViewportTooltip>
                   </span>
@@ -415,7 +415,7 @@ export default function DetailModal() {
                         >
                           <CopyIcon className="h-3.5 w-3.5" />
                         </button>
-                        <ViewportTooltip visible={tooltip.visible} className="whitespace-nowrap">
+                        <ViewportTooltip {...tooltip.tooltipProps} className="whitespace-nowrap">
                           {t('detailModal.copy', { label })}
                         </ViewportTooltip>
                       </div>

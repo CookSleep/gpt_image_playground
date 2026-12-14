@@ -30,7 +30,7 @@ function Row({ icon, title, path, note, warn, children }: { icon: ReactNode; tit
         {path && (
           <span data-selectable-text className={`${SUBTITLE} truncate max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]`} {...tooltip.handlers}>
             {path}
-            <ViewportTooltip visible={tooltip.visible} className="max-w-sm break-all">
+            <ViewportTooltip {...tooltip.tooltipProps} className="max-w-sm break-all">
               {path}
             </ViewportTooltip>
           </span>

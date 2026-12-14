@@ -324,7 +324,7 @@ export function AgentMessageItem({
                   {requestError.hints.map((hint, index) => <div key={index}>{hint}</div>)}
                 </div>
               )}
-              <ViewportTooltip visible={errorTooltip.visible} className="whitespace-nowrap">
+              <ViewportTooltip {...errorTooltip.tooltipProps} className="whitespace-nowrap">
                 {t('agentMessageItem.clickToCopyTheFullError')}
               </ViewportTooltip>
             </div>

@@ -137,6 +137,7 @@ describe('模型能力规则', () => {
     expect(result.range('n', 6, 8)).toEqual({ allowedValues: [] })
     expect(result.maxInputImages).toBe(MAX_INPUT_IMAGES)
     expect(evaluateImageCapabilities([{ params: { n: { excluded: [1, 2, 5] } } }], {}).range('n', 1, 5)).toEqual({ min: 3, max: 4 })
+    expect(evaluateImageCapabilities([{ params: { output_compression: { excluded: [50] } } }], {}).range('output_compression', 0, 100)).toEqual({ min: 0, max: 100 })
     expect(evaluateImageCapabilities([{ params: { frame_duration_ms: { excluded: [500] } } }], {}).range('frame_duration_ms', 20, 2000)).toEqual({ min: 20, max: 2000 })
   })
 })
