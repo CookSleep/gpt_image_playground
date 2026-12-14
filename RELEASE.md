@@ -1,45 +1,41 @@
-## v0.10.0（2026-12-13）
-
-### 新增
-
-- 新增中英文双语本地化支持（PR #182）。
-  - 首次使用根据浏览器或系统语言自动切换简体中文与英文，可在「设置 → 外观配置」中手动切换，语言偏好随备份与云同步迁移。
-  - 完整覆盖画廊、Agent 工作区、参数栏、参考图引用标签（`@图1` / `@Image 1`）、全部设置页、弹窗与运行时报错、公告卡片、应用内更新日志、自定义服务商「复制生成提示词」与默认模板，并同步提供英文文档与预览截图。
-  - Windows 桌面客户端同步支持英文界面，覆盖 NSIS 安装与卸载向导、原生对话框、CLI 帮助输出、客户端报错以及随语言自动更新的英文 Skill。
-- 任务详情与全屏预览新增底部跨任务切换条与快捷键支持（PR #183）。
-  - 在画廊中打开任意状态任务（含已完成、失败与生成中任务）详情后，可通过底部切换条或键盘 `←` / `→` 在当前筛选结果间循环切换，同时保留图片区内的组内翻页。
-  - 在全屏预览中顶部继续显示组内页码与左右切图，底部提供跨任务切换条并支持 `Ctrl` / `Shift` 加方向键跨任务浏览有图结果，切图与切任务均实时同步底层详情。
-  - Agent 模式仅在当前单个回合的多任务间切换；可在「设置 → 习惯配置」中随时关闭跨任务切换条，该偏好随备份与云同步迁移。
+## v0.10.1（2026-12-14）
 
 ### 修复
 
-- 修复在初始默认配置下仅导入服务商或配置列表（不含偏好设置）时可能重置本机外观与偏好设置的问题。
-
-### 贡献
-
-- @volker-fr 通过 PR #182 贡献了英文界面与 i18next 国际化基础实现，特此感谢。
-- @volker-fr 通过 PR #183 贡献了跨批次画廊浏览方案，特此感谢。
+- 修复多设备云同步中的若干一致性问题。
+  - 修复升级版本新增同步偏好字段后，未修改设置的设备首次同步可能覆盖另一台设备已修改语言、主题等全局偏好的问题。
+  - 修复仅切换 Agent 对话分支查看历史记录时，同步可能覆盖另一台设备新增聊天轮次的问题。
+  - 修复首次同步时空白默认占位配置可能干扰其他设备已有密钥，以及远端删除最后一个有效配置后未正确移除的问题。
+  - 修复本地重新上传相同参考图清除过期来源链接后，再次同步或云端整理快照时旧链接重新恢复的问题。
+- 修复导出 ZIP 备份时可能将中断残留的未引用孤立图片一并打包的问题，并优化桌面客户端导出时的图片检索效率。
+- 修复 Google 原生接口开启流式预览时，已收到完整最终图片后连接异常中断仍判定任务失败并丢失结果的问题。
+- 修复详情弹窗与全屏预览的联动交互及排版问题。
+  - 修复从搜索框进入详情再打开全屏预览后焦点退回搜索框导致方向键快捷键失效的问题，并统一将全屏预览接入顶层弹窗层。
+  - 修复任务详情页打开图片右键菜单后通过方向键切换任务时菜单未关闭，以及触屏收起全屏图片菜单时可能顺带退出全屏的问题。
+  - 修复参考图加载中或加载失败时全屏底部「编辑图片」按钮仍可点击却无响应的问题，以及缺失参考图加载失败后无法关闭预览的问题。
+  - 修复手机横屏打开多任务详情弹窗时跨任务导航条挤出底部信息与操作区的问题。
+- 修复触屏长按导航提示按钮点外部关闭后无法再次长按弹出提示，以及数字输入框触顶失焦后再次聚焦仍残留旧上限提示的问题。
+- 修复英文界面下的数处本地化显示细节，包括 `sub2api (async)` 模型说明残留中文、分享默认或新配置导入后名称变回中文，以及切换语言后「设置 → 关于」已显示的更新检查错误未随之切换的问题。
+- 修复自定义供应商仅配置 `excluded` 数值排除规则时 CLI 查询参数未返回离散可选值，以及通过 CLI `profile save` 新建 Responses 模式配置时未默认开启流式传输的问题，并补充 `profile fetch-models --append` 的帮助与 Skill 说明。
 
 ---
 
-## v0.10.0 (2026-12-13)
-
-### Added
-
-- Added bilingual Chinese and English localization support (PR #182).
-  - Automatically matches your browser or system language on first launch, with manual switching in “Settings → Appearance” and migration via backups and cloud sync.
-  - Covers Gallery, Agent workspace, parameter controls, reference image mention tags (`@Image 1`), all settings tabs, dialogs, runtime error messages, announcement cards, in-app release notes, custom provider “Copy generation prompt” and default JSON template, plus English docs and localized preview screenshots.
-  - Localized the Windows desktop app, including the NSIS installer/uninstaller, native dialogs, CLI help output, desktop errors, and a bundled English Skill that updates automatically when starting up or switching languages.
-- Added a bottom task switcher bar and keyboard shortcuts to task details and full-screen previews (PR #183).
-  - When opening any task from the Gallery (including completed, failed, and running tasks), use the bottom switcher bar or the left and right arrow keys to cycle through filtered results while keeping in-task image pagination.
-  - In full-screen previews, in-group navigation stays at the top and sides while the bottom switcher bar and `Ctrl` / `Shift` with arrow keys cycle across tasks with images, staying in sync with the underlying task details.
-  - Agent mode limits switching to tasks within the same turn. You can turn off the switcher bar in “Settings → Preferences”, and this preference migrates with backups and cloud sync.
+## v0.10.1 (2026-12-14)
 
 ### Fixed
 
-- Fixed an issue where importing providers or profiles without preferences on an initial default setup could reset local appearance and preference settings.
-
-### Contributors
-
-- Thanks to @volker-fr for contributing the English UI and i18next localization foundation in PR #182.
-- Thanks to @volker-fr for contributing the cross-batch gallery browsing proposal in PR #183.
+- Fixed several multi-device cloud sync consistency issues.
+  - Fixed an issue where upgrading to a version with newly added synced preference fields could cause an unmodified device's first sync to overwrite another device's updated language, theme, or other global preferences.
+  - Fixed an issue where simply switching branches to view Agent conversation history could overwrite new chat turns added on another device during sync.
+  - Fixed an issue where an empty default placeholder profile on first sync could interfere with another device's saved API key, and where deleting the last active profile remotely failed to remove it on receiving devices.
+  - Fixed an issue where locally re-uploading an identical reference image to clear an expired source URL could have the old URL restored on subsequent syncs or after remote snapshot compaction.
+- Fixed an issue where exporting a ZIP backup could include unreferenced orphaned images left behind by interrupted operations, and improved image lookup efficiency when exporting in the desktop app.
+- Fixed an issue where Google native streaming previews could still fail and discard the final image if the connection dropped after the complete result had already arrived.
+- Fixed task detail and full-screen preview interaction and layout issues.
+  - Fixed an issue where opening a full-screen preview after searching returned focus to the search box and broke arrow-key navigation, and moved the full-screen preview onto the top dialog layer.
+  - Fixed an issue where switching tasks with arrow keys left an open image context menu visible for the previous image, and where dismissing a custom image menu on touch devices could also close the full-screen preview.
+  - Fixed an issue where the “Edit image” button remained clickable with no effect while a reference image was loading or failed to load, and where a missing reference image failed to provide a way to close the preview.
+  - Fixed an issue where the task switcher bar could push the task info and action buttons out of view in mobile landscape task details.
+- Fixed an issue where long-pressing a tooltip button again after tapping outside to dismiss failed to reopen the tooltip, and where a bounded number input retained its upper-limit tooltip after blurring and refocusing.
+- Fixed several English localization details, including leftover Chinese text in the `sub2api (async)` model description, shared default or new configurations reverting to Chinese names on import, and previously shown update check errors in “Settings → About” not updating after switching languages.
+- Fixed an issue where CLI parameter queries omitted discrete allowed values when custom provider rules only specified `excluded` values, and where creating a Responses profile via `profile save` did not enable image streaming by default; also clarified `profile fetch-models --append` behavior in CLI help and bundled Skills.
