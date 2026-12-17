@@ -486,7 +486,7 @@ Fields for each item in `profiles`:
 | `description` | No | Profile description (supports Markdown), shown in the info card below **Current configuration**. |
 | `showInModelList` | No | Show this profile and its models in the prompt input's model list (default `false`). The active profile's models are always shown. |
 | `name` | Yes | Profile display name. |
-| `provider` | Yes | `"openai"` (OpenAI-compatible), `"google"` (Google), `"xai"` (xAI), `"bytedance"` (ByteDance), `"new-api"` (New API; recommended for New API channels), `"sb2api-async"` (sub2api async), `"fal"` (fal.ai), or a custom provider ID from `customProviders`. |
+| `provider` | Yes | `"openai"` (OpenAI-compatible), `"google"` (Google), `"xai"` (xAI), `"bytedance"` (ByteDance), `"new-api"` (New API; recommended for New API channels), `"sb2api-async"` (sub2api async, supports OpenAI and Grok groups), `"fal"` (fal.ai), or a custom provider ID from `customProviders`. |
 | `baseUrl` | Yes | API base URL (see trailing `/` rules below); may be omitted for fal.ai. |
 | `apiProxy` | No | Whether the web app routes requests through the deployment API proxy (default `false`). Ignored by desktop and CLI. |
 | `apiKey` | No | API key. Recommended to omit so users enter their own. |

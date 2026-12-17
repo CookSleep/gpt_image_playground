@@ -2,16 +2,15 @@ import type {
   ApiProfile, CustomProviderDefinition, CustomProviderPollMapping, CustomProviderResultMapping,
   CustomProviderSubmitMapping, TaskParams,
 } from '../types'
-import { getByPath, getProviderOutputFormat, resolveCustomProviderModel, type resolveImageSpec } from '../domain/image'
+import { getByPath, resolveCustomProviderModel, supportsResponsesApi, usesGrokImageApi, type resolveImageSpec } from '../domain/image'
 import type { ProviderApiVersion } from './types'
-import { supportsResponsesApi } from '../domain/image/modelCatalog'
 import { shouldReturnBase64 } from './profileConfig'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from '../lib/canvasImage'
 import { buildProfileApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from '../lib/devProxy'
 import {
   assertImageInputPayloadSize, assertMaskEditFileSize, collectGeneratedImages, createTimedImageRequest,
-  getApiErrorMessage, getDataUrlEncodedByteSize, getSvgOptions, isDataUrl, isHttpUrl,
-  maybeAppendStreamingHint, maybeAppendTransparentBackgroundHint, MIME_MAP, normalizeBase64Image,
+  getApiErrorMessage, getDataUrlEncodedByteSize, getImageResponseMime, getSvgOptions, isDataUrl, isHttpUrl,
+  maybeAppendStreamingHint, maybeAppendTransparentBackgroundHint, normalizeBase64Image,
   PROMPT_REWRITE_GUARD_PREFIX, type CallApiOptions, type CallApiResult,
 } from './imagePipeline'
 import { isRecord } from '../lib/isRecord'
@@ -129,6 +128,7 @@ export function createCustomProviderContext(opts: CallApiOptions, profile: ApiPr
     svg: svg && profile.provider === 'sb2api-async' && opts.inputImageDataUrls.length ? JSON.stringify(svg) : svg,
   }
 
+  const images = usesGrokImageApi(profile) ? opts.inputImageDataUrls.map((url) => ({ type: 'image_url', url })) : []
   const inputImageUrls = opts.inputImageUrls?.map((url) => isHttpUrl(url) ? url : undefined)
   return {
     profile,
@@ -137,6 +137,7 @@ export function createCustomProviderContext(opts: CallApiOptions, profile: ApiPr
     size: { pixels: typeof values.size === 'string' && /^[1-9]\d*x[1-9]\d*$/.test(values.size) ? values.size : undefined },
     mode: mode === 'edit' ? 'image-to-image' : 'text-to-image',
     resolution: typeof values.resolution === 'string' ? { upper: values.resolution, lower: values.resolution.toLowerCase() } : undefined,
+    grok: images.length === 1 ? { image: images[0] } : images.length > 1 ? { images } : undefined,
     inputImages: {
       dataUrls: opts.inputImageDataUrls.length ? opts.inputImageDataUrls : undefined,
       base64: opts.inputImageDataUrls.length ? opts.inputImageDataUrls.map((url) => url.replace(/^data:[^;]+;base64,/, '')) : undefined,
@@ -356,7 +357,7 @@ export async function getCustomQueuedImageResult(
 ): Promise<CallApiResult> {
   customProvider = resolveCustomProviderModel(customProvider, profile.model)
   if (!customProvider.poll) throw new Error(t('runtimeErrors.customAsyncTaskMissingPoll'))
-  const mime = MIME_MAP[getProviderOutputFormat(profile) ?? params.output_format] || 'image/png'
+  const mime = getImageResponseMime(profile, params)
   return pollCustomTaskResult(profile, customProvider.poll, taskId, mime, signal, apiVersion)
 }
 
@@ -367,7 +368,7 @@ export async function callCustomHttpImageApi(
   output: ImageOutputOptions,
 ): Promise<CallApiResult> {
   const context = createCustomProviderContext(opts, profile, output)
-  const mime = MIME_MAP[opts.params.output_format] || 'image/png'
+  const mime = getImageResponseMime(profile, opts.params)
   const { controller, timer: timeoutId, dispose } = createTimedImageRequest(profile.timeout, opts.signal)
 
   try {

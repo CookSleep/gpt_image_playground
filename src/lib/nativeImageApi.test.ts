@@ -549,6 +549,32 @@ describe('OpenAI Images 模型适配', () => {
     expect(result.images[0]).toMatch(/^data:image\/jpeg/)
   })
 
+  it.each([
+    { model: 'grok-imagine-v2.0', inputs: [], fields: { aspect_ratio: '16:9', quality: 'medium' } },
+    { model: 'grok-imagine-image', inputs: [PNG], fields: { image: { type: 'image_url', url: PNG } } },
+    { model: 'grok-imagine-image-2.0', inputs: [PNG, PNG], fields: { quality: 'medium', images: [{ type: 'image_url', url: PNG }, { type: 'image_url', url: PNG }] } },
+  ])('sub2api 使用 Grok JSON 提交并轮询 $model', async ({ model, inputs, fields }) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(json({ task_id: 'example-task' }, 202))
+      .mockResolvedValueOnce(json({ status: 'completed', result: { data: [{ b64_json: 'aW1hZ2U=' }] } }))
+    const config = settings({ provider: 'sb2api-async', model })
+    const params = { ...DEFAULT_PARAMS, aspect_ratio: inputs.length ? 'auto' : '16:9', resolution: '2K', quality: 'medium' as const, transparent_output: true }
+    const result = await callImageApi({ settings: config, prompt: '猫', params, inputImageDataUrls: inputs })
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(`https://example.com/v1/images/${inputs.length ? 'edits' : 'generations'}/async`)
+    expect(init).toMatchObject({ method: 'POST', headers: { 'Content-Type': 'application/json' } })
+    expect(JSON.parse(String(init?.body))).toEqual({ model, prompt: '猫', n: 1, resolution: '2k', ...fields })
+    expect(fetchMock.mock.calls[1]).toMatchObject(['https://example.com/v1/images/tasks/example-task', { method: 'GET' }])
+    expect(result.images).toEqual(['data:image/jpeg;base64,aW1hZ2U='])
+  })
+
+  it('sub2api 恢复 Grok 透明背景任务时按 JPEG 读取原图', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ status: 'completed', result: { data: [{ b64_json: 'aW1hZ2U=' }] } }))
+    const config = settings({ provider: 'sb2api-async', model: 'xai/grok-imagine-image-2.0' })
+    const result = await pollProviderAsyncJob(config, getActiveApiProfile(config), { jobId: 'example-task' }, { ...DEFAULT_PARAMS, transparent_output: true })
+    expect(result.images).toEqual(['data:image/jpeg;base64,aW1hZ2U='])
+  })
+
   it('旧 Grok 模型不发送 quality，单张参考图使用 image 字段', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ data: [{ b64_json: 'aW1hZ2U=' }] }))
     await callImageApi({ settings: settings({ model: 'grok-imagine-image' }), prompt: '猫', params: { ...DEFAULT_PARAMS, quality: 'high' }, inputImageDataUrls: [PNG] })

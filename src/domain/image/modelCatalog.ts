@@ -133,8 +133,12 @@ export function usesResponsesApi(profile: Pick<ApiProfile, 'provider' | 'apiMode
   return supportsResponsesApi(profile.provider) && profile.apiMode === 'responses' && !getImageModelFamily(profile) && !usesNativeGeminiTextApi(profile)
 }
 
+export function usesGrokImageApi(profile: ApiProfile) {
+  return (supportsResponsesApi(profile.provider) || profile.provider === 'xai' || profile.provider === 'sb2api-async') && getImageModelFamily(profile) === 'grok'
+}
+
 export function getProviderOutputFormat(profile: ApiProfile): 'jpeg' | undefined {
-  if ((supportsResponsesApi(profile.provider) || profile.provider === 'xai') && getImageModelFamily(profile) === 'grok') return 'jpeg'
+  if (usesGrokImageApi(profile)) return 'jpeg'
 }
 
 export function supportsGrokQuality(model: string) {

@@ -1,5 +1,19 @@
 import { MAX_INPUT_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderSubmitMapping } from '../../types'
 
+export const GROK_IMAGE_REQUEST = {
+  body: {
+    model: '$profile.model',
+    prompt: '$prompt',
+    n: '$params.n',
+    aspect_ratio: '$params.aspect_ratio',
+    resolution: '$resolution.lower',
+    quality: '$params.quality',
+    image: '$grok.image',
+    images: '$grok.images',
+  },
+  omitValues: { '$params.aspect_ratio': ['auto'] },
+}
+
 export interface CustomRequestCapabilities {
   model: CustomProviderDefinition
   submit: CustomProviderSubmitMapping
@@ -71,10 +85,15 @@ export function getCustomRequestCapabilities(
 ): CustomRequestCapabilities | undefined {
   if (!provider) return undefined
   const model = resolveCustomProviderModel(provider, profile.model)
-  const submit = edit ? model.editSubmit ?? model.submit : model.submit
+  const mapping = edit ? model.editSubmit ?? model.submit : model.submit
+  // sub2api 的 Grok 编辑接口只有 JSON 请求能保留 quality。
+  const grok = provider.id === 'sb2api-async' && family === 'grok'
+  const submit: CustomProviderSubmitMapping = grok
+    ? { path: mapping.path, taskIdPath: mapping.taskIdPath, method: 'POST', contentType: 'json', ...GROK_IMAGE_REQUEST }
+    : mapping
   const maps = getSubmitParamMapping(submit)
   const files = submit.method !== 'GET' && submit.contentType === 'multipart' ? submit.files : undefined
-  const allData = maps('$inputImages.dataUrls') || maps('$inputImages.base64') || Boolean(files?.some((file) => file.source === 'inputImages'))
+  const allData = grok && edit || maps('$inputImages.dataUrls') || maps('$inputImages.base64') || Boolean(files?.some((file) => file.source === 'inputImages'))
   const urlSlots = new Set<number>()
   let inputLimit = 0
   for (; inputLimit < MAX_INPUT_IMAGES; inputLimit++) {

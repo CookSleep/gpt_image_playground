@@ -1,7 +1,7 @@
 import type { CustomProviderDefinition, ApiProfile } from '../types'
-import { getByPath, getProviderOutputFormat, supportsResponsesApi } from '../domain/image'
+import { getByPath, GROK_IMAGE_REQUEST, supportsResponsesApi } from '../domain/image'
 import type { ProviderApiVersion } from './types'
-import type { pollCustomTaskResult } from './httpTemplate'
+import { createCustomProviderContext, resolveTemplateValue, type pollCustomTaskResult } from './httpTemplate'
 import { shouldReturnBase64 } from './profileConfig'
 import { dataUrlToBlob } from '../lib/canvasImage'
 import { buildProfileApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from '../lib/devProxy'
@@ -10,7 +10,7 @@ import {
   callConcurrentImageRequests,
   createTimedImageRequest,
   getApiErrorMessage,
-  MIME_MAP,
+  getImageResponseMime,
   type CallApiOptions,
   type CallApiResult,
 } from './imagePipeline'
@@ -55,8 +55,9 @@ async function callModelImagesApi(opts: CallApiOptions, profile: ApiProfile, out
       requestBody = JSON.stringify(fields)
     }
   } else {
-    const body: Record<string, unknown> = { model: profile.model, prompt: opts.prompt, n: params.n }
+    let body: Record<string, unknown>
     if (family === 'seedream') {
+      body = { model: profile.model, prompt: opts.prompt, n: params.n }
       if (profile.provider === 'bytedance' || profile.provider === 'new-api') delete body.n
       body.watermark = opts.params.watermark ?? false
       body.size = params.size
@@ -64,12 +65,8 @@ async function callModelImagesApi(opts: CallApiOptions, profile: ApiProfile, out
       body.output_format = params.output_format
       if (isEdit) body.image = opts.inputImageDataUrls
     } else {
-      if (params.aspect_ratio !== 'auto') body.aspect_ratio = params.aspect_ratio
-      body.resolution = params.resolution?.toLowerCase()
-      body.quality = output.choices.quality.value
-      const images = opts.inputImageDataUrls.map((url) => ({ type: 'image_url', url }))
-      if (images.length === 1) body.image = images[0]
-      if (images.length > 1) body.images = images
+      const context = createCustomProviderContext(opts, profile, output)
+      body = resolveTemplateValue(GROK_IMAGE_REQUEST.body, context, GROK_IMAGE_REQUEST.omitValues) as Record<string, unknown>
     }
     if (shouldReturnBase64(profile)) body.response_format = 'b64_json'
     assertImageInputPayloadSize(opts.inputImageDataUrls.reduce((sum, url) => sum + url.length, 0))
@@ -91,7 +88,7 @@ async function callModelImagesApi(opts: CallApiOptions, profile: ApiProfile, out
     if (!response.ok) throw new Error(await getApiErrorMessage(response))
     const payload = await response.json()
     const taskId = getByPath(payload, 'data.0.task_id') ?? (getByPath(payload, 'data.object') === 'generation.task' ? getByPath(payload, 'data.id') : undefined)
-    const mime = MIME_MAP[getProviderOutputFormat(profile) ?? params.output_format]
+    const mime = getImageResponseMime(profile, params)
     if (typeof taskId === 'string' && taskId.trim()) {
       clearTimeout(timeoutId)
       opts.onCustomTaskEnqueued?.({ taskId })

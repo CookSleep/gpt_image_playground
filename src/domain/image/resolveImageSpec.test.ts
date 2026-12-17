@@ -4,7 +4,7 @@ import { createDefaultFalProfile, createDefaultOpenAIProfile } from '../../provi
 import { DEFAULT_SETTINGS, getActiveApiProfile, normalizeSettings } from '../../store/settingsSchema'
 import {
   getImageEditSupport, getImageOutputOptions, getInputImageProfile, normalizeParamsForSettings, prepareAgentImageRequest,
-  prepareImageRequest, resolveImageSpec,
+  prepareImageRequest, resolveCliParams, resolveImageSpec,
 } from './index'
 
 describe('parameter compatibility', () => {
@@ -12,6 +12,8 @@ describe('parameter compatibility', () => {
     ['bytedance', 'seedream-5.5', false, ['png', 'jpeg']],
     ['google', 'gemini-image', false, ['png']],
     ['xai', 'grok-imagine-image', false, ['jpeg']],
+    ['sb2api-async', 'grok-imagine-image', false, ['jpeg']],
+    ['custom-example', 'grok-imagine-image', false, ['png']],
     ['openai', 'grok-imagine-image', true, ['png']],
     ['fal', 'xai/grok-imagine-image', false, ['png']],
   ] as const)('按模型和透明背景列出输出格式：%s/%s，透明 %s', (provider, model, transparent_output, formats) => {
@@ -75,6 +77,18 @@ describe('parameter compatibility', () => {
   })
   it.each(['google/nano-banana-2.1', 'xai/grok-imagine-image/v2.0/text-to-image', 'bytedance/seedream/v5.5/text-to-image'])('allows automatic ratios for fal.ai %s', (model) => {
     expect(resolveImageSpec(DEFAULT_SETTINGS, createDefaultFalProfile({ model }), DEFAULT_PARAMS).output.valueReason('size', 'auto')).toBeUndefined()
+  })
+
+  it.each([0, 2])('sub2api 的 Grok 面板和 CLI 共用比例、分辨率与质量选项，参考图 %i 张', (inputImageCount) => {
+    const profile = createDefaultOpenAIProfile({ provider: 'sb2api-async', model: 'xai/grok-imagine-image-2.0' })
+    const args = { aspect_ratio: '16:9', resolution: '2K', quality: 'medium' }
+    const { spec, error } = resolveCliParams(args, DEFAULT_SETTINGS, profile, DEFAULT_PARAMS, { inputImageCount })
+    expect(error).toBeNull()
+    expect(spec.params).toMatchObject({ ...args, output_format: 'jpeg' })
+    expect(spec.controls.size.visible).toBe(false)
+    expect(spec.controls.resolution.options?.map((item) => item.value)).toEqual(['1K', '2K'])
+    expect(spec.controls.quality.options?.map((item) => item.value)).toEqual(['auto', 'low', 'medium'])
+    expect(spec.output.inputImageLimit).toBe(5)
   })
 
   it('自定义编辑接口清除未映射的质量、比例和档位', () => {
@@ -292,8 +306,8 @@ describe('parameter compatibility', () => {
     expect(spec.output.requestData).not.toHaveProperty('size')
   })
 
-  it('Grok 的本地透明请求使用 PNG，Agent 预览沿用 JPEG', () => {
-    const profile = createDefaultOpenAIProfile({ provider: 'xai', model: 'grok-imagine-image' })
+  it.each(['xai', 'sb2api-async'])('%s 的 Grok 本地透明请求使用 PNG，Agent 预览沿用 JPEG', (provider) => {
+    const profile = createDefaultOpenAIProfile({ provider, model: 'grok-imagine-image' })
     const spec = resolveImageSpec(DEFAULT_SETTINGS, profile, DEFAULT_PARAMS, { transparent: true })
     expect(spec.params).toMatchObject({ output_format: 'png', transparent_output: true })
     expect(spec.controls.output_format.options?.map((option) => option.value)).toEqual(['png'])
