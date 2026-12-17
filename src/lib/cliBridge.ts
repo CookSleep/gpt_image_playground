@@ -25,7 +25,6 @@ import { toReferenceImage } from './inputImages'
 import { getGeneratedImageCount, getTaskLifecycle, getTaskOutputSlots } from './taskState'
 import { getTaskImageModelFamily } from './imageActualParams'
 import { getActualRatioAndResolution } from './size'
-import { shouldUseApiProxy } from './devProxy'
 import { builtinAdapters, fetchProviderModels } from '../providers/registry'
 import { getProxySetting, setProxySetting } from './networkProxy'
 import { getPresetProfileIds, isPresetConfigOnlyEnabled, isPresetProfileLocked, isPresetProviderLocked } from './presetConfig'
@@ -402,7 +401,7 @@ async function fetchProfileModels(args: Record<string, unknown>) {
   const mapping = customProvider?.modelList
   let catalog: string[]
   try {
-    catalog = await fetchProviderModels(profile, shouldUseApiProxy(profile.apiProxy), AbortSignal.timeout(profile.timeout * 1000), mapping)
+    catalog = await fetchProviderModels(profile, AbortSignal.timeout(profile.timeout * 1000), customProvider)
   } catch (err) {
     console.warn('获取模型列表失败', err)
     throw err

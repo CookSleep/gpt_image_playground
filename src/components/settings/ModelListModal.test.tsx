@@ -4,15 +4,9 @@ import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDefaultOpenAIProfile } from '../../providers/profileConfig'
-import { fetchProviderModels } from '../../providers/registry'
 import { useStore } from '../../store'
 import ConfirmDialog from '../ConfirmDialog'
 import ModelListModal from './ModelListModal'
-
-vi.mock('../../providers/registry', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../providers/registry')>(),
-  fetchProviderModels: vi.fn(),
-}))
 
 vi.mock('../ViewportTooltip', () => ({
   default: ({ visible, children }: { visible: boolean; children: ReactNode }) => visible ? <span data-tooltip>{children}</span> : null,
@@ -45,17 +39,31 @@ describe('ModelListModal', () => {
     for (const id of ['app-dialogs', 'confirm-dialogs']) document.getElementById(id)?.remove()
     vi.clearAllMocks()
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
 
-  async function renderModal(models: string[], profile = createDefaultOpenAIProfile({ provider: 'google', model: 'gemini-nano-banana-2.1' })) {
-    vi.mocked(fetchProviderModels).mockResolvedValueOnce(models)
+  async function renderModal(models: string[], profile = createDefaultOpenAIProfile({ provider: 'google', baseUrl: 'https://example.com', model: 'gemini-nano-banana-2.1' })) {
+    const page = profile.provider === 'google' ? { models: models.map((name) => ({ name })) } : { data: models.map((id) => ({ id })) }
+    const fetch = vi.fn().mockResolvedValue(Response.json(page))
+    vi.stubGlobal('fetch', fetch)
     await act(async () => {
       root.render(<><ModelListModal profile={profile} onClose={onClose} onSave={onSave} /><ConfirmDialog /></>)
     })
     await act(async () => {
       await Promise.resolve()
     })
+    return fetch
   }
+
+  it.each([
+    { locked: false, apiProxy: true, url: 'https://example.com/v1/models' },
+    { locked: true, apiProxy: false, url: '/api-proxy/models' },
+  ])('代理不可用或强制锁定时，忽略配置中的 apiProxy=$apiProxy，请求 $url', async ({ locked, apiProxy, url }) => {
+    vi.stubEnv('VITE_API_PROXY_AVAILABLE', String(locked))
+    vi.stubEnv('VITE_API_PROXY_LOCKED', String(locked))
+    const fetch = await renderModal([], createDefaultOpenAIProfile({ baseUrl: 'https://example.com', apiProxy }))
+    expect(fetch.mock.calls[0][0]).toBe(url)
+  })
 
   it('将不支持的模型排在支持模型下方、置灰禁用，并在悬停时显示原因', async () => {
     await renderModal([

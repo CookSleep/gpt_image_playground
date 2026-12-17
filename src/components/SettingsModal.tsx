@@ -69,7 +69,6 @@ export default function SettingsModal() {
   // 拉取期间若切换连接，关闭旧目录；单独编辑模型列表仍可在保存时追加。
   if (modelListProfile && !isSameModelListConnection(modelListProfile, {
     ...activeProfile,
-    apiProxy: proxy.available && proxy.checked,
     modelList: providerAdapter.customProvider?.modelList,
   })) {
     setModelListProfile(null)
@@ -313,7 +312,6 @@ export default function SettingsModal() {
                   onEditProvider={(provider) => setProviderEditor({ provider })}
                   onOpenModelList={() => setModelListProfile({
                     ...activeProfile,
-                    apiProxy: proxy.available && proxy.checked,
                     modelList: providerAdapter.customProvider?.modelList,
                     customProvider: providerAdapter.customProvider,
                   })}
@@ -349,7 +347,6 @@ export default function SettingsModal() {
         <ModelListModal
           profile={modelListProfile}
           customProvider={modelListProfile.customProvider}
-          mapping={modelListProfile.modelList}
           onClose={() => setModelListProfile(null)}
           onSave={(models) => {
             updateActiveProfile({ model: splitModelList([activeProfile.model, ...models].join(',')).join(', ') }, true)

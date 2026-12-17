@@ -1,4 +1,5 @@
 import type { ApiProfile, ApiProvider, AppSettings, BuiltInApiProvider, CustomProviderDefinition, TaskParams } from '../types'
+import { shouldUseApiProxy } from '../lib/devProxy'
 import { localizeApiProviderLabel, t } from '../lib/i18n'
 import { supportsNativeTransparentBackground } from '../domain/image/modelCatalog'
 import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
@@ -35,12 +36,6 @@ const pollCompatible: ProviderAdapter['pollAsyncJob'] = (profile, job, params, s
 const fetchCompatible: ProviderAdapter['fetchModels'] = (profile, opts) =>
   fetchOpenAICompatModels(profile, opts.useProxy, opts.signal, opts.mapping)
 
-function customModelCatalog(mapping: CustomProviderDefinition['modelList']): Pick<ProviderAdapter, 'fetchModels'> {
-  return {
-    fetchModels: mapping ? (profile, opts) => fetchOpenAICompatModels(profile, opts.useProxy, opts.signal, mapping) : undefined,
-  }
-}
-
 function customAdapter(provider: CustomProviderDefinition): ProviderAdapter {
   const mappings = [provider, ...(provider.modelOverrides ?? [])]
   const canPoll = mappings.some((item) => item.poll)
@@ -56,7 +51,7 @@ function customAdapter(provider: CustomProviderDefinition): ProviderAdapter {
       modelList: Boolean(provider.modelList), asyncRecovery: canPoll,
       nativeTransparent: (model) => supportsNativeTransparentBackground({ provider: provider.id, model, apiMode: 'images' }, provider),
     },
-    ...customModelCatalog(provider.modelList),
+    fetchModels: provider.modelList ? (profile, opts) => fetchOpenAICompatModels(profile, opts.useProxy, opts.signal, provider.modelList) : undefined,
     generate(opts, profile, { output }) {
       const request = output.request
       if (!request) throw new Error(t('runtimeErrors.missingCustomProviderRequestMapping'))
@@ -158,10 +153,11 @@ export async function callImageApi(opts: CallApiOptions): Promise<CallApiResult>
   return adapter.generate(request, profile, prepared)
 }
 
-export async function fetchProviderModels(profile: ApiProfile, useProxy: boolean, signal: AbortSignal, mapping?: CustomProviderDefinition['modelList']): Promise<string[]> {
-  const adapter = builtinAdapters.get(profile.provider) ?? customModelCatalog(mapping)
-  if (!adapter.fetchModels) throw new Error(t('settingsMessages.thisCustomProviderHasNoModelList'))
-  return adapter.fetchModels(profile, { useProxy, signal, mapping })
+export async function fetchProviderModels(profile: ApiProfile, signal: AbortSignal, customProvider?: CustomProviderDefinition | null): Promise<string[]> {
+  const adapter = findProviderAdapter({ customProviders: customProvider ? [customProvider] : [] }, profile.provider)
+  if (!adapter?.fetchModels) throw new Error(t('settingsMessages.thisCustomProviderHasNoModelList'))
+  const useProxy = adapter.features.apiProxy && shouldUseApiProxy(profile.apiProxy)
+  return adapter.fetchModels(profile, { useProxy, signal })
 }
 
 export async function pollProviderAsyncJob(settings: Pick<AppSettings, 'customProviders'>, profile: ApiProfile, job: { jobId: string; endpoint?: string }, params: TaskParams, signal?: AbortSignal): Promise<CallApiResult> {

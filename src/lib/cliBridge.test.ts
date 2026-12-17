@@ -6,6 +6,7 @@ import { callImageApi, fetchProviderModels } from '../providers/registry'
 import { getImageModelFields, resolveImageSpec, normalizeParamsForSettings } from '../domain/image'
 import { ensureImageCached } from './imageCache'
 import { installCliBridge } from './cliBridge'
+import * as platform from './platform'
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -32,10 +33,7 @@ let state: {
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke, isTauri: () => false }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }))
-vi.mock('../providers/registry', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../providers/registry')>(),
-  fetchProviderModels: vi.fn(),
-}))
+vi.mock('../providers/registry', { spy: true })
 vi.mock('./networkProxy', () => ({ getProxySetting: async () => ({ mode: 'system', url: '' }), setProxySetting: vi.fn() }))
 vi.mock('./imageCache', () => ({ ensureImageCached: vi.fn(), ensureImageDimensionsCached: mocks.dimensions }))
 vi.mock('./syncStateStorage', () => ({ recordSyncDeletion: mocks.recordSyncDeletion }))
@@ -146,11 +144,18 @@ describe('CLI 供应商模型列表', () => {
     expect(state.settings.activeProfileId).toBe('seedream')
   })
 
-  it('部署代理不可用时直连供应商，即使导入的配置启用了代理', async () => {
-    state.settings.profiles[0].apiProxy = true
-    vi.mocked(fetchProviderModels).mockResolvedValueOnce([])
+  it('桌面端直连供应商，即使导入的配置启用了代理', async () => {
+    vi.stubEnv('VITE_API_PROXY_AVAILABLE', 'true')
+    const tauri = vi.spyOn(platform, 'isTauri', 'get').mockReturnValue(true)
+    const fetch = vi.spyOn(platform, 'apiFetch').mockResolvedValue(Response.json({ data: [] }))
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+      tauri.mockRestore()
+      fetch.mockRestore()
+    })
+    Object.assign(state.settings.profiles[0], { baseUrl: 'https://example.com', apiProxy: true })
     await send('fetch_profile_models', { id: 'gpt' })
-    expect(fetchProviderModels).toHaveBeenCalledWith(expect.objectContaining({ apiProxy: true }), false, expect.any(AbortSignal), undefined)
+    expect(fetch).toHaveBeenCalledWith('https://example.com/v1/models', expect.objectContaining({ signal: expect.any(AbortSignal) }))
   })
 
   it('等待期间切换接口模式时保留新的文本模型列表', async () => {

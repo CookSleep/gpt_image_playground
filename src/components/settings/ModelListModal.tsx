@@ -17,13 +17,12 @@ import { translateSettingsMessage } from '../../lib/settingsMessages'
 
 interface Props {
   customProvider?: CustomProviderDefinition | null
-  mapping?: CustomProviderDefinition['modelList']
   profile: ApiProfile
   onClose: () => void
   onSave: (models: string[]) => void
 }
 
-export default function ModelListModal({ profile, customProvider, mapping, onClose, onSave }: Props) {
+export default function ModelListModal({ profile, customProvider, onClose, onSave }: Props) {
   useLanguage()
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const [catalog, setCatalog] = useState<string[] | null>(null)
@@ -41,7 +40,7 @@ export default function ModelListModal({ profile, customProvider, mapping, onClo
     let closed = false
     const timer = setTimeout(() => controller.abort(createRequestTimeoutError(profile.timeout)), profile.timeout * 1000)
     setError('')
-    fetchProviderModels(profile, profile.apiProxy, controller.signal, mapping).then((models) => {
+    fetchProviderModels(profile, controller.signal, customProvider).then((models) => {
       if (closed) return
       const { supported } = partitionSupportedModels(profile, models, { role: modelRole, customProvider })
       setCatalog(models)
@@ -57,7 +56,7 @@ export default function ModelListModal({ profile, customProvider, mapping, onClo
       clearTimeout(timer)
       controller.abort()
     }
-  }, [profile, customProvider, mapping, attempt, modelRole])
+  }, [profile, customProvider, attempt, modelRole])
 
   useEffect(() => {
     setHoveredModel(null)
