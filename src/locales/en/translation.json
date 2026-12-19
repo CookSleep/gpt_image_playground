@@ -898,6 +898,14 @@
     "couldNotAddReferenceImage": "Could not add reference image: {{detail}}",
     "imageCopied": "Image copied"
   },
+  "imageEditTree": {
+    "additionalReferences": "Additional references",
+    "currentImage": "Current image",
+    "editResult": "Edit result",
+    "referenceImage": "Open additional reference {{index}}",
+    "sourceImage": "Source image",
+    "title": "Image edit tree"
+  },
   "imageMessages": {
     "1IsStrictest6IsMostPermissive": "1 is strictest, 6 is most permissive, and 4 is the default",
     "agentModeSupportsBitmapOutputOnly": "Agent mode supports bitmap output only",

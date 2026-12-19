@@ -19,6 +19,7 @@ import { CommentBadge } from './CommentMarks'
 import MarkupOverlay from './input/markupOverlay'
 import ImageSearchSources from './ImageSearchSources'
 import TaskNavigationBar from './TaskNavigationBar'
+import ImageEditTree from './detail/ImageEditTree'
 import TaskMediaViewer from './detail/TaskMediaViewer'
 import TaskParamSummary from './detail/TaskParamSummary'
 import TaskRawModals from './detail/TaskRawModals'
@@ -362,6 +363,10 @@ export default function DetailModal() {
                     </div>
                   )}
                 </div>
+              )}
+
+              {task.status === 'done' && allInputImageIds.length > 0 && currentOutputImageId && (
+                <ImageEditTree key={task.id} tasks={tasks} taskId={task.id} imageId={currentOutputImageId} />
               )}
 
               <TaskParamSummary task={task} slot={currentOutputSlot} imageSize={images.imageSize} isAgentTask={isAgentTask} />

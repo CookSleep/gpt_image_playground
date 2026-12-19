@@ -877,6 +877,14 @@
     "couldNotAddReferenceImage": "加入参考图失败：{{detail}}",
     "imageCopied": "图片已复制"
   },
+  "imageEditTree": {
+    "additionalReferences": "其他参考图",
+    "currentImage": "当前图片",
+    "editResult": "编辑结果",
+    "referenceImage": "打开其他参考图 {{index}}",
+    "sourceImage": "来源图片",
+    "title": "图片编辑树"
+  },
   "imageMessages": {
     "1IsStrictest6IsMostPermissive": "1 最严格，6 最宽松，默认为 4",
     "agentModeSupportsBitmapOutputOnly": "Agent 模式只能输出位图格式",

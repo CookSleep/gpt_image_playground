@@ -10,6 +10,7 @@ import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { normalizeParamsForSettings, prepareImageRequest } from '../domain/image'
 import { setLanguage } from '../lib/i18n'
+import * as imageCache from '../lib/imageCache'
 import { callImageApi } from '../providers/registry'
 import DetailModal from './DetailModal'
 import TaskCard from './TaskCard'
@@ -39,6 +40,15 @@ function renderTask(overrides: Partial<TaskRecord>) {
 }
 
 describe('任务详情参数', () => {
+  it.each([
+    { inputImageIds: ['original'], outputImages: ['edit'], visible: true },
+    { inputImageIds: [], outputImages: ['generated'], visible: false },
+    { inputImageIds: ['original'], outputImages: [], visible: false },
+  ])('仅在有图片结果的编辑详情提供图片编辑树：%j', ({ visible, ...overrides }) => {
+    renderTask(overrides)
+    expect(renderToStaticMarkup(<DetailModal />).includes('图片编辑树')).toBe(visible)
+  })
+
   it.each([
     { apiProvider: 'fal', falRequestId: 'example-request', falEndpoint: 'example/queue', falRecoverable: true },
     { apiProvider: 'custom-example', customTaskId: 'example-job', customRecoverable: true },
@@ -299,6 +309,44 @@ describe('任务详情参数', () => {
   it.each([{}, { apiProvider: 'openai', apiMode: 'responses', apiModel: 'gemini-example-image' }] as Partial<TaskRecord>[])('旧任务和 Responses 图像工具保留通用参数：%j', (source) => {
     const text = renderTask({ ...source, params: { ...DEFAULT_PARAMS, output_format: 'jpeg', output_compression: 80, complexity: 'high' } })
     for (const label of ['尺寸', '质量', '复杂度', '格式jpeg', '压缩率80', '审核', '数量']) expect(text).toContain(label)
+  })
+})
+
+describe('图片编辑树', () => {
+  it('展开后高亮选中的编辑结果，并可打开同一来源的其他结果', async () => {
+    renderTask({ prompt: '黑白', inputImageIds: ['source'], outputImages: ['mono'] })
+    const current = useStore.getState().tasks[0]
+    const sibling = { ...current, id: 'sibling', prompt: '暖色', outputImages: ['warm'] }
+    useStore.setState({ tasks: [sibling, current] })
+
+    const src = 'data:image/png;base64,YQ=='
+    const fullImage = vi.spyOn(imageCache, 'ensureImageCached').mockResolvedValue(src)
+    const thumbnail = vi.spyOn(imageCache, 'ensureImageThumbnailCached').mockResolvedValue({ src })
+    const dimensions = vi.spyOn(imageCache, 'ensureImageDimensionsCached').mockResolvedValue(undefined)
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const el = document.createElement('div')
+    const root = createRoot(el)
+    onTestFinished(async () => {
+      await act(async () => root.unmount())
+      useStore.getState().setLightboxImageId(null)
+      fullImage.mockRestore()
+      thumbnail.mockRestore()
+      dimensions.mockRestore()
+      vi.unstubAllGlobals()
+    })
+
+    await act(async () => root.render(<DetailModal />))
+    const disclosure = el.querySelector('details')!
+    expect(thumbnail).not.toHaveBeenCalled()
+    await act(async () => {
+      disclosure.open = true
+      disclosure.dispatchEvent(new Event('toggle'))
+    })
+    expect(disclosure.querySelector('[aria-current="true"]')?.textContent).toBe('黑白当前图片')
+    const branch = Array.from(disclosure.querySelectorAll('button')).find((button) => button.textContent === '暖色')
+    expect(branch).toBeDefined()
+    await act(async () => branch!.click())
+    expect(useStore.getState().lightboxImageId).toBe('warm')
   })
 })
 
