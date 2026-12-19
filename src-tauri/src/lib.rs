@@ -26,6 +26,21 @@ pub(crate) fn ipc_header<'a>(request: &'a tauri::ipc::Request<'_>, name: &str) -
         .unwrap_or_default()
 }
 
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_cooksleep_gpt_1image_1playground_MainApplication_initRustlsPlatformVerifier<
+    'local,
+>(
+    mut env: jni::EnvUnowned<'local>,
+    _application: jni::objects::JObject<'local>,
+    context: jni::objects::JObject<'local>,
+) {
+    use jni::errors::ThrowRuntimeExAndDefault;
+
+    env.with_env(|env| rustls_platform_verifier::android::init_with_env(env, context))
+        .resolve::<ThrowRuntimeExAndDefault>();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // 日志、存储和 WebView2 都使用数据目录，需最先确定；有待迁移的更改时在此完成迁移
