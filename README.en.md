@@ -14,7 +14,7 @@
 
 **An image generation and editing playground for GPT Image, Gemini (Nano Banana), Grok, and Seedream**
 
-Available as a Web UI and Windows desktop app. Supports OpenAI-compatible, Google, xAI, ByteDance, New API, sub2api, and fal.ai endpoints, plus custom provider configurations for nonstandard APIs.<br>
+Available as a Web UI, Windows desktop app, and Android APK. Supports OpenAI-compatible, Google, xAI, ByteDance, New API, sub2api, and fal.ai endpoints, plus custom provider configurations for nonstandard APIs.<br>
 Supports text-to-image, reference-image editing, canvas annotations, mask editing, and multi-turn Agent conversations, with images and history stored locally.
 
 <br>
@@ -182,7 +182,14 @@ npm run tauri:build
 </details>
 
 <details>
-<summary><strong>▲ Option 2: Vercel One-Click Deployment (Recommended for Web)</strong></summary>
+<summary><strong>📱 Option 2: Android APK</strong></summary>
+
+An arm64 Android debug APK can be built from source. See the [Android build guide](docs/android-build.en.md) for requirements, commands, and current limitations.
+
+</details>
+
+<details>
+<summary><strong>▲ Option 3: Vercel One-Click Deployment (Recommended for Web)</strong></summary>
 
 **Initial Deployment**
 
@@ -213,7 +220,7 @@ Once configured:
 </details>
 
 <details>
-<summary><strong>🌐 Option 3: GitHub Pages Deployment</strong></summary>
+<summary><strong>🌐 Option 4: GitHub Pages Deployment</strong></summary>
 
 Builds and publishes to GitHub Pages via GitHub Actions.
 
@@ -234,7 +241,7 @@ Configure them in your repository under **Settings → Secrets and variables →
 </details>
 
 <details>
-<summary><strong>☁️ Option 4: Cloudflare Workers Deployment</strong></summary>
+<summary><strong>☁️ Option 5: Cloudflare Workers Deployment</strong></summary>
 
 Deploys the static build output to Cloudflare Workers using the included Wrangler configuration.
 
@@ -255,7 +262,7 @@ npm run deploy:cf
 
 <a id="docker-deployment"></a>
 <details>
-<summary><strong>🐳 Option 5: Docker Deployment</strong></summary>
+<summary><strong>🐳 Option 6: Docker Deployment</strong></summary>
 
 Run the official container image on a server or locally.
 
@@ -338,7 +345,7 @@ When tracking `latest`, pull the updated image and recreate the container (for e
 </details>
 
 <details>
-<summary><strong>💻 Option 6: Local Development & Static Build</strong></summary>
+<summary><strong>💻 Option 7: Local Development & Static Build</strong></summary>
 
 **1. Environment Variables (Optional)**
 

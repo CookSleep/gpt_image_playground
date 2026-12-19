@@ -430,6 +430,16 @@ pub fn prepare() {
     *NOTICES.lock().unwrap_or_else(|err| err.into_inner()) = notices;
 }
 
+#[cfg(target_os = "android")]
+pub fn prepare_android(base: PathBuf) -> io::Result<()> {
+    i18n::init_from_saved();
+    let dir = base.join("data");
+    fs::create_dir_all(&dir)?;
+    i18n::refresh_from_db(&dir);
+    let _ = CURRENT.set(dir);
+    Ok(())
+}
+
 /// 启动后记入日志（prepare 时日志尚未初始化）
 pub fn log_notice() {
     for notice in NOTICES.lock().unwrap_or_else(|err| err.into_inner()).iter() {

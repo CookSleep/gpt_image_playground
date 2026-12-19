@@ -1625,11 +1625,13 @@ name = "gpt-image-playground"
 version = "0.10.3"
 dependencies = [
  "base64 0.22.1",
+ "jni 0.22.4",
  "log",
  "percent-encoding",
  "reqwest",
  "rusqlite",
  "rustls",
+ "rustls-platform-verifier",
  "semver",
  "serde",
  "serde_json",

@@ -14,12 +14,16 @@ export default function ParamPopoverChip({
   summary,
   active = false,
   className = '',
+  mobileMenu = false,
+  inlineMobile = false,
   children,
 }: {
   label: string
   summary?: string
   active?: boolean
   className?: string
+  mobileMenu?: boolean
+  inlineMobile?: boolean
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -27,7 +31,74 @@ export default function ParamPopoverChip({
   const buttonRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
 
-  usePopoverDismiss(open, [panelRef, buttonRef], () => setOpen(false))
+  usePopoverDismiss(open, [panelRef, buttonRef], () => {
+    if (panelRef.current?.contains(document.activeElement)) {
+      (document.activeElement as HTMLElement).blur()
+    }
+    setOpen(false)
+  })
+
+  if (mobileMenu) {
+    return (
+      <div className={`relative min-w-0 max-sm:flex-auto sm:contents ${className}`}>
+        <button
+          ref={buttonRef}
+          type="button"
+          onClick={() => {
+            dismissAllTooltips()
+            if (open && panelRef.current?.contains(document.activeElement)) {
+              (document.activeElement as HTMLElement).blur()
+            }
+            setOpen((value) => !value)
+          }}
+          aria-expanded={open}
+          className={`flex w-full items-center gap-1 min-w-0 sm:hidden ${CHIP_BASE_CLASS} ${active ? ACTIVE_CLASS : CHIP_IDLE_CLASS} ${open && !active ? '!bg-fill-hover' : ''}`}
+        >
+          <span className="flex-shrink-0">{label}</span>
+          {summary && <span className={`flex-1 truncate text-left ${active ? 'opacity-75' : 'text-fg-faint'}`}>· {summary}</span>}
+          <ChevronDownIcon className={`ml-auto w-3.5 h-3.5 flex-shrink-0 transition-transform duration-200 ${active ? '' : 'text-fg-faint'} ${open ? 'rotate-180' : ''}`} />
+        </button>
+        <div
+          ref={panelRef}
+          className={open
+            ? 'popover-panel absolute bottom-full left-0 right-0 z-40 mb-2 flex max-h-[70dvh] flex-col gap-2 overflow-y-auto rounded-xl p-3 animate-dropdown-up sm:contents'
+            : 'hidden sm:contents'}
+        >
+          {children}
+        </div>
+      </div>
+    )
+  }
+
+  if (inlineMobile) {
+    return (
+      <div className={`relative min-w-0 max-sm:contents sm:shrink-0 ${className}`}>
+        <button
+          ref={buttonRef}
+          type="button"
+          onClick={() => {
+            dismissAllTooltips()
+            const rect = buttonRef.current?.getBoundingClientRect()
+            if (rect) setAlignRight(rect.left + PANEL_WIDTH > window.innerWidth - 8)
+            setOpen((value) => !value)
+          }}
+          aria-expanded={open}
+          className={`hidden w-full items-center gap-1 min-w-0 sm:flex ${CHIP_BASE_CLASS} ${active ? ACTIVE_CLASS : CHIP_IDLE_CLASS} ${open && !active ? '!bg-fill-hover' : ''}`}
+        >
+          <span className="flex-shrink-0">{label}</span>
+          {summary && <span className={`flex-1 truncate text-left ${active ? 'opacity-75' : 'text-fg-faint'}`}>· {summary}</span>}
+          <ChevronDownIcon className={`ml-auto w-3.5 h-3.5 flex-shrink-0 transition-transform duration-200 ${active ? '' : 'text-fg-faint'} ${open ? 'rotate-180' : ''}`} />
+        </button>
+        <div
+          ref={panelRef}
+          style={{ width: PANEL_WIDTH }}
+          className={`${open ? `popover-panel sm:absolute sm:bottom-full ${alignRight ? 'sm:right-0' : 'sm:left-0'} sm:z-40 sm:mb-2 sm:flex sm:flex-col sm:gap-2 sm:rounded-xl sm:p-3 sm:animate-dropdown-up` : 'sm:hidden'} max-sm:contents`}
+        >
+          {children}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className={`relative min-w-0 max-sm:flex-auto ${className}`}>

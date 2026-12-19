@@ -2,11 +2,12 @@ import { invoke, isTauri as detectTauri } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 
 export const isTauri = detectTauri()
+export const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform)
 export const isIOS = typeof navigator !== 'undefined' && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
 
 /** 客户端自绘标题栏的高度（src/components/TitleBar.tsx），页面经 `--safe-area-top` 让出；网页版为 0 */
-export const TITLEBAR_HEIGHT = isTauri ? 32 : 0
+export const TITLEBAR_HEIGHT = isTauri && !isAndroid ? 32 : 0
 
 interface HttpHead {
   status: number

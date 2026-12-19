@@ -14,7 +14,7 @@
 
 **支持 GPT Image、Gemini（Nano Banana）、Grok 和 Seedream 的图片生成与编辑工具**
 
-提供 Web UI 和 Windows 客户端，支持 OpenAI 兼容、Google、xAI、字节跳动、New API、sub2api 和 fal.ai 接口，也可通过自定义供应商配置接入非标准 API。<br>
+提供 Web UI、Windows 客户端和 Android APK，支持 OpenAI 兼容、Google、xAI、字节跳动、New API、sub2api 和 fal.ai 接口，也可通过自定义供应商配置接入非标准 API。<br>
 支持文本生图、参考图编辑、画板标注、遮罩编辑与 Agent 多轮对话，图片和历史记录保存在本地。
 
 <br>
@@ -182,7 +182,14 @@ npm run tauri:build
 </details>
 
 <details>
-<summary><strong>▲ 方式二：Vercel 一键部署（网页版推荐）</strong></summary>
+<summary><strong>📱 方式二：Android APK</strong></summary>
+
+可从源码构建 arm64 Android 调试 APK。环境要求、构建命令和当前限制见 [Android 构建说明](docs/android-build.md)。
+
+</details>
+
+<details>
+<summary><strong>▲ 方式三：Vercel 一键部署（网页版推荐）</strong></summary>
 
 **初始部署**
 
@@ -213,7 +220,7 @@ Vercel 分配的 `.vercel.app` 域名在国内通常无法直接访问，可在 
 </details>
 
 <details>
-<summary><strong>🌐 方式三：GitHub Pages 部署</strong></summary>
+<summary><strong>🌐 方式四：GitHub Pages 部署</strong></summary>
 
 通过 GitHub Actions 工作流构建并发布到 GitHub Pages。
 
@@ -234,7 +241,7 @@ Vercel 分配的 `.vercel.app` 域名在国内通常无法直接访问，可在 
 </details>
 
 <details>
-<summary><strong>☁️ 方式四：Cloudflare Workers 部署</strong></summary>
+<summary><strong>☁️ 方式五：Cloudflare Workers 部署</strong></summary>
 
 通过内置的 Wrangler 配置，将构建产物作为静态资源部署到 Cloudflare Workers。
 
@@ -255,7 +262,7 @@ npm run deploy:cf
 
 <a id="docker-deployment"></a>
 <details>
-<summary><strong>🐳 方式五：Docker 部署</strong></summary>
+<summary><strong>🐳 方式六：Docker 部署</strong></summary>
 
 使用官方镜像在服务器或本地容器环境中运行。
 
@@ -338,7 +345,7 @@ docker run -d -p 8080:80 \
 </details>
 
 <details>
-<summary><strong>💻 方式六：本地开发与静态构建</strong></summary>
+<summary><strong>💻 方式七：本地开发与静态构建</strong></summary>
 
 **1. 环境变量（可选）**
 

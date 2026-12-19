@@ -36,6 +36,7 @@ log = "0.4"
 # 不带加密实现，启动时安装 ring（与更新插件一致），见 lib.rs
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+rustls-platform-verifier = "0.7.1"
 rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -48,6 +49,9 @@ tauri-plugin-updater = "2"
 semver = "1"
 # 命令行把参考图读成 data URL（cli/command.rs）
 base64 = "0.22"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
 
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.6"

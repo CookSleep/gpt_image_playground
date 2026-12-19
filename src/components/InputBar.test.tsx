@@ -75,7 +75,7 @@ describe('参考图超限提示', () => {
     fields.image_search = true
     act(() => useStore.getState().setSettings({ profiles: [{ ...profile, model: 'xai/grok-imagine-image/v2.0' }] }))
     expect(container.textContent).toContain('水印')
-    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('设置'))!
     act(() => more.click())
     expect(container.textContent).toContain('Image Search')
     expect(container.textContent).not.toContain('Google Search')
@@ -121,7 +121,7 @@ describe('参考图超限提示', () => {
     expect(useStore.getState().params).toMatchObject({ output_format: 'gif', n: 4 })
     expect(button.disabled).toBe(false)
     act(() => useStore.getState().setInputImages(images.slice(0, 3)))
-    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('设置'))!
     act(() => more.click())
     const formatRow = Array.from(container.querySelectorAll('span')).find((el) => el.textContent === '格式')!.parentElement!
     act(() => formatRow.querySelector<HTMLElement>('.cursor-pointer')!.click())
@@ -198,12 +198,12 @@ describe('参考图超限提示', () => {
     ['压缩率', 'output_compression', 'webp', 75],
     ['帧数', 'frame_count', 'gif', 12],
     ['每帧时长（ms）', 'frame_duration_ms', 'gif', 300],
-  ] as const)('直接关闭更多面板时保存有效的%s，丢弃越界输入', (label, field, output_format, value) => {
+  ] as const)('直接关闭设置菜单时保存有效的%s，丢弃越界输入', (label, field, output_format, value) => {
     act(() => useStore.setState({
       settings: normalizeSettings({ profiles: [{ id: 'example', provider: 'openai', model: 'gpt-image-2.6-example' }], activeProfileId: 'example' }),
       inputImages: [], params: { ...DEFAULT_PARAMS, output_format },
     }))
-    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('设置'))!
     for (const valid of [true, false]) {
       act(() => more.click())
       const input = container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!
@@ -213,7 +213,7 @@ describe('参考图超限提示', () => {
         input.dispatchEvent(new Event('input', { bubbles: true }))
       })
       act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-      expect(container.contains(input)).toBe(false)
+      expect(more.getAttribute('aria-expanded')).toBe('false')
       expect(useStore.getState().params[field]).toBe(value)
     }
   })
@@ -270,7 +270,7 @@ describe('参考图超限提示', () => {
       }),
       inputImages: [], params: { ...DEFAULT_PARAMS, output_format: 'webp', output_compression: 65 },
     }))
-    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('设置'))!
     act(() => more.click())
     const input = container.querySelector<HTMLInputElement>('[aria-label="压缩率"]')!
     expect(input.value).toBe('65')
@@ -886,7 +886,7 @@ describe('参考图超限提示', () => {
         }),
       })
     })
-    const moreBtn = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    const moreBtn = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('设置'))!
     expect(moreBtn.textContent).toContain('SVG')
     expect(moreBtn.textContent).not.toContain('背景')
     act(() => moreBtn.click())
@@ -960,19 +960,19 @@ describe('参考图超限提示', () => {
         }),
       })
     })
-    const moreBtn = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    const moreBtn = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('设置'))!
     expect(moreBtn.textContent).toMatch(/安全容忍度 4$/)
     act(() => moreBtn.click())
     const panel = container.querySelector<HTMLElement>('.popover-panel')!
-    const lastRow = panel.lastElementChild as HTMLElement
-    expect(lastRow.textContent).toContain('安全容忍度')
+    const toleranceRow = Array.from(panel.querySelectorAll<HTMLElement>('.relative.flex')).find((el) => el.textContent?.includes('安全容忍度'))!
+    expect(toleranceRow.textContent).toContain('安全容忍度')
 
     // 悬停显示说明气泡，展开下拉菜单后隐藏气泡
-    act(() => { lastRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(lastRow.querySelector('[data-tooltip]')?.textContent).toBe('1 最严格，6 最宽松，默认为 4')
-    act(() => lastRow.querySelector<HTMLElement>('.cursor-pointer')!.click())
-    expect(lastRow.querySelector('[data-tooltip]')).toBeNull()
-    const option6 = Array.from(lastRow.querySelectorAll('span')).find((el) => el.textContent === '6')!
+    act(() => { toleranceRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(toleranceRow.querySelector('[data-tooltip]')?.textContent).toBe('1 最严格，6 最宽松，默认为 4')
+    act(() => toleranceRow.querySelector<HTMLElement>('.cursor-pointer')!.click())
+    expect(toleranceRow.querySelector('[data-tooltip]')).toBeNull()
+    const option6 = Array.from(toleranceRow.querySelectorAll('span')).find((el) => el.textContent === '6')!
     act(() => option6.click())
     expect(useStore.getState().params.safety_tolerance).toBe('6')
     expect(moreBtn.textContent).toMatch(/安全容忍度 6$/)

@@ -29,30 +29,36 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
         .target(Target::new(TargetKind::Webview).filter(|meta| {
             !matches!(meta.target().strip_prefix(WEBVIEW_TARGET), Some(rest) if rest.is_empty() || rest.starts_with("::"))
         }));
-    // 插件初始化失败会导致应用无法启动，先确认日志文件可以追加写入，不可用时只输出到控制台。
-    // 仍无法规避的情况：启动时 app.log 已超过 5MB 需要改名、或旧的历史文件需要删除，而文件恰好被其他程序锁住
-    let file = logs_dir().and_then(|dir| {
-        fs::create_dir_all(&dir)?;
-        OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join("app.log"))?;
-        Ok(dir)
-    });
-    match file {
-        Ok(path) => builder.target(
-            Target::new(TargetKind::Folder {
-                path,
-                file_name: Some("app".into()),
-            })
-            .filter(|_| FILE_ENABLED.load(Ordering::Relaxed)),
-        ),
-        Err(err) => {
-            eprintln!("[log] 日志文件不可写，日志不会写入文件：{err}");
-            builder
+    #[cfg(target_os = "android")]
+    return builder.build();
+
+    #[cfg(not(target_os = "android"))]
+    {
+        // 插件初始化失败会导致应用无法启动，先确认日志文件可以追加写入，不可用时只输出到控制台。
+        // 仍无法规避的情况：启动时 app.log 已超过 5MB 需要改名、或旧的历史文件需要删除，而文件恰好被其他程序锁住
+        let file = logs_dir().and_then(|dir| {
+            fs::create_dir_all(&dir)?;
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(dir.join("app.log"))?;
+            Ok(dir)
+        });
+        match file {
+            Ok(path) => builder.target(
+                Target::new(TargetKind::Folder {
+                    path,
+                    file_name: Some("app".into()),
+                })
+                .filter(|_| FILE_ENABLED.load(Ordering::Relaxed)),
+            ),
+            Err(err) => {
+                eprintln!("[log] 日志文件不可写，日志不会写入文件：{err}");
+                builder
+            }
         }
+        .build()
     }
-    .build()
 }
 
 /// 前端日志也经过此开关，关闭后前端无需自行拦截；启动到前端同步设置之前按默认开启处理
