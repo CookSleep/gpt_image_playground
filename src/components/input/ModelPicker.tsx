@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ApiProfile, CustomProviderDefinition } from '../../types'
 import { localizeApiProviderLabel, t, translateMessage, useLanguage } from '../../lib/i18n'
 import type { ApiProfileModelGroup } from '../../providers/profileConfig'
+import { createTimedImageRequest } from '../../providers/imagePipeline'
+import { fetchProviderModels } from '../../providers/registry'
 import { DROPDOWN_PANEL_CLASS, DROPDOWN_SCROLL_CLASS, getDropdownSpace } from '../../lib/dropdown'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
 import { usePopoverDismiss } from '../../hooks/usePopoverDismiss'
 import { useLongPress } from '../../hooks/useLongPress'
-import { ChevronDownIcon, SearchIcon, SettingsIcon } from '../icons'
+import { ChevronDownIcon, SearchIcon } from '../icons'
 import { CHIP_BASE_CLASS, CHIP_IDLE_CLASS } from './paramPopoverChip'
 import ViewportTooltip from '../ViewportTooltip'
 
@@ -20,13 +23,18 @@ interface ModelPickerProps {
   activeProfileId: string
   /** 选择其他配置时一并切换当前配置；为 false 时只切换模型 */
   canSwitchProfile: boolean
+  catalogProfiles?: Array<{ profile: ApiProfile; customProvider?: CustomProviderDefinition }>
   getUnsupportedReason?: (profileId: string, model: string) => string | null
   onChange: (profileId: string, model: string) => void
-  onOpenSettings: () => void
+  showingAllProfiles?: boolean
+  onToggleAllProfiles?: () => void
 }
 
 /** 首页输入框模型列表：当前配置和勾选了展示在列表中的配置按配置分组，可搜索，选择其他配置时同时切换配置 */
-export default function ModelPicker({ value, groups, activeProfileId, canSwitchProfile, getUnsupportedReason, onChange, onOpenSettings }: ModelPickerProps) {
+export default function ModelPicker({
+  value, groups, activeProfileId, canSwitchProfile, catalogProfiles, getUnsupportedReason,
+  onChange, showingAllProfiles, onToggleAllProfiles,
+}: ModelPickerProps) {
   const language = useLanguage()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -35,6 +43,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
   const [maxHeight, setMaxHeight] = useState(PANEL_MAX_HEIGHT)
   const [openUp, setOpenUp] = useState(false)
   const [hoveredModel, setHoveredModel] = useState<string | null>(null)
+  const [catalogs, setCatalogs] = useState<Record<string, { models: string[] } | { failed: true }>>({})
   const longPress = useLongPress()
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -42,6 +51,24 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
   const panelRef = useRef<HTMLDivElement>(null)
   const activeGroup = groups.find((group) => group.profileId === activeProfileId)
   const activeProfileName = activeGroup?.nameKey ? t(activeGroup.nameKey) : activeGroup?.name
+
+  useEffect(() => {
+    setCatalogs({})
+    if (!open || !catalogProfiles?.length) return
+    const session = new AbortController()
+    for (const { profile, customProvider } of catalogProfiles) {
+      const request = createTimedImageRequest(profile.timeout, session.signal)
+      void fetchProviderModels(profile, request.controller.signal, customProvider).then((models) => {
+        if (session.signal.aborted) return
+        setCatalogs((current) => ({ ...current, [profile.id]: { models } }))
+      }).catch((error) => {
+        if (session.signal.aborted) return
+        console.warn('获取模型列表失败', error)
+        setCatalogs((current) => ({ ...current, [profile.id]: { failed: true } }))
+      }).finally(request.dispose)
+    }
+    return () => session.abort()
+  }, [open, catalogProfiles])
 
   const visibleGroups = useMemo(() => {
     const keyword = query.trim().toLowerCase()
@@ -51,8 +78,12 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
       const providerLabel = localizeApiProviderLabel(group.provider, group.providerLabel, language)
       const groupMatched = !keyword || group.name.toLowerCase().includes(keyword) || name.toLowerCase().includes(keyword)
         || group.providerLabel.toLowerCase().includes(keyword) || providerLabel.toLowerCase().includes(keyword)
-      const matched = groupMatched ? group.models : group.models.filter((model) => model.toLowerCase().includes(keyword))
-      if (!matched.length) return []
+      const catalog = catalogs[group.profileId]
+      const loading = !catalog && catalogProfiles?.some(({ profile }) => profile.id === group.profileId)
+      const failed = catalog && 'failed' in catalog
+      const models = catalog && 'models' in catalog ? [...new Set([...group.models, ...catalog.models])] : group.models
+      const matched = groupMatched ? models : models.filter((model) => model.toLowerCase().includes(keyword))
+      if (!matched.length && !loading && !failed) return []
       const supported: Array<{ model: string; unsupportedReason: string | null }> = []
       const unsupported: Array<{ model: string; unsupportedReason: string }> = []
       for (const model of matched) {
@@ -60,9 +91,9 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
         if (reason) unsupported.push({ model, unsupportedReason: reason })
         else supported.push({ model, unsupportedReason: null })
       }
-      return [{ ...group, name, providerLabel, items: [...supported, ...unsupported] }]
+      return [{ ...group, name, providerLabel, loading, failed, items: [...supported, ...unsupported] }]
     })
-  }, [groups, query, getUnsupportedReason, language])
+  }, [groups, query, getUnsupportedReason, language, catalogs, catalogProfiles])
 
   useEffect(() => {
     if (!open) {
@@ -115,7 +146,18 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
 
   return (
     <div className="min-w-0 max-sm:flex-auto">
-      <div ref={rootRef} className="relative flex min-w-0 flex-col justify-center max-sm:h-8" data-model-picker>
+      <div
+        ref={rootRef}
+        className="relative flex min-w-0 flex-col justify-center max-sm:h-8"
+        data-model-picker
+        onKeyDown={(event) => {
+          if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return
+          event.preventDefault()
+          dismissAllTooltips()
+          setOpen(false)
+          triggerRef.current?.focus()
+        }}
+      >
         <button
           ref={triggerRef}
           type="button"
@@ -129,7 +171,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
         >
           <span className="min-w-0 truncate">{value}</span>
           {canSwitchProfile && groups.length > 1 && activeProfileName && (
-            <span className="flex-shrink-0 truncate text-fg-faint">· {activeProfileName}</span>
+            <span className="max-w-[40%] shrink-0 truncate text-fg-faint">· {activeProfileName}</span>
           )}
           <ChevronDownIcon className={`ml-auto w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
         </button>
@@ -187,6 +229,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                           setHoveredModel(null)
                           setOpen(false)
                           onChange(group.profileId, model)
+                          triggerRef.current?.focus()
                         }}
                         onMouseEnter={() => setHoveredModel(key)}
                         onMouseLeave={() => setHoveredModel(null)}
@@ -212,20 +255,21 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                       </button>
                     )
                   })}
+                  {(group.loading || group.failed) && (
+                    <p role="status" className="px-3 py-2 text-xs text-fg-muted">
+                      {t(group.loading ? 'modelListModal.fetchingModels' : 'modelListModal.couldNotFetchTheModelList')}
+                    </p>
+                  )}
                 </div>
               ))}
             </div>
-            {canSwitchProfile && (
+            {onToggleAllProfiles && (
               <button
                 type="button"
-                onClick={() => {
-                  setOpen(false)
-                  onOpenSettings()
-                }}
+                onClick={onToggleAllProfiles}
                 className="flex w-full items-center gap-1.5 border-t border-line px-3 py-2 text-left text-[11px] text-fg-muted transition-colors hover:bg-fill"
               >
-                <SettingsIcon className="h-3.5 w-3.5 flex-shrink-0" />
-                {t('modelPicker.addOtherProfilesToThisListIn')}
+                {t(showingAllProfiles ? 'modelPicker.showPinnedProfiles' : 'modelPicker.showAllProfiles')}
               </button>
             )}
           </div>

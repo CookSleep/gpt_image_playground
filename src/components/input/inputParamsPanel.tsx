@@ -6,13 +6,11 @@ import { stopBatchPrompts, useStore } from '../../store'
 import { DEFAULT_BATCH_PROMPT_CONCURRENCY } from '../../lib/batchPrompts'
 import { isTauri } from '../../lib/platform'
 import { getImageParameterPatch, supportsResponsesApi, type resolveImageSpec } from '../../domain/image'
-import type { ApiProfileModelGroup } from '../../providers/profileConfig'
 import { useHintTooltip } from '../../hooks/useHintTooltip'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
 import { BoundedNumberInput } from '../BoundedNumberInput'
 import Select from '../Select'
 import { Switch } from '../Switch'
-import ModelPicker from './ModelPicker'
 import ButtonTooltip from './buttonTooltip'
 import ParamPopoverChip, { CHIP_BASE_CLASS, CHIP_IDLE_CLASS } from './paramPopoverChip'
 import NumberParamInput, { useNumberParam } from './NumberParamInput'
@@ -110,11 +108,6 @@ function FrameInput({ label, field, spec }: {
 interface Props {
   spec: ReturnType<typeof resolveImageSpec>
   activeProfile: ApiProfile
-  modelGroups: ApiProfileModelGroup[]
-  getModelUnsupportedReason?: (profileId: string, model: string) => string | null
-  canSwitchProfile: boolean
-  onModelChange: (profileId: string, model: string) => void
-  onOpenSettings: () => void
   autoSizeReason?: string
   onOpenSizePicker: () => void
   showBatch: boolean
@@ -123,8 +116,7 @@ interface Props {
 }
 
 export default function InputParamsPanel({
-  spec, activeProfile, modelGroups, getModelUnsupportedReason, canSwitchProfile, onModelChange, onOpenSettings,
-  autoSizeReason, onOpenSizePicker, showBatch, batchEnabled, batchPromptCount,
+  spec, activeProfile, autoSizeReason, onOpenSizePicker, showBatch, batchEnabled, batchPromptCount,
 }: Props) {
   useLanguage()
   const params = spec.params
@@ -220,17 +212,6 @@ export default function InputParamsPanel({
 
   return (
     <div className="flex flex-1 flex-wrap items-center gap-2 min-w-0 text-xs">
-      <div className="min-w-0 max-w-full max-sm:flex-auto">
-        <ModelPicker
-          value={activeProfile.model}
-          groups={modelGroups}
-          activeProfileId={activeProfile.id}
-          canSwitchProfile={canSwitchProfile}
-          getUnsupportedReason={getModelUnsupportedReason}
-          onChange={onModelChange}
-          onOpenSettings={onOpenSettings}
-        />
-      </div>
       {spec.sizePolicy.mode === 'aspect-ratio' && (
         <>
           <ParameterSelect

@@ -39,7 +39,6 @@ describe('模型列表触摸交互', () => {
           { profileId: 'b', name: 'B', provider: 'openai', providerLabel: 'OpenAI', models: ['m2'] },
         ]}
         onChange={onChange}
-        onOpenSettings={vi.fn()}
       />)
     })
     trigger = container.querySelector('button')!
@@ -100,7 +99,7 @@ describe('模型列表触摸交互', () => {
 
   it('updates built-in provider labels and search when the language changes', () => {
     act(() => root.render(<ModelPicker
-      value="m1" activeProfileId="a" canSwitchProfile onChange={onChange} onOpenSettings={vi.fn()}
+      value="m1" activeProfileId="a" canSwitchProfile onChange={onChange}
       groups={[
         { profileId: 'a', name: 'A', provider: 'bytedance', providerLabel: '字节跳动', models: ['m1'] },
         { profileId: 'b', name: 'B', provider: 'custom', providerLabel: '字节跳动', models: ['m2'] },
@@ -111,7 +110,7 @@ describe('模型列表触摸交互', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, query)
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    const options = () => Array.from(container.querySelectorAll('button')).slice(1, -1).map((button) => button.textContent)
+    const options = () => Array.from(container.querySelectorAll('button')).slice(1).map((button) => button.textContent)
 
     search('ByteDance')
     expect(options()).toEqual([])
@@ -130,7 +129,7 @@ describe('模型列表触摸交互', () => {
     const other = createDefaultOpenAIProfile({ id: 'custom-profile', name: '默认', model: 'other-model', showInModelList: true })
     const groups = getApiProfileModelGroups(JSON.parse(JSON.stringify({ profiles: [stock, fresh, custom, other], activeProfileId: stock.id })))
     act(() => root.render(<ModelPicker
-      value={stock.model} activeProfileId={stock.id} canSwitchProfile groups={groups} onChange={onChange} onOpenSettings={vi.fn()}
+      value={stock.model} activeProfileId={stock.id} canSwitchProfile groups={groups} onChange={onChange}
     />))
     expect(trigger.textContent).toContain('· 默认')
     const input = container.querySelector('input')!
@@ -138,7 +137,7 @@ describe('模型列表触摸交互', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, query)
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    const options = () => Array.from(container.querySelectorAll('button')).slice(1, -1).map((button) => button.textContent)
+    const options = () => Array.from(container.querySelectorAll('button')).slice(1).map((button) => button.textContent)
     search('Default')
     expect(options()).toEqual([])
     act(() => setLanguage('en'))
@@ -166,7 +165,6 @@ describe('模型列表触摸交互', () => {
         ]}
         getUnsupportedReason={(_profileId, model) => model.startsWith('bad') ? `不支持 ${model}` : null}
         onChange={onChange}
-        onOpenSettings={vi.fn()}
       />)
     })
     const buttons = Array.from(container.querySelectorAll('button')).slice(1, 5)

@@ -203,7 +203,7 @@
     "responsesModelsDescription": "Enter a text model to call the image tool, for example <code>{{defaultModel}}</code>.",
     "separateMultipleModelsWithCommasSwitchBetween": " Separate multiple models with commas. Switch between them in the home screen model picker. ",
     "showApiKey": "Show API key",
-    "showThisConfigurationAndItsModelsIn": "Show this configuration and its models in the home screen model picker so you can switch directly.",
+    "showThisConfigurationAndItsModelsIn": "Include this configuration and its models when the home screen model picker is set to show pinned configurations.",
     "streamIntermediateImagePreviewsDuringGenerationGateway": "Stream intermediate image previews during generation. Gateway support varies.",
     "streamPartialImagesDescription": "Sets the <code>partial_images</code> parameter (0–3). Use 2 or 3 to help prevent timeouts on long requests. Each preview may incur a small charge. Setting 0 requests no previews and idle connections may time out.",
     "streamResponsesWhereSupportedByTheProvider": "Stream responses where supported by the provider or gateway. With the OpenAI Images API, request previews to keep the connection open. Multiple images generate as concurrent single-image requests. GIF streams status and results only through Responses API. SVG doesn’t stream.",
@@ -558,7 +558,7 @@
     "separator3": ", ",
     "setAsDefaultCollection": "Set as default collection",
     "settings": "Settings",
-    "showInTheModelPicker": "Show in the model picker",
+    "showInTheModelPicker": "Pin in the model picker",
     "size": "Size",
     "sketchBoard": "Sketch board",
     "skill": "Skill",
@@ -1226,8 +1226,9 @@
     "theseModelsAreUnsupportedInTheCurrent": "These models are unsupported in the current configuration. Remove them before saving."
   },
   "modelPicker": {
-    "addOtherProfilesToThisListIn": "Add other configurations to this list in Settings",
-    "model": "Model {{value}}"
+    "model": "Model {{value}}",
+    "showAllProfiles": "Show all configurations",
+    "showPinnedProfiles": "Show pinned configurations"
   },
   "numberParamInput": {
     "maximumImageCount": "Maximum image count: {{max}}",
