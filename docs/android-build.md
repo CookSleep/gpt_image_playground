@@ -24,16 +24,16 @@ npm install
 npm run tauri -- android init
 ```
 
-构建脚本会读取并更新仓库根目录的 `.env.android.local`，保存 Android SDK、NDK、Java、Gradle 用户目录以及签名配置。首次运行时会询问缺少的路径。正式版会询问 keystore 路径、别名和密码，密码输入时不回显。已有签名配置可直接复用，也可以选择更新。
+构建脚本会读取并更新仓库根目录的 `.env.android.local`，保存 Android SDK、NDK、Java、Gradle 用户目录以及签名配置。首次运行时会询问缺少的路径。正式版可以输入已有 keystore 路径，也可以留空让 `keytool` 自动在 `.android/` 中生成 keystore。生成时 `keytool` 会安全地交互询问密码，脚本随后将密码写入本地配置以便复用。已有签名配置可直接复用，也可以选择更新。
 
-签名密钥可用 JDK 的 `keytool` 创建，命令会交互询问密码：
+也可以手动创建签名密钥，命令会交互询问密码：
 
 ```powershell
 keytool -genkeypair -v -keystore "$env:USERPROFILE\gpt-image-playground-release.jks" `
   -alias gpt-image-playground -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-`.env.android.local` 已被 Git 忽略，密码以明文保存在本机文件中。请妥善保管 keystore 和该配置文件，不要提交或分享。
+`.env.android.local` 和 `.android/` 已被 Git 忽略，密码以明文保存在本机文件中。请妥善保管 keystore 和该配置文件，不要提交或分享。自动生成的 keystore 需要长期保留，后续版本必须使用同一个 keystore 才能覆盖安装和发布更新。
 
 ## 构建 APK
 

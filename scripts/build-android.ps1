@@ -32,11 +32,23 @@ Write-Host '2. Release'
 $buildType = Read-Host 'Choose 1 or 2'
 if ($buildType -notin @('1', '2')) { throw 'Choose 1 for Debug or 2 for Release.' }
 
-if ($buildType -eq '2' -and (-not $env:TAURI_ANDROID_KEYSTORE -or (Read-Host 'Update saved signing settings? [y/N]') -match '^(y|yes)$')) {
-  $keystore = Read-Host 'Keystore file path'
-  if (-not (Test-Path -LiteralPath $keystore -PathType Leaf)) { throw 'The keystore file was not found.' }
-  $env:TAURI_ANDROID_KEYSTORE = (Resolve-Path -LiteralPath $keystore).Path
+if ($buildType -eq '2' -and (-not $env:TAURI_ANDROID_KEYSTORE -or -not (Test-Path -LiteralPath $env:TAURI_ANDROID_KEYSTORE -PathType Leaf) -or (Read-Host 'Update saved signing settings? [y/N]') -match '^(y|yes)$')) {
+  $keystore = Read-Host 'Keystore file path (press Enter to generate one)'
   $env:TAURI_ANDROID_KEY_ALIAS = Read-Host 'Key alias'
+  if (-not $env:TAURI_ANDROID_KEY_ALIAS) { throw 'Key alias is required.' }
+
+  if ($keystore) {
+    if (-not (Test-Path -LiteralPath $keystore -PathType Leaf)) { throw 'The keystore file was not found.' }
+    $env:TAURI_ANDROID_KEYSTORE = (Resolve-Path -LiteralPath $keystore).Path
+  } else {
+    $keystoreDir = Join-Path (Get-Location) '.android'
+    New-Item -ItemType Directory -Path $keystoreDir -Force | Out-Null
+    $env:TAURI_ANDROID_KEYSTORE = Join-Path $keystoreDir 'gpt-image-playground-release.jks'
+    $keytool = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\keytool.exe' } else { (Get-Command keytool.exe -ErrorAction Stop).Source }
+    & $keytool -genkeypair -keystore $env:TAURI_ANDROID_KEYSTORE -storetype JKS -alias $env:TAURI_ANDROID_KEY_ALIAS -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=GPT Image Playground, OU=Android, O=GPT Image Playground, L=Unknown, ST=Unknown, C=XX'
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to generate the Android keystore.' }
+  }
+
   $storePassword = Read-Host 'Keystore password' -AsSecureString
   $keyPassword = Read-Host 'Key password' -AsSecureString
   $storePasswordPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($storePassword)
@@ -48,11 +60,14 @@ if ($buildType -eq '2' -and (-not $env:TAURI_ANDROID_KEYSTORE -or (Read-Host 'Up
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($storePasswordPtr)
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($keyPasswordPtr)
   }
+
 }
 
 if ($buildType -eq '2' -and (-not $env:TAURI_ANDROID_KEYSTORE_PASSWORD -or -not $env:TAURI_ANDROID_KEY_ALIAS -or -not $env:TAURI_ANDROID_KEY_PASSWORD)) {
   throw 'Saved signing settings are incomplete.'
 }
+if ($buildType -eq '2' -and -not (Test-Path -LiteralPath $env:TAURI_ANDROID_KEYSTORE -PathType Leaf)) { throw 'The keystore file was not found.' }
+if ($buildType -eq '2') { $env:TAURI_ANDROID_KEYSTORE = (Resolve-Path -LiteralPath $env:TAURI_ANDROID_KEYSTORE).Path }
 
 @(
   '# Local Android build settings. Do not commit this file.'

@@ -24,7 +24,7 @@ npm install
 npm run tauri -- android init
 ```
 
-The build scripts read and update `.env.android.local` at the repository root. They save Android SDK, NDK, Java, Gradle user directory, and signing settings. On the first run they ask for missing paths. Release builds ask for the keystore path, alias, and passwords. Password input is hidden. Saved signing settings can be reused or updated.
+The build scripts read and update `.env.android.local` at the repository root. They save Android SDK, NDK, Java, Gradle user directory, and signing settings. On the first run they ask for missing paths. For a Release build, enter an existing keystore path or leave it empty to let `keytool` generate one under `.android/`. `keytool` securely prompts for passwords, which the script then saves in the local config for reuse. Saved signing settings can be reused or updated.
 
 Create a signing keystore with the JDK `keytool`. The command prompts for passwords:
 
@@ -33,7 +33,7 @@ keytool -genkeypair -v -keystore "$env:USERPROFILE\gpt-image-playground-release.
   -alias gpt-image-playground -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-`.env.android.local` is ignored by Git and stores passwords in plain text on this computer. Keep the keystore and this configuration file private. Do not commit or share them.
+`.env.android.local` and `.android/` are ignored by Git. The configuration stores passwords in plain text on this computer. Keep the keystore and this configuration file private. The generated keystore must be retained for future updates and upgrade installs. Do not commit or share them.
 
 ## Build an APK
 

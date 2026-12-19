@@ -33,11 +33,21 @@ if [[ -n "${GRADLE_USER_HOME:-}" ]]; then export GRADLE_USER_HOME; fi
 printf 'Android build type\n1. Debug\n2. Release\n'
 read -r -p 'Choose 1 or 2: ' build_type
 
-if [[ "$build_type" == 2 && ( -z "${TAURI_ANDROID_KEYSTORE:-}" || "$(read -r -p 'Update saved signing settings? [y/N] ' answer && printf '%s' "$answer")" =~ ^[Yy]$ ) ]]; then
-  read -r -p 'Keystore file path: ' TAURI_ANDROID_KEYSTORE
-  [[ -f "$TAURI_ANDROID_KEYSTORE" ]] || { printf 'The keystore file was not found.\n' >&2; exit 1; }
-  TAURI_ANDROID_KEYSTORE="$(cd "$(dirname "$TAURI_ANDROID_KEYSTORE")" && pwd)/$(basename "$TAURI_ANDROID_KEYSTORE")"
+if [[ "$build_type" == 2 && ( -z "${TAURI_ANDROID_KEYSTORE:-}" || ! -f "$TAURI_ANDROID_KEYSTORE" || "$(read -r -p 'Update saved signing settings? [y/N] ' answer && printf '%s' "$answer")" =~ ^[Yy]$ ) ]]; then
+  read -r -p 'Keystore file path (press Enter to generate one): ' keystore_input
   read -r -p 'Key alias: ' TAURI_ANDROID_KEY_ALIAS
+  [[ -n "$TAURI_ANDROID_KEY_ALIAS" ]] || { printf 'Key alias is required.\n' >&2; exit 1; }
+  if [[ -n "$keystore_input" ]]; then
+    [[ -f "$keystore_input" ]] || { printf 'The keystore file was not found.\n' >&2; exit 1; }
+    TAURI_ANDROID_KEYSTORE="$(cd "$(dirname "$keystore_input")" && pwd)/$(basename "$keystore_input")"
+  else
+    [[ -n "$TAURI_ANDROID_KEY_ALIAS" && -n "$TAURI_ANDROID_KEYSTORE_PASSWORD" && -n "$TAURI_ANDROID_KEY_PASSWORD" ]] || { printf 'Alias and passwords are required to generate a keystore.\n' >&2; exit 1; }
+    mkdir -p .android
+    TAURI_ANDROID_KEYSTORE="$repo_root/.android/gpt-image-playground-release.jks"
+    keytool_cmd="${JAVA_HOME:+$JAVA_HOME/bin/keytool}"
+    keytool_cmd="${keytool_cmd:-keytool}"
+    "$keytool_cmd" -genkeypair -keystore "$TAURI_ANDROID_KEYSTORE" -storetype JKS -alias "$TAURI_ANDROID_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=GPT Image Playground, OU=Android, O=GPT Image Playground, L=Unknown, ST=Unknown, C=XX'
+  fi
   read -r -s -p 'Keystore password: ' TAURI_ANDROID_KEYSTORE_PASSWORD
   printf '\n'
   read -r -s -p 'Key password: ' TAURI_ANDROID_KEY_PASSWORD
@@ -47,6 +57,10 @@ fi
 
 if [[ "$build_type" == 2 && ( -z "${TAURI_ANDROID_KEYSTORE_PASSWORD:-}" || -z "${TAURI_ANDROID_KEY_ALIAS:-}" || -z "${TAURI_ANDROID_KEY_PASSWORD:-}" ) ]]; then
   printf 'Saved signing settings are incomplete.\n' >&2
+  exit 1
+fi
+if [[ "$build_type" == 2 && ! -f "${TAURI_ANDROID_KEYSTORE:-}" ]]; then
+  printf 'The keystore file was not found.\n' >&2
   exit 1
 fi
 
