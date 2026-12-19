@@ -37,7 +37,7 @@ keytool -genkeypair -v -keystore "$env:USERPROFILE\gpt-image-playground-release.
 
 ## Build an APK
 
-Run `scripts/build-android.bat` on Windows and choose Debug or Release. On macOS, Linux, or Git Bash, run `bash scripts/build-android.sh`. Settings are saved in `.env.android.local`.
+Run `scripts/build-android.bat` on Windows and choose Debug or Release. On macOS, Linux, or Git Bash, run `bash scripts/build-android.sh`. Settings are saved in `.env.android.local`. Release mode signs and verifies the APK with Android SDK `apksigner`.
 
 You can also build a debug APK directly:
 
@@ -45,7 +45,13 @@ You can also build a debug APK directly:
 npm run tauri -- android build --debug --apk --target aarch64
 ```
 
-`--target aarch64` builds an APK for arm64 devices. The output is:
+`--target aarch64` builds a Debug APK for arm64 devices. In Release mode, the script signs Gradle's unsigned APK and writes a versioned APK here:
+
+```text
+src-tauri/gen/android/app/build/outputs/apk/universal/release/GPT-Image-Playground-android-arm64-v0.10.3.apk
+```
+
+The Debug APK output is:
 
 ```text
 src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk

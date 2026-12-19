@@ -80,4 +80,21 @@ $buildArgs = @('run', 'tauri', '--', 'android', 'build', '--apk', '--target', 'a
 if ($buildType -eq '1') { $buildArgs += '--debug' }
 & npm.cmd @buildArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-Write-Host 'APK build completed.'
+
+if ($buildType -eq '2') {
+  $releaseDir = Join-Path (Get-Location) 'src-tauri/gen/android/app/build/outputs/apk/universal/release'
+  $unsignedApk = Join-Path $releaseDir 'app-universal-release-unsigned.apk'
+  $version = (Get-Content package.json | ConvertFrom-Json).version
+  $signedApk = Join-Path $releaseDir "GPT-Image-Playground-android-arm64-v$version.apk"
+  $buildTools = Get-ChildItem (Join-Path $env:ANDROID_HOME 'build-tools') -Directory | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+  $apksigner = Join-Path $buildTools.FullName 'apksigner.bat'
+  if (-not (Test-Path -LiteralPath $unsignedApk -PathType Leaf)) { throw 'The unsigned release APK was not found.' }
+  & $apksigner sign --ks $env:TAURI_ANDROID_KEYSTORE --ks-type JKS --ks-key-alias $env:TAURI_ANDROID_KEY_ALIAS --ks-pass env:TAURI_ANDROID_KEYSTORE_PASSWORD --key-pass env:TAURI_ANDROID_KEY_PASSWORD --out $signedApk $unsignedApk
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  & $apksigner verify --verbose $signedApk
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  Write-Host "Signed APK: $signedApk"
+  exit 0
+}
+
+Write-Host 'Debug APK build completed.'

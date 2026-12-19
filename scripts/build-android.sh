@@ -79,4 +79,35 @@ case "$build_type" in
 esac
 
 npm "${args[@]}"
-printf 'APK build completed.\n'
+if [[ "$build_type" == 2 ]]; then
+  release_dir="$repo_root/src-tauri/gen/android/app/build/outputs/apk/universal/release"
+  unsigned_apk="$release_dir/app-universal-release-unsigned.apk"
+  version="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
+  signed_apk="$release_dir/GPT-Image-Playground-android-arm64-v${version}.apk"
+  apksigner_dir="$(node -e '
+    const fs = require("fs")
+    const path = require("path")
+    const root = process.env.ANDROID_HOME
+    const versions = fs.readdirSync(path.join(root, "build-tools"), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort((left, right) => {
+        const a = left.split(".").map(Number)
+        const b = right.split(".").map(Number)
+        for (let i = 0; i < Math.max(a.length, b.length); i++) {
+          const diff = (b[i] || 0) - (a[i] || 0)
+          if (diff) return diff
+        }
+        return 0
+      })
+    process.stdout.write(path.join(root, "build-tools", versions[0]))
+  ')"
+  apksigner="$apksigner_dir/apksigner"
+  [[ -f "$apksigner" ]] || apksigner="$apksigner_dir/apksigner.bat"
+  [[ -f "$unsigned_apk" ]] || { printf 'The unsigned release APK was not found.\n' >&2; exit 1; }
+  "$apksigner" sign --ks "$TAURI_ANDROID_KEYSTORE" --ks-type JKS --ks-key-alias "$TAURI_ANDROID_KEY_ALIAS" --ks-pass env:TAURI_ANDROID_KEYSTORE_PASSWORD --key-pass env:TAURI_ANDROID_KEY_PASSWORD --out "$signed_apk" "$unsigned_apk"
+  "$apksigner" verify --verbose "$signed_apk"
+  printf 'Signed APK: %s\n' "$signed_apk"
+else
+  printf 'Debug APK build completed.\n'
+fi

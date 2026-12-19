@@ -37,7 +37,7 @@ keytool -genkeypair -v -keystore "$env:USERPROFILE\gpt-image-playground-release.
 
 ## 构建 APK
 
-推荐运行 `scripts/build-android.bat`，交互选择 Debug 或 Release。macOS、Linux 和 Git Bash 可运行 `bash scripts/build-android.sh`。配置会保存在 `.env.android.local`。
+推荐运行 `scripts/build-android.bat`，交互选择 Debug 或 Release。macOS、Linux 和 Git Bash 可运行 `bash scripts/build-android.sh`。配置会保存在 `.env.android.local`。Release 模式会用 Android SDK 的 `apksigner` 签名并验证 APK。
 
 也可以直接构建 Debug APK：
 
@@ -45,7 +45,13 @@ keytool -genkeypair -v -keystore "$env:USERPROFILE\gpt-image-playground-release.
 npm run tauri -- android build --debug --apk --target aarch64
 ```
 
-`--target aarch64` 构建 arm64 设备可用的 APK。产物路径为：
+`--target aarch64` 构建 arm64 设备可用的 Debug APK。Release 脚本会在 Gradle 生成未签名 APK 后签名，并输出版本化 APK：
+
+```text
+src-tauri/gen/android/app/build/outputs/apk/universal/release/GPT-Image-Playground-android-arm64-v0.10.3.apk
+```
+
+Debug APK 产物路径为：
 
 ```text
 src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
