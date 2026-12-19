@@ -6,7 +6,9 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
-use tauri_plugin_dialog::{DialogExt, FilePath};
+#[cfg(not(target_os = "android"))]
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::FilePath;
 
 /// 目录可能尚不存在：规范化最近的已存在上级，再接上其余部分
 pub(crate) fn normalize(path: &Path) -> PathBuf {
@@ -96,17 +98,32 @@ pub(crate) fn into_path(picked: Option<FilePath>) -> Result<Option<PathBuf>, Str
         .transpose()
 }
 
+#[cfg(not(target_os = "android"))]
 pub(crate) fn pick_folder(
     window: WebviewWindow,
     start: Option<PathBuf>,
 ) -> Result<Option<PathBuf>, String> {
-    let dialog = window.dialog().file().set_parent(&window);
+    let dialog = window.dialog().file();
+    #[cfg(not(target_os = "android"))]
+    let dialog = dialog.set_parent(&window);
     let picked = match start {
         Some(dir) => dialog.set_directory(dir),
         None => dialog,
     }
     .blocking_pick_folder();
     into_path(picked)
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn pick_folder(
+    _window: WebviewWindow,
+    _start: Option<PathBuf>,
+) -> Result<Option<PathBuf>, String> {
+    Err(crate::i18n::t(
+        "Android 暂不支持选择文件夹。",
+        "Folder selection is not available on Android.",
+    )
+    .into())
 }
 
 /// 已规范化的系统目录：protected（用户主目录、AppData 下的 Roaming 和 Local）及其上级不能迁移；
@@ -150,19 +167,22 @@ pub(crate) fn env_dirs() -> SystemDirs {
 pub(crate) fn system_dirs<R: Runtime>(app: &AppHandle<R>) -> SystemDirs {
     let path = app.path();
     let mut dirs = env_dirs();
-    dirs.known = [
+    #[allow(unused_mut)]
+    let mut known = vec![
         path.download_dir(),
         path.picture_dir(),
-        path.desktop_dir(),
         path.document_dir(),
         path.video_dir(),
         path.audio_dir(),
         path.public_dir(),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|dir| normalize(&dir))
-    .collect();
+    ];
+    #[cfg(not(target_os = "android"))]
+    known.push(path.desktop_dir());
+    dirs.known = known
+        .into_iter()
+        .flatten()
+        .map(|dir| normalize(&dir))
+        .collect();
     dirs.protected.extend(
         [path.home_dir(), path.data_dir(), path.local_data_dir()]
             .into_iter()

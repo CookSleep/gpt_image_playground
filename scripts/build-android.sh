@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+env_file="$repo_root/.env.android.local"
+cd "$repo_root"
+
+if [[ -f "$env_file" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" == *=* && "$line" != \#* ]] || continue
+    key="${line%%=*}"
+    value="${line#*=}"
+    case "$key" in
+      ANDROID_HOME|NDK_HOME|JAVA_HOME|GRADLE_USER_HOME|TAURI_ANDROID_KEYSTORE|TAURI_ANDROID_KEYSTORE_PASSWORD|TAURI_ANDROID_KEY_ALIAS|TAURI_ANDROID_KEY_PASSWORD)
+        printf -v "$key" '%s' "$value"
+        export "$key"
+        ;;
+    esac
+  done < "$env_file"
+fi
+
+if [[ -z "${ANDROID_HOME:-}" ]]; then read -r -p 'Android SDK path: ' ANDROID_HOME; fi
+if [[ -z "${NDK_HOME:-}" ]]; then read -r -p 'Android NDK path: ' NDK_HOME; fi
+if [[ -z "${JAVA_HOME:-}" && -n "$(command -v java || true)" ]]; then JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"; fi
+if [[ -z "${JAVA_HOME:-}" ]]; then read -r -p 'JDK path: ' JAVA_HOME; fi
+if [[ -z "${GRADLE_USER_HOME:-}" ]]; then read -r -p 'Gradle user directory (press Enter for default): ' GRADLE_USER_HOME; fi
+export ANDROID_HOME NDK_HOME
+[[ -d "$ANDROID_HOME" ]] || { printf 'The Android SDK directory was not found.\n' >&2; exit 1; }
+[[ -d "$NDK_HOME" ]] || { printf 'The Android NDK directory was not found.\n' >&2; exit 1; }
+if [[ -n "${JAVA_HOME:-}" ]]; then export JAVA_HOME; [[ -d "$JAVA_HOME" ]] || { printf 'The JDK directory was not found.\n' >&2; exit 1; }; fi
+if [[ -n "${GRADLE_USER_HOME:-}" ]]; then export GRADLE_USER_HOME; fi
+
+printf 'Android build type\n1. Debug\n2. Release\n'
+read -r -p 'Choose 1 or 2: ' build_type
+
+if [[ "$build_type" == 2 && ( -z "${TAURI_ANDROID_KEYSTORE:-}" || "$(read -r -p 'Update saved signing settings? [y/N] ' answer && printf '%s' "$answer")" =~ ^[Yy]$ ) ]]; then
+  read -r -p 'Keystore file path: ' TAURI_ANDROID_KEYSTORE
+  [[ -f "$TAURI_ANDROID_KEYSTORE" ]] || { printf 'The keystore file was not found.\n' >&2; exit 1; }
+  TAURI_ANDROID_KEYSTORE="$(cd "$(dirname "$TAURI_ANDROID_KEYSTORE")" && pwd)/$(basename "$TAURI_ANDROID_KEYSTORE")"
+  read -r -p 'Key alias: ' TAURI_ANDROID_KEY_ALIAS
+  read -r -s -p 'Keystore password: ' TAURI_ANDROID_KEYSTORE_PASSWORD
+  printf '\n'
+  read -r -s -p 'Key password: ' TAURI_ANDROID_KEY_PASSWORD
+  printf '\n'
+  export TAURI_ANDROID_KEYSTORE TAURI_ANDROID_KEY_ALIAS TAURI_ANDROID_KEYSTORE_PASSWORD TAURI_ANDROID_KEY_PASSWORD
+fi
+
+if [[ "$build_type" == 2 && ( -z "${TAURI_ANDROID_KEYSTORE_PASSWORD:-}" || -z "${TAURI_ANDROID_KEY_ALIAS:-}" || -z "${TAURI_ANDROID_KEY_PASSWORD:-}" ) ]]; then
+  printf 'Saved signing settings are incomplete.\n' >&2
+  exit 1
+fi
+
+{
+  printf '# Local Android build settings. Do not commit this file.\n'
+  for key in ANDROID_HOME NDK_HOME JAVA_HOME GRADLE_USER_HOME TAURI_ANDROID_KEYSTORE TAURI_ANDROID_KEYSTORE_PASSWORD TAURI_ANDROID_KEY_ALIAS TAURI_ANDROID_KEY_PASSWORD; do
+    if [[ -n "${!key:-}" ]]; then printf '%s=%s\n' "$key" "${!key}"; fi
+  done
+} > "$env_file"
+
+args=(run tauri -- android build --apk --target aarch64)
+case "$build_type" in
+  1) args+=(--debug) ;;
+  2) ;;
+  *) printf 'Choose 1 for Debug or 2 for Release.\n' >&2; exit 1 ;;
+esac
+
+npm "${args[@]}"
+printf 'APK build completed.\n'

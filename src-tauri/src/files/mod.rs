@@ -208,11 +208,10 @@ pub async fn save_file(
             .extension()
             .and_then(|s| s.to_str())
             .map(str::to_string);
-        let dialog = window
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .set_file_name(&name);
+        let dialog = window.dialog().file();
+        #[cfg(not(target_os = "android"))]
+        let dialog = dialog.set_parent(&window);
+        let dialog = dialog.set_file_name(&name);
         match ext {
             Some(ext) => {
                 dialog.add_filter(format!("{} {filter_suffix}", ext.to_uppercase()), &[&ext])

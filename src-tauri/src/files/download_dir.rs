@@ -22,22 +22,28 @@ const DOWNLOAD_DIR_KEY: &str = "download_dir";
 /// （一行绝对路径，UTF-8；相对路径或位于数据目录内时忽略），否则为安装目录下的 downloads/，不随数据目录的位置变化。
 /// 开发版改用 src-tauri/ 下已被 git 忽略的 dev-downloads/
 fn initial_download_dir(data_dir: &Path, base: &Path) -> PathBuf {
-    let from_installer = fs::read_to_string(data_dir.join("download-dir.txt"))
-        .ok()
-        .map(|text| {
-            let line = text.trim_start_matches('\u{feff}').lines().next();
-            PathBuf::from(line.unwrap_or_default().trim())
-        })
-        .filter(|path| path.is_absolute() && !in_data_dir(path, data_dir));
-    if let Some(dir) = from_installer {
-        return dir;
+    #[cfg(target_os = "android")]
+    return data_dir.join("downloads");
+
+    #[cfg(not(target_os = "android"))]
+    {
+        let from_installer = fs::read_to_string(data_dir.join("download-dir.txt"))
+            .ok()
+            .map(|text| {
+                let line = text.trim_start_matches('\u{feff}').lines().next();
+                PathBuf::from(line.unwrap_or_default().trim())
+            })
+            .filter(|path| path.is_absolute() && !in_data_dir(path, data_dir));
+        if let Some(dir) = from_installer {
+            return dir;
+        }
+        let name = if cfg!(debug_assertions) {
+            "dev-downloads"
+        } else {
+            "downloads"
+        };
+        base.join(name)
     }
-    let name = if cfg!(debug_assertions) {
-        "dev-downloads"
-    } else {
-        "downloads"
-    };
-    base.join(name)
 }
 
 fn storage<'a>(state: &'a State<'_, StorageState>) -> Result<&'a Storage, String> {

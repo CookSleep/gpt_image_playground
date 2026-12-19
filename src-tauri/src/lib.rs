@@ -26,28 +26,33 @@ pub(crate) fn ipc_header<'a>(request: &'a tauri::ipc::Request<'_>, name: &str) -
         .unwrap_or_default()
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // 日志、存储和 WebView2 都使用数据目录，需最先确定；有待迁移的更改时在此完成迁移
+    #[cfg(not(target_os = "android"))]
     data_dir::prepare();
     // API 请求和更新插件的 reqwest 都不带加密实现，使用进程默认的 ring（更新插件检查时也会按需安装同一个）
     let _ = rustls::crypto::ring::default_provider().install_default();
-    tauri::Builder::default()
-        // single-instance 需最先注册，第二个实例启动时把已有主窗口带到前台后退出。
-        // 开启 deep-link feature 后，第二个实例收到的 deep link 会先转交 deep-link 插件，由前端监听导入
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            let Some(win) = app.get_webview_window("main") else {
-                return;
-            };
-            let _ = win.unminimize();
-            let _ = win.show();
-            let _ = win.set_focus();
-        }))
-        // 紧随 single-instance 注册：第二个实例在此之前已退出，不会与已有实例同时写日志文件
+    let builder = tauri::Builder::default();
+    // 单实例和窗口状态只适用于桌面平台
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        let Some(win) = app.get_webview_window("main") else {
+            return;
+        };
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }));
+    // 紧随 single-instance 注册：第二个实例在此之前已退出，不会与已有实例同时写日志文件
+    let builder = builder
         .plugin(diagnostics::plugin())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         // 只供 Rust 侧的保存命令弹出对话框，不向前端开放插件命令
-        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_dialog::init());
+    #[cfg(not(target_os = "android"))]
+    let builder = builder
         // 边框由 tauri.conf.json 决定（不用系统边框，见 src/components/TitleBar.tsx），不跟随保存的旧值
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -56,7 +61,8 @@ pub fn run() {
                         .difference(tauri_plugin_window_state::StateFlags::DECORATIONS),
                 )
                 .build(),
-        )
+        );
+    let builder = builder
         .plugin(tauri_plugin_opener::init())
         // 插件的初始化脚本会替换 window.Notification，前端沿用 Web Notification 的调用即可发出系统通知
         .plugin(tauri_plugin_notification::init())
@@ -144,6 +150,8 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            #[cfg(target_os = "android")]
+            data_dir::prepare_android(app.path().app_data_dir()?)?;
             data_dir::log_notice();
             // 安装版由 NSIS 注册协议。开发版只在设置了 GPT_IMAGE_PLAYGROUND_REGISTER_DEEP_LINK 时才注册，
             // 注册会把 HKCU 下的协议改为指向当前开发版程序，覆盖安装版的注册；
@@ -214,5 +222,5 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 app.state::<files::Writes>().clear();
             }
-        })
+        });
 }

@@ -4,6 +4,7 @@ dev-proxy.config.json
 .wrangler/
 .env.local
 .env.*.local
+.env.android.local
 .claude/
 src-tauri/target/
 src-tauri/gen/schemas/

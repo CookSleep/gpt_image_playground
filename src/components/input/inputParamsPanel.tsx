@@ -212,6 +212,13 @@ export default function InputParamsPanel({
     more.moderation && !moderationDisabled && t('inputParamsPanel.moderation', { moderation: params.moderation }),
     more.safetyTolerance && !safetyToleranceDisabled && t('inputParamsPanel.safetyTolerance', { safetyToleranceValue }),
   ].filter(Boolean).join(' · ')
+  const settingsSummary = [
+    activeProfile.model,
+    spec.sizePolicy.mode === 'aspect-ratio' ? `${params.aspect_ratio ?? 'auto'} ${params.resolution ?? 'auto'}` : params.size,
+    parameterControls.quality.visible && `${t('common.quality')} ${params.quality}`,
+    `${t('common.count')} ${count.input || '1'}`,
+    moreSummary,
+  ].filter(Boolean).join(' · ')
   const prefix = (text: string) => <span className="mr-1.5 text-fg-faint">{text}</span>
 
   const batchSummary = batchProgress
@@ -220,315 +227,317 @@ export default function InputParamsPanel({
 
   return (
     <div className="flex flex-1 flex-wrap items-center gap-2 min-w-0 text-xs">
-      <div className="min-w-0 max-w-full max-sm:flex-auto">
-        <ModelPicker
-          value={activeProfile.model}
-          groups={modelGroups}
-          activeProfileId={activeProfile.id}
-          canSwitchProfile={canSwitchProfile}
-          getUnsupportedReason={getModelUnsupportedReason}
-          onChange={onModelChange}
-          onOpenSettings={onOpenSettings}
-        />
-      </div>
-      {spec.sizePolicy.mode === 'aspect-ratio' && (
-        <>
-          <ParameterSelect
-            value={params.aspect_ratio ?? 'auto'}
-            onChange={(value) => setParams({ aspect_ratio: String(value) })}
-            options={parameterControls.aspect_ratio.options ?? []}
-            disabledReason={parameterControls.aspect_ratio.disabledReason}
-            prefix={prefix(t('common.aspectRatio'))}
-            menuClassName="min-w-max"
+      <ParamPopoverChip mobileMenu label={t('common.settings')} summary={settingsSummary}>
+        <div className="min-w-0 max-w-full max-sm:flex-auto">
+          <ModelPicker
+            value={activeProfile.model}
+            groups={modelGroups}
+            activeProfileId={activeProfile.id}
+            canSwitchProfile={canSwitchProfile}
+            getUnsupportedReason={getModelUnsupportedReason}
+            onChange={onModelChange}
+            onOpenSettings={onOpenSettings}
           />
-          <ParameterSelect
-            value={params.resolution ?? 'auto'}
-            onChange={(value) => setParams({ resolution: String(value) })}
-            options={parameterControls.resolution.options ?? []}
-            disabledReason={parameterControls.resolution.disabledReason}
-            prefix={prefix(t('common.resolution'))}
-            menuClassName="min-w-max"
-          />
-        </>
-      )}
-      {spec.sizePolicy.mode !== 'aspect-ratio' && (
-        <HintBox hint={sizeHintText} className="relative max-sm:flex-auto sm:shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              dismissAllTooltips()
-              onOpenSizePicker()
-            }}
-            disabled={Boolean(parameterControls.size.disabledReason)}
-            className={`flex w-full items-center ${parameterControls.size.disabledReason ? CHIP_DISABLED_CLASS : CHIP_CLASS}`}
-          >
-            {prefix(t('common.size'))}
-            <span className="font-mono">{params.size}</span>
-          </button>
-        </HintBox>
-      )}
-      {parameterControls.quality.visible && (
-        <HintBox hint={translateMessage(parameterControls.quality.disabledReason ?? '')} className="relative max-sm:flex-auto sm:shrink-0">
-          <Select
-            value={params.quality}
-            onChange={(value) => setParams({ quality: value as TaskParams['quality'] })}
-            options={parameterControls.quality.options ?? []}
-            disabled={qualityDisabled}
-            prefix={prefix(t('common.quality'))}
-            menuClassName="min-w-max"
-            className={qualityDisabled ? CHIP_DISABLED_CLASS : CHIP_CLASS}
-          />
-        </HintBox>
-      )}
-      <label
-        className={`relative flex items-center max-sm:flex-auto sm:shrink-0 ${parameterControls.n.disabledReason ? CHIP_DISABLED_CLASS : `${CHIP_CLASS} cursor-text`}`}
-        onMouseEnter={() => {
-          if (hasCountHint) nLimitHint.show()
-          streamConcurrentHint.show()
-        }}
-        onMouseLeave={() => {
-          nLimitHint.hide()
-          streamConcurrentHint.hide()
-        }}
-        onTouchStart={() => {
-          if (hasCountHint) nLimitHint.startTouch()
-          streamConcurrentHint.startTouch()
-        }}
-        onTouchEnd={() => {
-          nLimitHint.clearTimer()
-          streamConcurrentHint.clearTimer()
-        }}
-        onTouchCancel={() => {
-          nLimitHint.clearTimer()
-          nLimitHint.hide()
-          streamConcurrentHint.hide()
-        }}
-        onClick={() => {
-          if (hasCountHint) nLimitHint.show()
-          streamConcurrentHint.show()
-        }}
-      >
-        {prefix(t('common.count'))}
-        <NumberParamInput
-          param={count}
-          fitWidth
-          onEdit={(invalid) => invalid ? nLimitHint.show() : nLimitHint.hide()}
-          onFocus={() => { if (hasCountHint) nLimitHint.show() }}
-          onBlur={nLimitHint.hide}
-          onLimit={nLimitHint.show}
-          className="bg-transparent text-xs focus:outline-none disabled:cursor-not-allowed [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-        />
-        <ButtonTooltip visible={nLimitHint.visible} text={nLimitHintText} />
-        <ButtonTooltip visible={streamConcurrentByN && streamConcurrentHint.visible && !nLimitHint.visible} text={t('inputParamsPanel.multipleImagesAreRequestedIndividuallyInParallel')} />
-      </label>
-
-      {inlineFormat && parameterControls.output_format.visible && (
-        <ParameterSelect
-          value={params.output_format}
-          disabledReason={parameterControls.output_format.disabledReason}
-          onChange={(val) => setParams(getImageParameterPatch(params, { output_format: val as TaskParams['output_format'] }))}
-          options={parameterControls.output_format.options ?? []}
-          prefix={prefix(t('common.format'))}
-        />
-      )}
-      {inlineFormat && parameterControls.background.visible && (
-        <HintBox hint={backgroundHintText} className="relative max-sm:flex-auto sm:shrink-0">
-          {(onOpenChange) => (
-            <Select {...backgroundProps} onOpenChange={onOpenChange} prefix={prefix(t('common.background'))} className={backgroundProps.disabled ? CHIP_DISABLED_CLASS : CHIP_CLASS} />
-          )}
-        </HintBox>
-      )}
-      {parameterControls.watermark.visible && (
-        <ParameterSelect
-          value={String(params.watermark ?? false)}
-          onChange={(val) => setParams({ watermark: val === 'true' })}
-          options={parameterControls.watermark.options ?? []}
-          disabledReason={parameterControls.watermark.disabledReason}
-          prefix={prefix(t('common.watermark'))}
-        />
-      )}
-      {inlineTransparent && transparentControl.visible && (
-        <HintBox hint={transparentHintText} className="relative max-sm:flex-auto sm:shrink-0">
-          {(onOpenChange) => (
-            <Select {...transparentProps} onOpenChange={onOpenChange} prefix={prefix(t('common.transparentBackground'))} menuClassName="min-w-max" className={transparentProps.disabled ? CHIP_DISABLED_CLASS : CHIP_CLASS} />
-          )}
-        </HintBox>
-      )}
-      {Object.values(more).some(Boolean) && (
-        // 按 5rem 参与换行判断，再伸展到摘要全宽：空间不足时先截断摘要，连 5rem 都放不下才换行
-        <ParamPopoverChip label={t('inputParamsPanel.more')} summary={moreSummary} className="sm:basis-20 sm:grow sm:max-w-max">
-          {more.thinking && (
-            <HintBox hint={thinkingReason && translateMessage(thinkingReason)} className={ROW_CLASS}>
-              <span className={ROW_LABEL_CLASS}>{t('common.thinkingLevel')}</span>
-              <div className="w-28">
-                <Select
-                  value={thinkingValue}
-                  onChange={(value) => setParams({ thinking_level: value as TaskParams['thinking_level'] })}
-                  options={parameterControls.thinking_level.options ?? []}
-                  disabled={Boolean(thinkingReason)}
-                  className={thinkingReason ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
-                />
-              </div>
-            </HintBox>
-          )}
-          {more.googleSearch && (
-            <ImageSearchToggle
-              label="Google Search"
-              hint={t('inputParamsPanel.searchTheWebForInformationToGuide')}
-              checked={Boolean(params.google_search)}
-              reason={parameterControls.google_search.disabledReason ?? valueReason('google_search', !params.google_search)}
-              onToggle={() => setParams({ google_search: !params.google_search })}
+        </div>
+        {spec.sizePolicy.mode === 'aspect-ratio' && (
+          <>
+            <ParameterSelect
+              value={params.aspect_ratio ?? 'auto'}
+              onChange={(value) => setParams({ aspect_ratio: String(value) })}
+              options={parameterControls.aspect_ratio.options ?? []}
+              disabledReason={parameterControls.aspect_ratio.disabledReason}
+              prefix={prefix(t('common.aspectRatio'))}
+              menuClassName="min-w-max"
             />
-          )}
-          {more.imageSearch && (
-            <ImageSearchToggle
-              label="Image Search"
-              hint={t('inputParamsPanel.searchTheWebForVisualReferences')}
-              checked={Boolean(params.image_search)}
-              reason={parameterControls.image_search.disabledReason ?? valueReason('image_search', !params.image_search)}
-              onToggle={() => setParams({ image_search: !params.image_search })}
+            <ParameterSelect
+              value={params.resolution ?? 'auto'}
+              onChange={(value) => setParams({ resolution: String(value) })}
+              options={parameterControls.resolution.options ?? []}
+              disabledReason={parameterControls.resolution.disabledReason}
+              prefix={prefix(t('common.resolution'))}
+              menuClassName="min-w-max"
             />
-          )}
-          {more.transparent && (
-            <HintBox hint={transparentHintText} className={ROW_CLASS}>
-              {(onOpenChange) => (
-                <>
-                  <span className={ROW_LABEL_CLASS}>{t('common.transparentBackground')}</span>
-                  <div className="w-28">
-                    <Select {...transparentProps} onOpenChange={onOpenChange} className={transparentProps.disabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS} />
-                  </div>
-                </>
-              )}
-            </HintBox>
-          )}
-          {more.complexity && (
-            <HintBox hint={complexityReason && translateMessage(complexityReason)} className={ROW_CLASS}>
-              <span className={ROW_LABEL_CLASS}>{t('common.complexity')}</span>
-              <div className="w-28">
-                <Select
-                  value={complexityReason ? 'auto' : params.complexity}
-                  onChange={(val) => {
-                    if (!complexityReason) setParams({ complexity: val as TaskParams['complexity'] })
-                  }}
-                  options={parameterControls.complexity.options ?? []}
-                  disabled={Boolean(complexityReason)}
-                  className={complexityReason ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
-                />
-              </div>
-            </HintBox>
-          )}
-          {more.format && (
-            <HintBox hint={translateMessage(parameterControls.output_format.disabledReason ?? '')} className={ROW_CLASS}>
-              <span className={ROW_LABEL_CLASS}>{t('common.format')}</span>
-              <div className="w-28">
-                <Select
-                  value={params.output_format}
-                  onChange={(val) => {
-                    if (formatDisabled) return
-                    setParams(getImageParameterPatch(params, { output_format: val as TaskParams['output_format'] }))
-                  }}
-                  options={parameterControls.output_format.options ?? []}
-                  disabled={formatDisabled}
-                  className={formatDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
-                />
-              </div>
-            </HintBox>
-          )}
-          {more.frameCount && (
-            <div className={ROW_CLASS}>
-              <span className={ROW_LABEL_CLASS}>{t('common.frameCount')}</span>
-              <FrameInput label={t('common.frameCount')} field="frame_count" spec={spec} />
-            </div>
-          )}
-          {more.frameDuration && (
-            <div className={ROW_CLASS}>
-              <span className={ROW_LABEL_CLASS}>{t('inputParamsPanel.frameDurationMs')}</span>
-              <FrameInput label={t('inputParamsPanel.frameDurationMs')} field="frame_duration_ms" spec={spec} />
-            </div>
-          )}
-          {more.background && (
-            <HintBox hint={backgroundHintText} className={ROW_CLASS}>
-              {(onOpenChange) => (
-                <>
-                  <span className={ROW_LABEL_CLASS}>{t('common.background')}</span>
-                  <div className="w-28">
-                    <Select {...backgroundProps} onOpenChange={onOpenChange} className={backgroundProps.disabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS} />
-                  </div>
-                </>
-              )}
-            </HintBox>
-          )}
-          {more.compression && (
-            <div
-              className={ROW_CLASS}
-              onMouseEnter={compressionHint.show}
-              onMouseLeave={(e) => {
-                if (!e.currentTarget.contains(document.activeElement)) compressionHint.hide()
+          </>
+        )}
+        {spec.sizePolicy.mode !== 'aspect-ratio' && (
+          <HintBox hint={sizeHintText} className="relative max-sm:flex-auto sm:shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                dismissAllTooltips()
+                onOpenSizePicker()
               }}
-              onTouchStart={compressionHint.startTouch}
-              onTouchEnd={compressionHint.clearTimer}
-              onTouchCancel={compressionHint.hide}
-              onClick={compressionHint.show}
+              disabled={Boolean(parameterControls.size.disabledReason)}
+              className={`flex w-full items-center ${parameterControls.size.disabledReason ? CHIP_DISABLED_CLASS : CHIP_CLASS}`}
             >
-              <span className={ROW_LABEL_CLASS}>{t('common.compression')}</span>
-              <NumberParamInput
-                label={t('common.compression')}
-                param={compression}
-                onFocus={compressionHint.show}
-                onEdit={compressionHint.show}
-                onBlur={compressionHint.hide}
-                placeholder={parameterControls.output_compression.min !== undefined ? `${parameterControls.output_compression.min}-${parameterControls.output_compression.max}` : undefined}
-                className={`input-field w-28 px-3 py-1.5 text-xs transition-all duration-200 ${
-                  parameterControls.output_compression.disabledReason
-                    ? 'bg-fill-subtle opacity-50 cursor-not-allowed'
-                    : ''
-                  }`}
+              {prefix(t('common.size'))}
+              <span className="font-mono">{params.size}</span>
+            </button>
+          </HintBox>
+        )}
+        {parameterControls.quality.visible && (
+          <HintBox hint={translateMessage(parameterControls.quality.disabledReason ?? '')} className="relative max-sm:flex-auto sm:shrink-0">
+            <Select
+              value={params.quality}
+              onChange={(value) => setParams({ quality: value as TaskParams['quality'] })}
+              options={parameterControls.quality.options ?? []}
+              disabled={qualityDisabled}
+              prefix={prefix(t('common.quality'))}
+              menuClassName="min-w-max"
+              className={qualityDisabled ? CHIP_DISABLED_CLASS : CHIP_CLASS}
+            />
+          </HintBox>
+        )}
+        <label
+          className={`relative flex items-center max-sm:flex-auto sm:shrink-0 ${parameterControls.n.disabledReason ? CHIP_DISABLED_CLASS : `${CHIP_CLASS} cursor-text`}`}
+          onMouseEnter={() => {
+            if (hasCountHint) nLimitHint.show()
+            streamConcurrentHint.show()
+          }}
+          onMouseLeave={() => {
+            nLimitHint.hide()
+            streamConcurrentHint.hide()
+          }}
+          onTouchStart={() => {
+            if (hasCountHint) nLimitHint.startTouch()
+            streamConcurrentHint.startTouch()
+          }}
+          onTouchEnd={() => {
+            nLimitHint.clearTimer()
+            streamConcurrentHint.clearTimer()
+          }}
+          onTouchCancel={() => {
+            nLimitHint.clearTimer()
+            nLimitHint.hide()
+            streamConcurrentHint.hide()
+          }}
+          onClick={() => {
+            if (hasCountHint) nLimitHint.show()
+            streamConcurrentHint.show()
+          }}
+        >
+          {prefix(t('common.count'))}
+          <NumberParamInput
+            param={count}
+            fitWidth
+            onEdit={(invalid) => invalid ? nLimitHint.show() : nLimitHint.hide()}
+            onFocus={() => { if (hasCountHint) nLimitHint.show() }}
+            onBlur={nLimitHint.hide}
+            onLimit={nLimitHint.show}
+            className="bg-transparent text-xs focus:outline-none disabled:cursor-not-allowed [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          />
+          <ButtonTooltip visible={nLimitHint.visible} text={nLimitHintText} />
+          <ButtonTooltip visible={streamConcurrentByN && streamConcurrentHint.visible && !nLimitHint.visible} text={t('inputParamsPanel.multipleImagesAreRequestedIndividuallyInParallel')} />
+        </label>
+
+        {inlineFormat && parameterControls.output_format.visible && (
+          <ParameterSelect
+            value={params.output_format}
+            disabledReason={parameterControls.output_format.disabledReason}
+            onChange={(val) => setParams(getImageParameterPatch(params, { output_format: val as TaskParams['output_format'] }))}
+            options={parameterControls.output_format.options ?? []}
+            prefix={prefix(t('common.format'))}
+          />
+        )}
+        {inlineFormat && parameterControls.background.visible && (
+          <HintBox hint={backgroundHintText} className="relative max-sm:flex-auto sm:shrink-0">
+            {(onOpenChange) => (
+              <Select {...backgroundProps} onOpenChange={onOpenChange} prefix={prefix(t('common.background'))} className={backgroundProps.disabled ? CHIP_DISABLED_CLASS : CHIP_CLASS} />
+            )}
+          </HintBox>
+        )}
+        {parameterControls.watermark.visible && (
+          <ParameterSelect
+            value={String(params.watermark ?? false)}
+            onChange={(val) => setParams({ watermark: val === 'true' })}
+            options={parameterControls.watermark.options ?? []}
+            disabledReason={parameterControls.watermark.disabledReason}
+            prefix={prefix(t('common.watermark'))}
+          />
+        )}
+        {inlineTransparent && transparentControl.visible && (
+          <HintBox hint={transparentHintText} className="relative max-sm:flex-auto sm:shrink-0">
+            {(onOpenChange) => (
+              <Select {...transparentProps} onOpenChange={onOpenChange} prefix={prefix(t('common.transparentBackground'))} menuClassName="min-w-max" className={transparentProps.disabled ? CHIP_DISABLED_CLASS : CHIP_CLASS} />
+            )}
+          </HintBox>
+        )}
+        {Object.values(more).some(Boolean) && (
+          // 按 5rem 参与换行判断，再伸展到摘要全宽：空间不足时先截断摘要，连 5rem 都放不下才换行
+          <ParamPopoverChip label={t('inputParamsPanel.more')} summary={moreSummary} inlineMobile className="sm:basis-20 sm:grow sm:max-w-max">
+            {more.thinking && (
+              <HintBox hint={thinkingReason && translateMessage(thinkingReason)} className={ROW_CLASS}>
+                <span className={ROW_LABEL_CLASS}>{t('common.thinkingLevel')}</span>
+                <div className="w-28">
+                  <Select
+                    value={thinkingValue}
+                    onChange={(value) => setParams({ thinking_level: value as TaskParams['thinking_level'] })}
+                    options={parameterControls.thinking_level.options ?? []}
+                    disabled={Boolean(thinkingReason)}
+                    className={thinkingReason ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
+                  />
+                </div>
+              </HintBox>
+            )}
+            {more.googleSearch && (
+              <ImageSearchToggle
+                label="Google Search"
+                hint={t('inputParamsPanel.searchTheWebForInformationToGuide')}
+                checked={Boolean(params.google_search)}
+                reason={parameterControls.google_search.disabledReason ?? valueReason('google_search', !params.google_search)}
+                onToggle={() => setParams({ google_search: !params.google_search })}
               />
-              <ButtonTooltip
-                visible={compressionHint.visible && Boolean(compressionReason)}
-                text={compressionReason && translateMessage(compressionReason)}
+            )}
+            {more.imageSearch && (
+              <ImageSearchToggle
+                label="Image Search"
+                hint={t('inputParamsPanel.searchTheWebForVisualReferences')}
+                checked={Boolean(params.image_search)}
+                reason={parameterControls.image_search.disabledReason ?? valueReason('image_search', !params.image_search)}
+                onToggle={() => setParams({ image_search: !params.image_search })}
               />
-            </div>
-          )}
-          {more.moderation && (
-            <HintBox hint={translateMessage(parameterControls.moderation.disabledReason ?? '')} className={ROW_CLASS}>
-              <span className={ROW_LABEL_CLASS}>{t('common.moderation')}</span>
-              <div className="w-28">
-                <Select
-                  value={moderationDisabled ? 'auto' : params.moderation}
-                  onChange={(val) => {
-                    if (!moderationDisabled) setParams({ moderation: val as TaskParams['moderation'] })
-                  }}
-                  options={parameterControls.moderation.options ?? []}
-                  disabled={moderationDisabled}
-                  className={moderationDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
+            )}
+            {more.transparent && (
+              <HintBox hint={transparentHintText} className={ROW_CLASS}>
+                {(onOpenChange) => (
+                  <>
+                    <span className={ROW_LABEL_CLASS}>{t('common.transparentBackground')}</span>
+                    <div className="w-28">
+                      <Select {...transparentProps} onOpenChange={onOpenChange} className={transparentProps.disabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS} />
+                    </div>
+                  </>
+                )}
+              </HintBox>
+            )}
+            {more.complexity && (
+              <HintBox hint={complexityReason && translateMessage(complexityReason)} className={ROW_CLASS}>
+                <span className={ROW_LABEL_CLASS}>{t('common.complexity')}</span>
+                <div className="w-28">
+                  <Select
+                    value={complexityReason ? 'auto' : params.complexity}
+                    onChange={(val) => {
+                      if (!complexityReason) setParams({ complexity: val as TaskParams['complexity'] })
+                    }}
+                    options={parameterControls.complexity.options ?? []}
+                    disabled={Boolean(complexityReason)}
+                    className={complexityReason ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
+                  />
+                </div>
+              </HintBox>
+            )}
+            {more.format && (
+              <HintBox hint={translateMessage(parameterControls.output_format.disabledReason ?? '')} className={ROW_CLASS}>
+                <span className={ROW_LABEL_CLASS}>{t('common.format')}</span>
+                <div className="w-28">
+                  <Select
+                    value={params.output_format}
+                    onChange={(val) => {
+                      if (formatDisabled) return
+                      setParams(getImageParameterPatch(params, { output_format: val as TaskParams['output_format'] }))
+                    }}
+                    options={parameterControls.output_format.options ?? []}
+                    disabled={formatDisabled}
+                    className={formatDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
+                  />
+                </div>
+              </HintBox>
+            )}
+            {more.frameCount && (
+              <div className={ROW_CLASS}>
+                <span className={ROW_LABEL_CLASS}>{t('common.frameCount')}</span>
+                <FrameInput label={t('common.frameCount')} field="frame_count" spec={spec} />
+              </div>
+            )}
+            {more.frameDuration && (
+              <div className={ROW_CLASS}>
+                <span className={ROW_LABEL_CLASS}>{t('inputParamsPanel.frameDurationMs')}</span>
+                <FrameInput label={t('inputParamsPanel.frameDurationMs')} field="frame_duration_ms" spec={spec} />
+              </div>
+            )}
+            {more.background && (
+              <HintBox hint={backgroundHintText} className={ROW_CLASS}>
+                {(onOpenChange) => (
+                  <>
+                    <span className={ROW_LABEL_CLASS}>{t('common.background')}</span>
+                    <div className="w-28">
+                      <Select {...backgroundProps} onOpenChange={onOpenChange} className={backgroundProps.disabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS} />
+                    </div>
+                  </>
+                )}
+              </HintBox>
+            )}
+            {more.compression && (
+              <div
+                className={ROW_CLASS}
+                onMouseEnter={compressionHint.show}
+                onMouseLeave={(e) => {
+                  if (!e.currentTarget.contains(document.activeElement)) compressionHint.hide()
+                }}
+                onTouchStart={compressionHint.startTouch}
+                onTouchEnd={compressionHint.clearTimer}
+                onTouchCancel={compressionHint.hide}
+                onClick={compressionHint.show}
+              >
+                <span className={ROW_LABEL_CLASS}>{t('common.compression')}</span>
+                <NumberParamInput
+                  label={t('common.compression')}
+                  param={compression}
+                  onFocus={compressionHint.show}
+                  onEdit={compressionHint.show}
+                  onBlur={compressionHint.hide}
+                  placeholder={parameterControls.output_compression.min !== undefined ? `${parameterControls.output_compression.min}-${parameterControls.output_compression.max}` : undefined}
+                  className={`input-field w-28 px-3 py-1.5 text-xs transition-all duration-200 ${
+                    parameterControls.output_compression.disabledReason
+                      ? 'bg-fill-subtle opacity-50 cursor-not-allowed'
+                      : ''
+                    }`}
+                />
+                <ButtonTooltip
+                  visible={compressionHint.visible && Boolean(compressionReason)}
+                  text={compressionReason && translateMessage(compressionReason)}
                 />
               </div>
-            </HintBox>
-          )}
-          {more.safetyTolerance && (
-            <HintBox hint={safetyToleranceHintText} focusable={safetyToleranceDisabled} clickToShow={safetyToleranceDisabled} className={ROW_CLASS}>
-              {(onOpenChange) => (
-                <>
-                  <span className={ROW_LABEL_CLASS}>{t('common.safetyTolerance')}</span>
-                  <div className="w-28">
-                    <Select
-                      value={safetyToleranceDisabled ? '4' : safetyToleranceValue}
-                      onChange={(val) => {
-                        if (!safetyToleranceDisabled) setParams({ safety_tolerance: val as TaskParams['safety_tolerance'] })
-                      }}
-                      onOpenChange={onOpenChange}
-                      options={parameterControls.safety_tolerance.options ?? []}
-                      disabled={safetyToleranceDisabled}
-                      className={safetyToleranceDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
-                    />
-                  </div>
-                </>
-              )}
-            </HintBox>
-          )}
-        </ParamPopoverChip>
-      )}
+            )}
+            {more.moderation && (
+              <HintBox hint={translateMessage(parameterControls.moderation.disabledReason ?? '')} className={ROW_CLASS}>
+                <span className={ROW_LABEL_CLASS}>{t('common.moderation')}</span>
+                <div className="w-28">
+                  <Select
+                    value={moderationDisabled ? 'auto' : params.moderation}
+                    onChange={(val) => {
+                      if (!moderationDisabled) setParams({ moderation: val as TaskParams['moderation'] })
+                    }}
+                    options={parameterControls.moderation.options ?? []}
+                    disabled={moderationDisabled}
+                    className={moderationDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
+                  />
+                </div>
+              </HintBox>
+            )}
+            {more.safetyTolerance && (
+              <HintBox hint={safetyToleranceHintText} focusable={safetyToleranceDisabled} clickToShow={safetyToleranceDisabled} className={ROW_CLASS}>
+                {(onOpenChange) => (
+                  <>
+                    <span className={ROW_LABEL_CLASS}>{t('common.safetyTolerance')}</span>
+                    <div className="w-28">
+                      <Select
+                        value={safetyToleranceDisabled ? '4' : safetyToleranceValue}
+                        onChange={(val) => {
+                          if (!safetyToleranceDisabled) setParams({ safety_tolerance: val as TaskParams['safety_tolerance'] })
+                        }}
+                        onOpenChange={onOpenChange}
+                        options={parameterControls.safety_tolerance.options ?? []}
+                        disabled={safetyToleranceDisabled}
+                        className={safetyToleranceDisabled ? CONTROL_DISABLED_CLASS : SELECT_CLASS}
+                      />
+                    </div>
+                  </>
+                )}
+              </HintBox>
+            )}
+          </ParamPopoverChip>
+        )}
+      </ParamPopoverChip>
       {showBatch && (
         <ParamPopoverChip label={t('inputParamsPanel.batch')} summary={batchSummary} active={batchEnabled || Boolean(batchProgress)} className="sm:shrink-0">
           <div className={ROW_CLASS}>
