@@ -462,4 +462,21 @@ describe('编辑历史', () => {
     })
     expect(bodyTextCount()).toBe(0)
   })
+
+  it('点击编辑历史入口打开弹窗时自动收起底层气泡', async () => {
+    const el = await mountDetail('leaf')
+    const entryButton = el.querySelector<HTMLButtonElement>('button[aria-label="编辑历史"]')!
+    const statsEl = entryButton.querySelector<HTMLElement>('.truncate')!
+    Object.defineProperty(statsEl, 'scrollWidth', { value: 240, configurable: true })
+    Object.defineProperty(statsEl, 'clientWidth', { value: 120, configurable: true })
+
+    await act(async () => {
+      statsEl.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(document.body.querySelector('.fixed.pointer-events-none')).not.toBeNull()
+
+    await click(entryButton)
+    expect(el.querySelector('.max-w-5xl')).not.toBeNull()
+    expect(document.body.querySelector('.fixed.pointer-events-none')).toBeNull()
+  })
 })

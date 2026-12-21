@@ -14,6 +14,7 @@ import { getImageComments, getTaskPromptText, replaceImageMentionsForApi } from 
 import { getImageEditTree } from '../lib/imageEditTree'
 import { isPrivacyHiddenTask } from '../lib/privacyMode'
 import { isTauri } from '../lib/platform'
+import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { CloseIcon, CopyIcon, EditIcon, FavoriteIcon, InfoCircleIcon, TrashIcon } from './icons'
 import { TooltipButton } from './TooltipButton'
 import ViewportTooltip from './ViewportTooltip'
@@ -380,7 +381,7 @@ export default function DetailModal() {
                 </div>
               )}
 
-              {editTree && <ImageEditTreeEntry tree={editTree} onOpen={() => setShowEditTreeModal(true)} />}
+              {editTree && <ImageEditTreeEntry tree={editTree} onOpen={() => { dismissAllTooltips(); setShowEditTreeModal(true) }} />}
 
               <TaskParamSummary task={task} slot={currentOutputSlot} imageSize={images.imageSize} isAgentTask={isAgentTask} />
 

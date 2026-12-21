@@ -99,9 +99,19 @@ export default function ViewportTooltip({ visible, children, className = '', onD
       const anchorCenter = anchorRect.left + anchorRect.width / 2
       const maxLeft = Math.max(margin, window.innerWidth - tooltipRect.width - margin)
       const left = Math.min(Math.max(anchorCenter - tooltipRect.width / 2, margin), maxLeft)
-      const aboveTop = anchorRect.top - tooltipRect.height - gap
-      const placement = aboveTop >= margin + TITLEBAR_HEIGHT ? 'top' : 'bottom'
-      const top = placement === 'top' ? aboveTop : anchorRect.bottom + gap
+      const minTop = margin + TITLEBAR_HEIGHT
+      const spaceAbove = anchorRect.top - gap - minTop
+      const spaceBelow = window.innerHeight - margin - anchorRect.bottom - gap
+      const placement = tooltipRect.height <= spaceAbove
+        ? 'top'
+        : tooltipRect.height <= spaceBelow
+          ? 'bottom'
+          : spaceAbove >= spaceBelow ? 'top' : 'bottom'
+      const rawTop = placement === 'top'
+        ? anchorRect.top - tooltipRect.height - gap
+        : anchorRect.bottom + gap
+      const maxTop = Math.max(minTop, window.innerHeight - margin - tooltipRect.height)
+      const top = Math.min(Math.max(rawTop, minTop), maxTop)
 
       setPosition({
         left,

@@ -2,7 +2,7 @@ import { useEffect, useRef, type TouchEvent as ReactTouchEvent } from 'react'
 import { useTooltip } from '../hooks/useTooltip'
 import ViewportTooltip from './ViewportTooltip'
 
-const DEFAULT_TOOLTIP_CLASS = 'max-w-[min(24rem,calc(100vw-1.5rem))] whitespace-pre-wrap break-words'
+const DEFAULT_TOOLTIP_CLASS = 'max-w-[min(24rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-2rem)] overflow-hidden whitespace-pre-wrap break-words'
 
 interface TruncatedTextProps {
   text: string
@@ -45,6 +45,7 @@ export default function TruncatedText({
       showIfTruncated()
     },
     onFocus: showIfTruncated,
+    onClick: tooltip.dismiss,
     onTouchStart: (e: ReactTouchEvent) => {
       lastTouchAtRef.current = Date.now()
       if (!isTruncated()) return

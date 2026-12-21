@@ -317,11 +317,11 @@ export default function ImageEditTreeModal({ tree, onClose }: ImageEditTreeModal
           </button>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain md:flex-row md:overflow-hidden">
           {/* 预览：移动端固定在树上方，桌面端位于左栏 */}
           <div className="flex shrink-0 flex-col border-b border-line md:w-[54%] md:border-b-0 md:border-r">
             <TaskImageStage
-              className="h-48 sm:h-56 md:h-auto md:min-h-0 md:flex-1"
+              className="h-48 max-h-[40dvh] sm:h-56 md:h-auto md:max-h-none md:min-h-0 md:flex-1"
               src={stageSrc}
               imageId={selectedImageId}
               ratio={dims.id === selectedImageId ? dims.ratio : ''}
@@ -337,21 +337,23 @@ export default function ImageEditTreeModal({ tree, onClose }: ImageEditTreeModal
 
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-t border-line px-3 py-2.5 md:px-4 md:py-3.5">
               <TruncatedText as="p" text={getNodePrompt(selectedNode)} className="col-span-2 line-clamp-2 text-sm leading-5 text-fg-body" />
-              <div className="flex min-w-0 items-center gap-1.5 text-xs text-fg-faint">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-faint sm:flex-nowrap">
                 {selectedTask ? (
                   <>
-                    <span className="shrink-0 tabular-nums">{formatShortTime(selectedTask.createdAt, language)}</span>
-                    {selectedTask.apiModel && (
-                      <>
-                        <span aria-hidden>·</span>
-                        <TruncatedText text={selectedTask.apiModel} className="min-w-0 truncate" />
-                      </>
-                    )}
+                    <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                      <span className="shrink-0 tabular-nums">{formatShortTime(selectedTask.createdAt, language)}</span>
+                      {selectedTask.apiModel && (
+                        <>
+                          <span aria-hidden>·</span>
+                          <TruncatedText text={selectedTask.apiModel} className="min-w-0 truncate" />
+                        </>
+                      )}
+                    </span>
                     {references.length > 0 && (
                       <button
                         type="button"
                         onClick={() => setLightboxImageId(references[0], references)}
-                        className="ml-0.5 flex shrink-0 items-center gap-1 rounded-md bg-fill py-0.5 pl-0.5 pr-1.5 text-fg-muted transition hover:bg-fill-hover"
+                        className="flex shrink-0 items-center gap-1 rounded-md bg-fill py-0.5 pl-0.5 pr-1.5 text-fg-muted transition hover:bg-fill-hover sm:ml-0.5"
                       >
                         <Thumb imageId={references[0]} className="h-4 w-4 rounded-sm" />
                         {t('imageEditTree.extraReferences', { count: references.length })}
@@ -377,7 +379,7 @@ export default function ImageEditTreeModal({ tree, onClose }: ImageEditTreeModal
             </div>
           </div>
 
-          <div ref={treeScrollRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain scroll-smooth p-3 md:w-[46%] md:p-4">
+          <div ref={treeScrollRef} className="min-h-[12rem] min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain scroll-smooth p-3 md:min-h-0 md:w-[46%] md:p-4">
             {renderCard(tree.root)}
             {renderChildren(tree.root, 1)}
           </div>

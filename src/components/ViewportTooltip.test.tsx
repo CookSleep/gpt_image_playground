@@ -195,13 +195,66 @@ describe('ViewportTooltip', () => {
       textEl.click()
     })
     expect(onCardClick).toHaveBeenCalledTimes(1)
+    expect(getTip()?.textContent).toBe('这是一段会被截断的长文本')
+
+    // 再次点击/轻触文本自身应收起气泡，并正常触发父级卡片点击
+    act(() => {
+      textEl.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true }))
+      vi.advanceTimersByTime(100)
+      textEl.dispatchEvent(new Event('touchend', { bubbles: true, cancelable: true }))
+      textEl.click()
+    })
+    expect(getTip()).toBeNull()
+    expect(onCardClick).toHaveBeenCalledTimes(2)
 
     // 文本变化时自动收起已有气泡
+    act(() => { textEl.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true })) })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(getTip()?.textContent).toBe('这是一段会被截断的长文本')
     act(() => root.render(
       <div role="button" onClick={onCardClick}>
         <TruncatedText text="更新后的新文本" className="truncate" />
       </div>,
     ))
     expect(getTip()).toBeNull()
+  })
+
+  it('上下空间均不足时选择空间更大的一侧并将顶部位置钳制在视口内', () => {
+    vi.stubGlobal('innerWidth', 1280)
+    vi.stubGlobal('innerHeight', 720)
+    const originalElementFromPoint = document.elementFromPoint
+
+    try {
+      act(() => root.render(
+        <div className="anchor">
+          <ViewportTooltip visible>超长提示词气泡内容</ViewportTooltip>
+        </div>,
+      ))
+      const anchor = container.querySelector<HTMLDivElement>('.anchor')!
+      const tip = document.body.querySelector<HTMLDivElement>('.fixed.pointer-events-none')!
+      const makeRect = (left: number, top: number, width: number, height: number): DOMRect => ({
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+        width,
+        height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      })
+
+      anchor.getClientRects = () => [makeRect(100, 580, 200, 40)] as unknown as DOMRectList
+      anchor.getBoundingClientRect = () => makeRect(100, 580, 200, 40)
+      tip.getBoundingClientRect = () => makeRect(0, 0, 380, 600)
+      document.elementFromPoint = vi.fn(() => anchor)
+
+      act(() => { window.dispatchEvent(new Event('resize')) })
+      expect(tip.style.visibility).toBe('visible')
+      expect(tip.style.top).toBe('8px')
+      expect(tip.querySelector('.top-full')).not.toBeNull()
+    } finally {
+      document.elementFromPoint = originalElementFromPoint
+    }
   })
 })
