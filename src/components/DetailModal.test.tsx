@@ -435,4 +435,31 @@ describe('编辑历史', () => {
     expect(useStore.getState().detailTaskImageIndex).toBe(1)
     expect(el.querySelector('.max-w-5xl')).toBeNull()
   })
+
+  it('仅在文本实际截断时悬停显示气泡提示', async () => {
+    const el = await mountDetail('leaf')
+    await click(el.querySelector('button[aria-label="编辑历史"]')!)
+    const modal = el.querySelector('.max-w-5xl')!
+    const promptEl = modal.querySelector('p')!
+    const bodyTextCount = () => [...document.body.querySelectorAll('div.fixed')].filter((n) => n.textContent === 'leaf prompt').length
+
+    // 未截断时不弹出气泡
+    await act(async () => {
+      promptEl.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(bodyTextCount()).toBe(0)
+
+    // 模拟纵向截断后悬停弹出完整内容气泡
+    Object.defineProperty(promptEl, 'scrollHeight', { value: 80, configurable: true })
+    Object.defineProperty(promptEl, 'clientHeight', { value: 40, configurable: true })
+    await act(async () => {
+      promptEl.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    expect(bodyTextCount()).toBe(1)
+
+    await act(async () => {
+      promptEl.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+    })
+    expect(bodyTextCount()).toBe(0)
+  })
 })
