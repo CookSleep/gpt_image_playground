@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { ImageEditNode, ImageEditTree } from '../../lib/imageEditTree'
 import { useDialogLayer } from '../../hooks/useDialogLayer'
-import { useTooltip } from '../../hooks/useTooltip'
 import { getImageEditAncestorIds } from '../../lib/imageEditTree'
 import { ensureImageCached, ensureImageDimensionsCached, ensureImageThumbnailCached, getCachedImage, subscribeImageThumbnail } from '../../lib/imageCache'
 import { getTaskPromptText } from '../../lib/promptImageMentions'
@@ -10,7 +9,7 @@ import { formatImageRatio } from '../../lib/size'
 import { getTaskOutputSlots } from '../../lib/taskState'
 import { useStore } from '../../store'
 import { ChevronRightIcon, CloseIcon, GitBranchIcon } from '../icons'
-import ViewportTooltip from '../ViewportTooltip'
+import TruncatedText from '../TruncatedText'
 import { TaskImageStage } from './TaskMediaViewer'
 import { t, useLanguage } from '../../lib/i18n'
 
@@ -38,51 +37,6 @@ function Thumb({ imageId, className }: { imageId: string; className: string }) {
   const src = useThumbnailSrc(imageId)
   if (src) return <img src={src} data-image-id={imageId} alt="" draggable={false} className={`${className} object-cover`} />
   return <span className={`${className} block bg-fill`} />
-}
-
-/** 仅在文本发生横向或纵向截断时展示气泡，避免未截断内容弹出多余提示 */
-function TruncatedText({ text, as = 'span', className }: { text: string; as?: 'p' | 'span'; className: string }) {
-  const ref = useRef<HTMLParagraphElement & HTMLSpanElement>(null)
-  const lastTouchAtRef = useRef(0)
-  const tooltip = useTooltip()
-
-  useEffect(() => {
-    tooltip.dismiss()
-  }, [text, tooltip.dismiss])
-
-  const isTruncated = () => {
-    const el = ref.current
-    return Boolean(el && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1))
-  }
-
-  const showIfTruncated = () => {
-    if (isTruncated()) tooltip.show()
-  }
-
-  const handlers = {
-    ...tooltip.handlers,
-    onMouseEnter: () => {
-      // 忽略触屏轻点后浏览器补发的兼容 mouseenter，移动端仅靠长按展开气泡
-      if (Date.now() - lastTouchAtRef.current < 800) return
-      showIfTruncated()
-    },
-    onFocus: showIfTruncated,
-    onTouchStart: (e: ReactTouchEvent) => {
-      lastTouchAtRef.current = Date.now()
-      if (!isTruncated()) return
-      tooltip.handlers.onTouchStart(e)
-    },
-  }
-
-  const Tag = as
-  return (
-    <Tag ref={ref} className={className} {...handlers}>
-      {text}
-      <ViewportTooltip {...tooltip.tooltipProps} className="max-w-[min(24rem,calc(100vw-1.5rem))] whitespace-pre-wrap break-words">
-        {text}
-      </ViewportTooltip>
-    </Tag>
-  )
 }
 
 function formatTreeStats(tree: ImageEditTree) {

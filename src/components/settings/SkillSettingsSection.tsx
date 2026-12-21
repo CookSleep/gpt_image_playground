@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { useTooltip } from '../../hooks/useTooltip'
 import type { SkillInfo, SkillTarget } from '../../types'
 import { getSkillInfo, installSkill, openSkillDir, removeSkill } from '../../lib/tauriSkill'
 import { useStore } from '../../store'
 import { CheckIcon, ClaudeCodeIcon, CodexIcon, FolderIcon } from '../icons'
-import ViewportTooltip from '../ViewportTooltip'
+import TruncatedText from '../TruncatedText'
 import { t, useLanguage } from '../../lib/i18n'
 
 export function getSkillLabel(target: SkillTarget) {
@@ -21,19 +20,18 @@ const SMALL_BUTTON = 'rounded-lg raised px-3 py-1.5 text-xs font-medium text-fg-
 
 /** 卡片中的一行：图标、名称、下方的路径或状态说明，右侧为操作；手机宽度下操作移到文字下方 */
 function Row({ icon, title, path, note, warn, children }: { icon: ReactNode; title: string; path?: string; note?: string; warn?: boolean; children: ReactNode }) {
-  const tooltip = useTooltip()
   return (
     <div className="flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 max-sm:flex-wrap max-sm:gap-y-2">
       <span className={ICON_TILE}>{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm text-fg">{title}</span>
         {path && (
-          <span data-selectable-text className={`${SUBTITLE} truncate max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]`} {...tooltip.handlers}>
-            {path}
-            <ViewportTooltip {...tooltip.tooltipProps} className="max-w-sm break-all">
-              {path}
-            </ViewportTooltip>
-          </span>
+          <TruncatedText
+            text={path}
+            selectable
+            className={`${SUBTITLE} truncate max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]`}
+            tooltipClassName="max-w-sm break-all"
+          />
         )}
         {note && <span className={warn ? SUBTITLE_WARN : SUBTITLE}>{note}</span>}
       </span>

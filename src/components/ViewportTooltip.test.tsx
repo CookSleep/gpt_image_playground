@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ViewportTooltip from './ViewportTooltip'
 import { TooltipButton } from './TooltipButton'
+import TruncatedText from './TruncatedText'
 import Select from './Select'
 
 describe('ViewportTooltip', () => {
@@ -148,5 +149,59 @@ describe('ViewportTooltip', () => {
       optionB.click()
     })
     expect(onChange).toHaveBeenCalledExactlyOnceWith('b')
+  })
+
+  it('TruncatedText 仅在文本截断时响应悬停与长按，轻点不因兼容 mouseenter 误弹气泡', () => {
+    vi.useFakeTimers()
+    const onCardClick = vi.fn()
+    act(() => root.render(
+      <div role="button" onClick={onCardClick}>
+        <TruncatedText text="这是一段会被截断的长文本" className="truncate" />
+      </div>,
+    ))
+    const textEl = container.querySelector<HTMLElement>('.truncate')!
+    const getTip = () => document.body.querySelector<HTMLDivElement>('.fixed.pointer-events-none')
+
+    // 未截断时不弹气泡
+    act(() => { textEl.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(getTip()).toBeNull()
+
+    // 模拟横向截断后，桌面悬停弹出气泡、移出关闭
+    Object.defineProperty(textEl, 'scrollWidth', { value: 200, configurable: true })
+    Object.defineProperty(textEl, 'clientWidth', { value: 100, configurable: true })
+    act(() => { textEl.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(getTip()?.textContent).toBe('这是一段会被截断的长文本')
+    act(() => { textEl.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })) })
+    expect(getTip()).toBeNull()
+
+    // 触屏轻点后补发的兼容 mouseenter 不弹气泡，仍触发卡片点击
+    act(() => {
+      textEl.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true }))
+      vi.advanceTimersByTime(100)
+      textEl.dispatchEvent(new Event('touchend', { bubbles: true, cancelable: true }))
+      textEl.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      textEl.click()
+    })
+    expect(getTip()).toBeNull()
+    expect(onCardClick).toHaveBeenCalledTimes(1)
+
+    // 触屏长按 500ms 弹出气泡，且拦截随后的兼容点击
+    act(() => { textEl.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true })) })
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(getTip()?.textContent).toBe('这是一段会被截断的长文本')
+    act(() => {
+      textEl.dispatchEvent(new Event('touchend', { bubbles: true, cancelable: false }))
+      vi.advanceTimersByTime(50)
+      textEl.click()
+    })
+    expect(onCardClick).toHaveBeenCalledTimes(1)
+
+    // 文本变化时自动收起已有气泡
+    act(() => root.render(
+      <div role="button" onClick={onCardClick}>
+        <TruncatedText text="更新后的新文本" className="truncate" />
+      </div>,
+    ))
+    expect(getTip()).toBeNull()
   })
 })
