@@ -1,29 +1,35 @@
-## v0.10.3（2026-12-17）
+## v0.10.4（2026-12-21）
 
 ### 新增
 
-- Seedream 5.5 放开总像素上限至 8,294,400（1:1 最高 2880×2880，16:9 最高 3840×2160），并在尺寸选择中新增 4K 快捷档位；选择具体比例时按对应像素宽高发送，自动比例模式下因上游接口不支持 4K 档位而置灰提示，切回自动比例时自动回退至 2K。
-- 「sub2api（异步）」新增支持 Grok 图像模型（如 Grok Imagine Image 2.0），文生图与参考图编辑均通过异步 JSON 接口提交，支持比例、分辨率与质量参数，默认以 JPEG 输出，并在开启本地透明背景时自动读取原图后输出 PNG。
-- 网页版新增 `/en/` 英文静态入口，并补全中英文页面的 SEO 元数据、社交分享预览图、`robots.txt` 与站点地图；语言设为自动时，访问 `/en/` 默认以英文界面加载。
+- 任务详情页新增图片编辑历史树与独立预览弹窗（PR #187）。
+  - 已完成任务的图片存在上游编辑来源或下游衍生编辑（包含有后续编辑的源图）时，在任务详情中展示「编辑历史」入口并统计版本与分支数量，隐私模式下自动过滤隐藏任务。
+  - 点击入口打开独立弹窗，桌面端采用左览右树布局、移动端采用上览下树布局，以圆角层级连线树展示完整修改链路并高亮当前预览路径；同一批量任务的多张输出图横向合并在同一个节点卡片内。
+  - 弹窗内点选任意节点或批量缩略图仅切换当前预览，避免误触跳转；预览区复用任务详情的图片舞台，支持比例与尺寸角标、多图翻页双向联动、下载单图与下载全部、点击开灯箱及右键菜单，确认后可一键跳转到对应任务详情与输出位置。
+- 「设置 → 习惯配置」新增「在输入框模型列表中显示全部配置」开关（PR #188）。
+  - 开启后，首页输入框的模型列表会直接显示所有 API 配置及其模型，无需在各配置中逐一勾选展示；该偏好同步支持备份导入、云同步以及桌面客户端 CLI 与内置 Skill。
+  - 同步优化首页模型下拉列表的键盘交互，按 `Escape` 关闭或选定模型后会自动将焦点归还触发按钮。
 
-### 修复
+### 贡献
 
-- 修复触屏设备上轻点尺寸弹窗中的禁用按钮时，提示气泡容易立即消失且关闭后状态未重置的问题。
-- 修复 Seedream 模式下通过 CLI 仅修改 `aspect_ratio` 时未同步更新已保存 `size` 的问题。
-- 修复获取模型列表时未按当前环境代理状态与供应商代理能力统一判断，导致部分配置下误走或绕过 `/api-proxy/` 代理的问题。
+- @volker-fr 通过 PR #187 贡献了图片编辑历史树功能的基础实现，特此感谢。
+- @volker-fr 通过 PR #188 贡献了首页输入框模型列表快速切换全部配置的方案，特此感谢。
 
 ---
 
-## v0.10.3 (2026-12-17)
+## v0.10.4 (2026-12-21)
 
 ### Added
 
-- Raised the Seedream 5.5 total pixel limit to 8,294,400 (up to 2880×2880 at 1:1 and 3840×2160 at 16:9) and added a 4K resolution tier in the size picker; selecting a specific aspect ratio sends the computed pixel dimensions, while auto aspect ratio disables 4K with a tooltip and falls back to 2K when switching back.
-- Added Grok image model support (such as Grok Imagine Image 2.0) to “sub2api (async)”, submitting both generation and reference-image edits via async JSON requests with aspect ratio, resolution, and quality parameters, outputting JPEG by default and decoding the source image before saving PNG when local transparent background is enabled.
-- Added a dedicated `/en/` English web entry point along with bilingual SEO metadata, social preview images, `robots.txt`, and a sitemap; when language is set to auto, visiting `/en/` loads the interface in English by default.
+- Added an image edit history tree and dedicated preview modal to task details (PR #187).
+  - When a completed image has upstream edits or downstream derived edits (including source images with follow-up edits), task details display an “Edit history” entry summarizing version and branch counts while respecting privacy mode filtering.
+  - Opening the entry launches a standalone modal (split preview and tree on desktop, stacked preview and vertical tree on mobile) that renders the full edit lineage with rounded branch connectors, highlights the active preview path, and groups multi-output batch results horizontally within a single node card.
+  - Selecting any node or batch thumbnail switches the preview in place without accidental navigation; the preview pane shares the task detail image stage with aspect ratio and size badges, synced multi-image pagination, single and batch download buttons, click-to-lightbox, and context menu support, plus a button to jump directly to the corresponding task details and output slot.
+- Added a “Show all configurations in the model picker” toggle in “Settings → Preferences” (PR #188).
+  - When enabled, the home screen model picker lists all API configurations and their models without having to opt in each configuration individually; the preference also works with backups, cloud sync, desktop CLI settings, and bundled Skills.
+  - Improved keyboard handling in the home screen model picker so pressing `Escape` or selecting a model returns focus cleanly to the trigger button.
 
-### Fixed
+### Contributors
 
-- Fixed an issue on touch devices where tapping a disabled button in the size picker could dismiss its tooltip immediately or fail to reset tooltip state after closing.
-- Fixed an issue where updating only `aspect_ratio` for Seedream via the CLI did not sync the saved `size` parameter.
-- Fixed an issue where fetching model lists did not consistently respect environment proxy availability, locked proxy settings, or provider proxy support, which could misroute or bypass `/api-proxy/`.
+- Thanks to @volker-fr for contributing the initial image edit tree implementation in PR #187.
+- Thanks to @volker-fr for contributing the proposal to switch across all configurations from the home model picker in PR #188.
