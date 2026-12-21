@@ -203,7 +203,7 @@
     "responsesModelsDescription": "Enter a text model to call the image tool, for example <code>{{defaultModel}}</code>.",
     "separateMultipleModelsWithCommasSwitchBetween": " Separate multiple models with commas. Switch between them in the home screen model picker. ",
     "showApiKey": "Show API key",
-    "showThisConfigurationAndItsModelsIn": "Include this configuration and its models when the home screen model picker is set to show pinned configurations.",
+    "showThisConfigurationAndItsModelsIn": "Show this configuration and its models in the home screen model picker so you can switch directly. If “Show all configurations in the model picker” is enabled in “Settings → Preferences”, all configurations are shown.",
     "streamIntermediateImagePreviewsDuringGenerationGateway": "Stream intermediate image previews during generation. Gateway support varies.",
     "streamPartialImagesDescription": "Sets the <code>partial_images</code> parameter (0–3). Use 2 or 3 to help prevent timeouts on long requests. Each preview may incur a small charge. Setting 0 requests no previews and idle connections may time out.",
     "streamResponsesWhereSupportedByTheProvider": "Stream responses where supported by the provider or gateway. With the OpenAI Images API, request previews to keep the connection open. Multiple images generate as concurrent single-image requests. GIF streams status and results only through Responses API. SVG doesn’t stream.",
@@ -558,7 +558,7 @@
     "separator3": ", ",
     "setAsDefaultCollection": "Set as default collection",
     "settings": "Settings",
-    "showInTheModelPicker": "Pin in the model picker",
+    "showInTheModelPicker": "Show in the model picker",
     "size": "Size",
     "sketchBoard": "Sketch board",
     "skill": "Skill",
@@ -818,6 +818,8 @@
     "sendBrowserNotificationsWhenGalleryGenerationOr": "Send browser notifications when Gallery generation or an Agent reply finishes. Your browser may ask for permission or block them.",
     "sendButton": "Send button",
     "sendSystemNotificationsWhenGalleryGenerationOr": "Send system notifications when Gallery generation or an Agent reply finishes. If they don’t appear, check this app’s Windows notification settings.",
+    "showAllProfilesInModelList": "Show all configurations in the model picker",
+    "showAllProfilesInModelListDescription": "Show all API configurations and their models in the home screen model picker without enabling each one individually.",
     "showBatchInTheHomeScreenSettings": "Show Batch in the home screen settings. Separate prompts with two blank lines and run them in a queue or in parallel.",
     "showRetryOnSuccessfulTasks": "Show Retry on successful tasks",
     "showTaskNavigationBar": "Show task switcher bar",
@@ -1226,9 +1228,8 @@
     "theseModelsAreUnsupportedInTheCurrent": "These models are unsupported in the current configuration. Remove them before saving."
   },
   "modelPicker": {
-    "model": "Model {{value}}",
-    "showAllProfiles": "Show all configurations",
-    "showPinnedProfiles": "Show pinned configurations"
+    "addOtherProfilesToThisListIn": "Add other configurations to this list in Settings",
+    "model": "Model {{value}}"
   },
   "numberParamInput": {
     "maximumImageCount": "Maximum image count: {{max}}",

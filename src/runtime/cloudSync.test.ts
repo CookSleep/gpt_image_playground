@@ -457,23 +457,23 @@ describe('cloudSync end-to-end incremental sync', () => {
     expect(mockDb.syncState).toBeNull()
   })
 
-  it('旧设备升级后补齐默认偏好，不覆盖另一端已同步的语言和主题', async () => {
+  it('旧设备升级后补齐默认偏好，不覆盖另一端已同步的偏好', async () => {
     const remote = createMemoryStorage()
     const config = { ...TEST_SYNC_CONFIG, syncTasks: false, syncSettings: true }
     const sync = () => syncCloudData({ reason: 'manual', configOverride: config, storageOverride: remote })
     await sync()
 
-    // 两台设备的旧基线均未记录字段清单，云端偏好也缺少两个字段。
+    // 两台设备的旧基线均未记录字段清单，云端偏好也缺少新字段。
     const path = (await remote.list('settings/deltas'))[0]
     const delta = gunzipJson<SyncDeltaFile>(remote.files.get(path)!)
     const prefs = delta.changes.settingsPrefs!
-    const { language, showTaskNavigationBar, ...legacy } = prefs.value!
+    const { language, showTaskNavigationBar, showAllProfilesInModelList, ...legacy } = prefs.value!
     remote.files.set(path, gzipJson({ ...delta, changes: { ...delta.changes, settingsPrefs: { ...prefs, value: legacy } } }))
     const state = await loadLocalSyncState()
     state.baseline.settingsPrefs = { hlc: prefs.hlc, hash: hashEntity(legacy) }
     await saveLocalSyncState(state)
 
-    const changed = { language: 'en', colorMode: 'dark', showTaskNavigationBar: false } as const
+    const changed = { language: 'en', colorMode: 'dark', showTaskNavigationBar: false, showAllProfilesInModelList: true } as const
     useStore.setState({ settings: { ...DEFAULT_SETTINGS, ...changed } })
     await sync()
     const deviceA = mockDb.syncState

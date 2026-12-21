@@ -230,6 +230,7 @@ export interface AppSettings {
   monoFont: FontMode
   /** monoFont 为 custom 时使用的本机字体名称 */
   monoFontName: string
+  showAllProfilesInModelList: boolean
   /** 偏好设置：是否在首页提供多提示词批量提交 */
   showBatchPrompt: boolean
   /** 多提示词批量提交，提示词之间空两行分隔 */

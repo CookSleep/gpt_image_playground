@@ -199,7 +199,7 @@
     "responsesModelsDescription": "填写用于调用图像工具的文本模型，例如 <code>{{defaultModel}}</code>。",
     "separateMultipleModelsWithCommasSwitchBetween": "多个模型以逗号分隔，可在首页的模型参数中切换。",
     "showApiKey": "显示 API Key",
-    "showThisConfigurationAndItsModelsIn": "开启后，首页输入框的模型列表在仅显示常用配置时，也会显示此配置及其模型。",
+    "showThisConfigurationAndItsModelsIn": "开启后，此配置及其模型会出现在首页输入框的模型列表中，可直接切换模型和配置。若已在「设置 → 习惯配置」中开启显示全部配置，则所有配置都会显示。",
     "streamIntermediateImagePreviewsDuringGenerationGateway": "开启后请求以流式传输。生图时可流式预览中间图像，并非所有网关都支持此功能。",
     "streamPartialImagesDescription": "设置 <code>partial_images</code> 参数（0-3）。建议设为 2 或 3 以避免长时间生成时连接超时断开。实际返回的每张中间图像会产生少量额外计费。设为 0 时不请求中间步骤图像，连接可能因无数据传输而被断开。",
     "streamResponsesWhereSupportedByTheProvider": "开启后请求以流式传输。并非所有服务商和网关都支持此功能。OpenAI Images API 需要配合请求中间步骤图像来维持连接，且数量大于 1 时会将多图生成拆分为并发单图；GIF 仅在 Responses API 下流式返回任务状态和最终结果，不请求中间图；SVG 不启用流式。",
@@ -548,7 +548,7 @@
     "separator3": "，",
     "setAsDefaultCollection": "设为默认收藏夹",
     "settings": "设置",
-    "showInTheModelPicker": "设为输入框模型列表的常用配置",
+    "showInTheModelPicker": "在输入框模型列表中展示",
     "size": "尺寸",
     "sketchBoard": "画板",
     "skill": "Skill",
@@ -798,6 +798,8 @@
     "sendBrowserNotificationsWhenGalleryGenerationOr": "开启后，画廊模式图像生成和 Agent 模式回复结束时（无论成功或失败）都会发送浏览器系统通知。浏览器可能会请求通知权限或默认拒绝，请查看相关提示。",
     "sendButton": "发送按钮",
     "sendSystemNotificationsWhenGalleryGenerationOr": "开启后，画廊模式图像生成和 Agent 模式回复结束时（无论成功或失败）都会发送系统通知。如果没有收到通知，请检查 Windows 设置中本应用的通知开关。",
+    "showAllProfilesInModelList": "在输入框模型列表中显示全部配置",
+    "showAllProfilesInModelListDescription": "开启后，首页输入框的模型列表会显示所有 API 配置及其模型，无需在各配置中单独开启。",
     "showBatchInTheHomeScreenSettings": "开启后，首页参数栏会显示“批量”选项，可将空两行分隔的多条提示词一次提交，支持排队或并发执行。",
     "showRetryOnSuccessfulTasks": "成功任务仍然展示重试按钮",
     "showTaskNavigationBar": "详情与全屏显示跨任务切换条",
@@ -1198,9 +1200,8 @@
     "theseModelsAreUnsupportedInTheCurrent": "以下模型在当前配置下不受支持，无法直接保存。"
   },
   "modelPicker": {
-    "model": "模型 {{value}}",
-    "showAllProfiles": "显示全部配置",
-    "showPinnedProfiles": "仅显示常用配置"
+    "addOtherProfilesToThisListIn": "在设置中把其他配置加入此列表",
+    "model": "模型 {{value}}"
   },
   "numberParamInput": {
     "maximumImageCount": "最大请求数量为 {{max}}",

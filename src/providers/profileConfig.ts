@@ -473,21 +473,21 @@ export interface ApiProfileModelGroup {
 }
 
 /**
- * 实际使用的配置排在最前；允许跨配置选择时，按原有顺序追加可见或全部配置。
+ * 当前配置排在最前，允许跨配置选择时按原顺序追加全部或勾选的配置。
  * 模型列表从保存的配置读取，解析后的运行时配置只包含当前选中的模型。
  */
 export function getApiProfileModelGroups(
   settings: Partial<AppSettings> | unknown,
   activeProfileId?: string,
   canSwitchProfile = true,
-  { includeHiddenProfiles = false }: { includeHiddenProfiles?: boolean } = {},
 ): ApiProfileModelGroup[] {
   const normalized = normalizeProfileCollection(settings)
   const currentId = activeProfileId ?? normalized.activeProfileId
   const presetOnly = isPresetConfigOnlyEnabled()
+  const showAllProfiles = isRecord(settings) && settings.showAllProfilesInModelList === true
   const groups = normalized.profiles
     .filter((profile) => !presetOnly || isPresetProfile(profile.id))
-    .filter((profile) => profile.id === currentId || (canSwitchProfile && (profile.showInModelList || includeHiddenProfiles)))
+    .filter((profile) => profile.id === currentId || (canSwitchProfile && (showAllProfiles || profile.showInModelList)))
     .map((profile) => {
       const nameKey = getApiProfileNameKey(profile)
       return {

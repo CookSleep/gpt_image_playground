@@ -120,7 +120,7 @@ Supports text-to-image, reference-image editing, canvas annotations, mask editin
 
 ## ✨ Features
 
-- **Multi-model & multi-provider**: Supports GPT Image, Gemini (Nano Banana), Grok, Seedream, and other mainstream image models. Save multiple API profiles and search their model catalogs directly in the composer. Unsupported legacy models are flagged.
+- **Multi-model & multi-provider**: Supports GPT Image, Gemini (Nano Banana), Grok, Seedream, and other mainstream image models. Save multiple API profiles, quickly search and switch models, and get automatic warnings for unsupported legacy models.
 - **Connect nonstandard APIs**: Configure request mappings and response extraction through [Custom Providers](#custom-provider-config) without touching code—or have an external LLM generate the configuration from API documentation.
 - **From generation to refinement**: Supports multiple reference images, local masks, drawing canvas, and comment annotations. Feed generated results directly into the next edit pass, and produce transparent backgrounds, SVGs, or GIFs where supported by the model.
 - **Batch generation & live preview**: Generate multiple images per prompt or submit multiple prompts in batch with queued or concurrent execution. Includes streaming previews, live progress tracking, and failed-task retry.
@@ -478,7 +478,7 @@ Fields for each item in `profiles`:
 | `id` | For in-place updates | Profile identifier; see notes below. |
 | `isDefault` | No | Set `true` on one profile when providing multiple presets so new users select it automatically. Omit for a single profile. |
 | `description` | No | Profile description (supports Markdown), shown in the info card below **Current configuration**. |
-| `showInModelList` | No | Pin this profile and its models in the composer (default `false`). The picker shows all profiles by default and always includes the active profile. |
+| `showInModelList` | No | Show this profile and its models in the prompt input's model list (default `false`). The active profile's models are always shown. |
 | `name` | Yes | Profile display name. |
 | `provider` | Yes | `"openai"` (OpenAI-compatible), `"google"` (Google), `"xai"` (xAI), `"bytedance"` (ByteDance), `"new-api"` (New API; recommended for New API channels), `"sb2api-async"` (sub2api async, supports OpenAI and Grok groups), `"fal"` (fal.ai), or a custom provider ID from `customProviders`. |
 | `baseUrl` | Yes | API base URL (see trailing `/` rules below); may be omitted for fal.ai. |
@@ -652,7 +652,7 @@ A single built-in provider profile can be shared via URL query parameters. For c
 |------|------|------|
 | `profileId` | Target profile ID; updates an existing profile with the same ID in place | `?profileId=my-service` |
 | `provider` | Built-in provider ID: `openai`, `google`, `xai`, `bytedance`, `new-api`, `sb2api-async`, or `fal` (default `openai`) | `?provider=new-api` |
-| `showInModelList` | Pin this profile and its models in the composer (default `false`) | `?showInModelList=true` |
+| `showInModelList` | Show this profile and its models in the input model list (default `false`) | `?showInModelList=true` |
 | `profileName` | Profile name | `?profileName=MyConfig` |
 | `apiUrl` | API Base URL | `?apiUrl=https://api.example.com/v1` |
 | `apiKey` | API Key | `?apiKey=sk-xxxx` |

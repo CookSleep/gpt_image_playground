@@ -170,7 +170,7 @@ describe('syncModel', () => {
 
   it('首次升级时修改新增偏好，或将已同步的偏好改回默认值，都生成本机变更', () => {
     const prefs = extractSyncSettingsPreferences(DEFAULT_SETTINGS)
-    const { language, showTaskNavigationBar, ...legacy } = prefs
+    const { language, showTaskNavigationBar, showAllProfilesInModelList, ...legacy } = prefs
     const base = { hlc: nextHlc(null, 'deviceA'), hash: hashEntity(legacy) }
     const edited = { ...prefs, language: 'en' as const }
     expect(diffSingleton(edited, upgradePreferenceBaseline(edited, base), () => 'edited')?.value).toEqual(edited)
@@ -180,14 +180,14 @@ describe('syncModel', () => {
 
   it('按基线字段清单识别补齐的默认偏好，保留新旧字段的真实修改', () => {
     const prefs = extractSyncSettingsPreferences(DEFAULT_SETTINGS)
-    const { zipDownloadRoutes, ...previous } = prefs
+    const { zipDownloadRoutes, showAllProfilesInModelList, ...previous } = prefs
     const baseline = {
       hlc: nextHlc(null, 'deviceA'), hash: hashEntity(previous),
-      keys: SYNC_PREFERENCE_SETTING_KEYS.filter((key) => key !== 'zipDownloadRoutes'),
+      keys: SYNC_PREFERENCE_SETTING_KEYS.filter((key) => key !== 'zipDownloadRoutes' && key !== 'showAllProfilesInModelList'),
     }
     const upgraded = upgradePreferenceBaseline({ ...prefs, zipDownloadRoutes: [...zipDownloadRoutes] }, baseline)
     expect(upgraded).toMatchObject({ hlc: baseline.hlc, hash: hashEntity(prefs) })
-    for (const edited of [{ ...prefs, zipDownloadRoutes: [] }, { ...prefs, language: 'en' as const }]) {
+    for (const edited of [{ ...prefs, zipDownloadRoutes: [] }, { ...prefs, showAllProfilesInModelList: true }, { ...prefs, language: 'en' as const }]) {
       const diff = diffSingleton(edited, upgradePreferenceBaseline(edited, baseline), () => 'edited')
       expect(diff?.value).toEqual(edited)
     }

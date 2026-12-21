@@ -3,13 +3,11 @@ import { t, translateMessage, useLanguage } from '../lib/i18n'
 import { useStore, submitTask, submitAgentMessage, stopAgentResponse } from '../store'
 import { getInputImageProfile, isAgentTextModel, resolveImageSpec } from '../domain/image'
 import { createSettingsForApiProfile, getActiveApiProfile, getAgentImageApiProfile, getAgentTextApiProfile } from '../store/settingsSchema'
-import { getApiProfileModelGroups, getCustomProviderDefinition, normalizeModelList, resolveApiProfileModel, splitModelList } from '../providers/profileConfig'
-import { findProviderAdapter } from '../providers/registry'
+import { getApiProfileModelGroups, getCustomProviderDefinition, resolveApiProfileModel } from '../providers/profileConfig'
 import { getAgentTextModelUnsupportedReason, getHybridPreferredImageModel, getImageProfileUnsupportedReason } from '../lib/modelSupportHelpers'
 import { getInputImageUrls } from '../lib/inputImages'
 import { splitBatchPrompts } from '../lib/batchPrompts'
 import { suppressGlobalClicks } from '../lib/clickSuppression'
-import { isPresetProfileLocked } from '../lib/presetConfig'
 import SizePickerModal from './SizePickerModal'
 import { ImportIcon, LinkIcon, PlusIcon, SketchIcon } from './icons'
 import AddImageUrlsModal from './input/addImageUrlsModal'
@@ -17,7 +15,6 @@ import ButtonTooltip from './input/buttonTooltip'
 import DragUploadOverlay from './input/dragUploadOverlay'
 import InputBatchBars from './input/inputBatchBars'
 import InputParamsPanel from './input/inputParamsPanel'
-import ModelPicker from './input/ModelPicker'
 import PromptMentionEditor, { type PromptMentionEditorHandle } from './input/PromptMentionEditor'
 import ReferenceImageStrip from './input/ReferenceImageStrip'
 import { useImageUpload } from './input/useImageUpload'
@@ -63,7 +60,6 @@ export default function InputBar() {
   const [attachHover, setAttachHover] = useState(false)
   const [mobileCollapsed, setMobileCollapsed] = useState(false)
   const [showSizePicker, setShowSizePicker] = useState(false)
-  const [showAllModelProfiles, setShowAllModelProfiles] = useState(true)
   const [showUploadMenu, setShowUploadMenu] = useState(false)
   const [showAddImageUrls, setShowAddImageUrls] = useState(false)
   const handleRef = useRef<HTMLDivElement>(null)
@@ -130,20 +126,11 @@ export default function InputBar() {
   ), [appMode, settings, settingsActiveProfile])
   const activeProfile = useMemo(() => getInputImageProfile({ settings, appMode, reusedTaskApiProfileId, reusedTaskApiModel }), [settings, appMode, reusedTaskApiProfileId, reusedTaskApiModel])
   const isTemporarilyReusedProfile = activeProfile.id !== currentActiveProfile.id
-  // 首页可选择全部配置；Agent 和临时复用其他配置时只列出当前配置
+  // Agent 模式和临时复用其他配置时只列出当前配置
   const canSwitchProfile = appMode === 'gallery' && !isTemporarilyReusedProfile
-  const defaultModelGroups = useMemo(() => (
+  const visibleModelGroups = useMemo(() => (
     getApiProfileModelGroups(settings, activeProfile.id, canSwitchProfile)
   ), [settings, activeProfile.id, canSwitchProfile])
-  const allModelGroups = useMemo(() => canSwitchProfile
-    ? getApiProfileModelGroups(settings, activeProfile.id, canSwitchProfile, { includeHiddenProfiles: true })
-    : defaultModelGroups, [settings, activeProfile.id, canSwitchProfile, defaultModelGroups])
-  const visibleModelGroups = showAllModelProfiles ? allModelGroups : defaultModelGroups
-  const catalogProfiles = useMemo(() => settings.profiles.flatMap((profile) => {
-    if (!profile.apiKey || isPresetProfileLocked(profile.id) || !visibleModelGroups.some((group) => group.profileId === profile.id)) return []
-    const adapter = findProviderAdapter(settings, profile.provider)
-    return adapter?.features.modelList ? [{ profile, customProvider: adapter.customProvider }] : []
-  }), [settings, visibleModelGroups])
   const getModelUnsupportedReason = useCallback((profileId: string, model: string) => {
     const profile = settings.profiles.find((item) => item.id === profileId)
     if (!profile) return null
@@ -151,10 +138,7 @@ export default function InputBar() {
     if (appMode === 'agent' && settings.agentApiConfigMode !== 'hybrid') {
       return getAgentTextModelUnsupportedReason(profile, model, settings.agentApiConfigMode, customProvider)
     }
-    const candidate = splitModelList(profile.model).includes(model)
-      ? profile
-      : { ...profile, model: normalizeModelList(`${profile.model}, ${model}`) }
-    const resolved = resolveApiProfileModel(candidate, model, customProvider)
+    const resolved = resolveApiProfileModel(profile, model, customProvider)
     const reason = getImageProfileUnsupportedReason(resolved, { customProvider })
     if (reason) return reason
     if (appMode === 'agent' && settings.agentApiConfigMode === 'hybrid'
@@ -163,25 +147,30 @@ export default function InputBar() {
     }
     return null
   }, [settings, appMode])
-  const handleModelPick = useCallback((profileId: string, model: string) => {
-    const targetId = canSwitchProfile ? profileId : activeProfile.id
-    const profiles = useStore.getState().settings.profiles
-    const profile = profiles.find((item) => item.id === targetId)
-    if (!profile) return
-    const listed = splitModelList(profile.model).includes(model)
-    if (!listed && isPresetProfileLocked(profile.id)) return
-    const next = listed ? profile : { ...profile, model: normalizeModelList(`${profile.model}, ${model}`) }
-    if (!isTemporarilyReusedProfile) {
-      setSettings({
-        ...(canSwitchProfile && { activeProfileId: targetId }),
-        profiles: profiles.map((item) => item.id === targetId ? { ...next, selectedModel: model } : item),
-      })
-    } else {
-      // 临时复用保留配置记住的选择，但仍需保存供应商列表中选到的模型 ID
-      if (!listed) setSettings({ profiles: profiles.map((item) => item.id === targetId ? next : item) })
+  const handleModelChange = useCallback((model: string) => {
+    // 临时复用其他配置时只切换本次复用的模型，不改动该配置记住的选择
+    if (isTemporarilyReusedProfile) {
       setReusedTaskApiModel(model)
+      return
     }
-  }, [activeProfile.id, canSwitchProfile, isTemporarilyReusedProfile, setSettings, setReusedTaskApiModel])
+    setSettings({
+      profiles: settings.profiles.map((profile) => profile.id === activeProfile.id ? { ...profile, selectedModel: model } : profile),
+    })
+  }, [activeProfile.id, isTemporarilyReusedProfile, setReusedTaskApiModel, setSettings, settings.profiles])
+  const handleModelPick = useCallback((profileId: string, model: string) => {
+    if (!canSwitchProfile || profileId === activeProfile.id) {
+      handleModelChange(model)
+      return
+    }
+    // 切换配置时一并记住该配置选中的模型
+    setSettings({
+      activeProfileId: profileId,
+      profiles: settings.profiles.map((profile) => profile.id === profileId ? { ...profile, selectedModel: model } : profile),
+    })
+  }, [activeProfile.id, canSwitchProfile, handleModelChange, setSettings, settings.profiles])
+  const openApiSettings = useCallback(() => {
+    setShowSettings(true, 'api')
+  }, [setShowSettings])
   const activeAgentConversation = appMode === 'agent'
     ? agentConversations.find((conversation) => conversation.id === activeAgentConversationId) ?? null
     : null
@@ -462,26 +451,17 @@ export default function InputBar() {
             onSubmit={submitCurrentMode}
           />
 
-          <div className="mt-3 flex flex-wrap items-center gap-x-2 sm:flex-nowrap sm:gap-3">
-            <div className="min-w-0 flex-1 sm:max-w-60 sm:flex-none">
-              <ModelPicker
-                value={activeProfile.model}
-                groups={visibleModelGroups}
-                activeProfileId={activeProfile.id}
-                canSwitchProfile={canSwitchProfile}
-                catalogProfiles={catalogProfiles}
-                getUnsupportedReason={getModelUnsupportedReason}
-                onChange={handleModelPick}
-                showingAllProfiles={showAllModelProfiles}
-                onToggleAllProfiles={allModelGroups.length > defaultModelGroups.length
-                  ? () => setShowAllModelProfiles((showAll) => !showAll) : undefined}
-              />
-            </div>
-            <div className={isMobile ? `collapse-section order-first basis-full${mobileCollapsed ? ' collapsed' : ''}` : 'contents'}>
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <div className={isMobile ? `collapse-section${mobileCollapsed ? ' collapsed' : ''}` : 'contents'}>
               <div className={isMobile ? 'collapse-inner' : 'contents'}>
                 <InputParamsPanel
                   spec={imageSpec}
                   activeProfile={activeProfile}
+                  modelGroups={visibleModelGroups}
+                  getModelUnsupportedReason={getModelUnsupportedReason}
+                  canSwitchProfile={canSwitchProfile}
+                  onModelChange={handleModelPick}
+                  onOpenSettings={openApiSettings}
                   autoSizeReason={autoSizeReason}
                   onOpenSizePicker={() => setShowSizePicker(true)}
                   showBatch={showBatch}
@@ -491,10 +471,10 @@ export default function InputBar() {
                 {isMobile && <div className="h-2" />}
               </div>
             </div>
-            <div className="flex min-w-0 items-center gap-2 sm:shrink-0">
+            <div className="flex items-center gap-2 sm:shrink-0">
               {addImageButton}
               <div
-                className="relative shrink-0"
+                className="relative flex-1 sm:flex-none"
                 onMouseEnter={() => setSubmitHover(true)}
                 onMouseLeave={() => setSubmitHover(false)}
               >
@@ -503,7 +483,7 @@ export default function InputBar() {
                   onClick={() => activeAgentIsRunning ? stopActiveAgentResponse() : hasSubmitApiConfig ? submitCurrentMode() : setShowSettings(true)}
                   disabled={activeAgentIsRunning ? false : hasSubmitApiConfig ? !canSubmit : false}
                   aria-label={submitButtonAriaLabel}
-                  className={`w-full flex items-center justify-center gap-2 px-3 py-2.5 sm:p-2.5 rounded-xl text-sm font-medium transition-all shadow-sm sm:hover:shadow ${
+                  className={`w-full flex items-center justify-center gap-2 py-2.5 sm:p-2.5 rounded-xl text-sm font-medium transition-all shadow-sm sm:hover:shadow ${
                     activeAgentIsRunning
                       ? 'btn-danger'
                       : !hasSubmitApiConfig

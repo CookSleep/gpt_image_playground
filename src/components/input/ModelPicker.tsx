@@ -1,14 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ApiProfile, CustomProviderDefinition } from '../../types'
 import { localizeApiProviderLabel, t, translateMessage, useLanguage } from '../../lib/i18n'
 import type { ApiProfileModelGroup } from '../../providers/profileConfig'
-import { createTimedImageRequest } from '../../providers/imagePipeline'
-import { fetchProviderModels } from '../../providers/registry'
 import { DROPDOWN_PANEL_CLASS, DROPDOWN_SCROLL_CLASS, getDropdownSpace } from '../../lib/dropdown'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
 import { usePopoverDismiss } from '../../hooks/usePopoverDismiss'
 import { useLongPress } from '../../hooks/useLongPress'
-import { ChevronDownIcon, SearchIcon } from '../icons'
+import { ChevronDownIcon, SearchIcon, SettingsIcon } from '../icons'
 import { CHIP_BASE_CLASS, CHIP_IDLE_CLASS } from './paramPopoverChip'
 import ViewportTooltip from '../ViewportTooltip'
 
@@ -23,18 +20,13 @@ interface ModelPickerProps {
   activeProfileId: string
   /** 选择其他配置时一并切换当前配置；为 false 时只切换模型 */
   canSwitchProfile: boolean
-  catalogProfiles?: Array<{ profile: ApiProfile; customProvider?: CustomProviderDefinition }>
   getUnsupportedReason?: (profileId: string, model: string) => string | null
   onChange: (profileId: string, model: string) => void
-  showingAllProfiles?: boolean
-  onToggleAllProfiles?: () => void
+  onOpenSettings: () => void
 }
 
-/** 首页输入框模型列表：当前配置和勾选了展示在列表中的配置按配置分组，可搜索，选择其他配置时同时切换配置 */
-export default function ModelPicker({
-  value, groups, activeProfileId, canSwitchProfile, catalogProfiles, getUnsupportedReason,
-  onChange, showingAllProfiles, onToggleAllProfiles,
-}: ModelPickerProps) {
+/** 首页模型列表按配置分组，支持搜索和跨配置切换模型 */
+export default function ModelPicker({ value, groups, activeProfileId, canSwitchProfile, getUnsupportedReason, onChange, onOpenSettings }: ModelPickerProps) {
   const language = useLanguage()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -43,7 +35,6 @@ export default function ModelPicker({
   const [maxHeight, setMaxHeight] = useState(PANEL_MAX_HEIGHT)
   const [openUp, setOpenUp] = useState(false)
   const [hoveredModel, setHoveredModel] = useState<string | null>(null)
-  const [catalogs, setCatalogs] = useState<Record<string, { models: string[] } | { failed: true }>>({})
   const longPress = useLongPress()
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -51,24 +42,6 @@ export default function ModelPicker({
   const panelRef = useRef<HTMLDivElement>(null)
   const activeGroup = groups.find((group) => group.profileId === activeProfileId)
   const activeProfileName = activeGroup?.nameKey ? t(activeGroup.nameKey) : activeGroup?.name
-
-  useEffect(() => {
-    setCatalogs({})
-    if (!open || !catalogProfiles?.length) return
-    const session = new AbortController()
-    for (const { profile, customProvider } of catalogProfiles) {
-      const request = createTimedImageRequest(profile.timeout, session.signal)
-      void fetchProviderModels(profile, request.controller.signal, customProvider).then((models) => {
-        if (session.signal.aborted) return
-        setCatalogs((current) => ({ ...current, [profile.id]: { models } }))
-      }).catch((error) => {
-        if (session.signal.aborted) return
-        console.warn('获取模型列表失败', error)
-        setCatalogs((current) => ({ ...current, [profile.id]: { failed: true } }))
-      }).finally(request.dispose)
-    }
-    return () => session.abort()
-  }, [open, catalogProfiles])
 
   const visibleGroups = useMemo(() => {
     const keyword = query.trim().toLowerCase()
@@ -78,12 +51,8 @@ export default function ModelPicker({
       const providerLabel = localizeApiProviderLabel(group.provider, group.providerLabel, language)
       const groupMatched = !keyword || group.name.toLowerCase().includes(keyword) || name.toLowerCase().includes(keyword)
         || group.providerLabel.toLowerCase().includes(keyword) || providerLabel.toLowerCase().includes(keyword)
-      const catalog = catalogs[group.profileId]
-      const loading = !catalog && catalogProfiles?.some(({ profile }) => profile.id === group.profileId)
-      const failed = catalog && 'failed' in catalog
-      const models = catalog && 'models' in catalog ? [...new Set([...group.models, ...catalog.models])] : group.models
-      const matched = groupMatched ? models : models.filter((model) => model.toLowerCase().includes(keyword))
-      if (!matched.length && !loading && !failed) return []
+      const matched = groupMatched ? group.models : group.models.filter((model) => model.toLowerCase().includes(keyword))
+      if (!matched.length) return []
       const supported: Array<{ model: string; unsupportedReason: string | null }> = []
       const unsupported: Array<{ model: string; unsupportedReason: string }> = []
       for (const model of matched) {
@@ -91,9 +60,9 @@ export default function ModelPicker({
         if (reason) unsupported.push({ model, unsupportedReason: reason })
         else supported.push({ model, unsupportedReason: null })
       }
-      return [{ ...group, name, providerLabel, loading, failed, items: [...supported, ...unsupported] }]
+      return [{ ...group, name, providerLabel, items: [...supported, ...unsupported] }]
     })
-  }, [groups, query, getUnsupportedReason, language, catalogs, catalogProfiles])
+  }, [groups, query, getUnsupportedReason, language])
 
   useEffect(() => {
     if (!open) {
@@ -171,7 +140,7 @@ export default function ModelPicker({
         >
           <span className="min-w-0 truncate">{value}</span>
           {canSwitchProfile && groups.length > 1 && activeProfileName && (
-            <span className="max-w-[40%] shrink-0 truncate text-fg-faint">· {activeProfileName}</span>
+            <span className="flex-shrink-0 truncate text-fg-faint">· {activeProfileName}</span>
           )}
           <ChevronDownIcon className={`ml-auto w-3.5 h-3.5 flex-shrink-0 text-fg-faint transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
         </button>
@@ -255,21 +224,20 @@ export default function ModelPicker({
                       </button>
                     )
                   })}
-                  {(group.loading || group.failed) && (
-                    <p role="status" className="px-3 py-2 text-xs text-fg-muted">
-                      {t(group.loading ? 'modelListModal.fetchingModels' : 'modelListModal.couldNotFetchTheModelList')}
-                    </p>
-                  )}
                 </div>
               ))}
             </div>
-            {onToggleAllProfiles && (
+            {canSwitchProfile && (
               <button
                 type="button"
-                onClick={onToggleAllProfiles}
+                onClick={() => {
+                  setOpen(false)
+                  onOpenSettings()
+                }}
                 className="flex w-full items-center gap-1.5 border-t border-line px-3 py-2 text-left text-[11px] text-fg-muted transition-colors hover:bg-fill"
               >
-                {t(showingAllProfiles ? 'modelPicker.showPinnedProfiles' : 'modelPicker.showAllProfiles')}
+                <SettingsIcon className="h-3.5 w-3.5 flex-shrink-0" />
+                {t('modelPicker.addOtherProfilesToThisListIn')}
               </button>
             )}
           </div>
