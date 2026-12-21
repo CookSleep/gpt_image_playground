@@ -452,11 +452,23 @@ describe('homepage model groups', () => {
     const groups = getApiProfileModelGroups({
       profiles: [profile('a', 'm1,m2'), profile('b', 'm3'), profile('c', 'm4', { showInModelList: true })],
       activeProfileId: 'b',
+      showAllProfilesInModelList: false,
     })
 
     expect(groups.map((group) => group.profileId)).toEqual(['b', 'c'])
     expect(groups[0]).toMatchObject({ name: 'b', models: ['m3'], providerLabel: 'OpenAI' })
     expect(groups[1].models).toEqual(['m4'])
+  })
+
+  it('shows all profiles with the active one first only when switching is allowed', () => {
+    const settings = {
+      profiles: [profile('a', 'm1,m2'), profile('b', 'm3'), profile('c', 'm4', { showInModelList: true })],
+      activeProfileId: 'b',
+      showAllProfilesInModelList: true,
+    }
+
+    expect(getApiProfileModelGroups(settings).map((group) => group.profileId)).toEqual(['b', 'a', 'c'])
+    expect(getApiProfileModelGroups(settings, 'a', false).map((group) => group.models)).toEqual([['m1', 'm2']])
   })
 
   it('keeps the active profile first and keeps configuration order for the rest', () => {

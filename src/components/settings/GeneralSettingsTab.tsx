@@ -148,6 +148,17 @@ export default function GeneralSettingsTab({
           description={t('generalSettingsTab.selectEnterOrSendButtonToSubmit')}
         />
         <SettingRow
+          label={t('generalSettingsTab.showAllProfilesInModelList')}
+          control={(
+            <Switch
+              checked={draft.showAllProfilesInModelList}
+              onChange={(checked) => commitSettings({ ...draft, showAllProfilesInModelList: checked })}
+              label={t('generalSettingsTab.showAllProfilesInModelList')}
+            />
+          )}
+          description={t('generalSettingsTab.showAllProfilesInModelListDescription')}
+        />
+        <SettingRow
           label={t('generalSettingsTab.submitMultiplePromptsInABatch')}
           control={(
             <Switch

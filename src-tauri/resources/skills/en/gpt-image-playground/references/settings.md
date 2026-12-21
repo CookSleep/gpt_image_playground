@@ -43,6 +43,7 @@ Update with `settings set <key> <value>`.
 
 | Key | Meaning |
 |---|---|
+| `showAllProfilesInModelList` | Show all API profiles and their models in the home input model selector (default `false`) |
 | `showBatchPrompt` | Show multi-prompt batch submission on the home page |
 | `batchPromptEnabled` | Enable batch submission: prompts separated by two blank lines in the input box are split into separate tasks |
 | `batchPromptMode` | `queue` (submit one by one) or `concurrent` (submit concurrently) |
@@ -88,7 +89,7 @@ Update with `profile save <JSON> --id <profile-id>`, including only the fields t
 | `apiMode` | `images` (Images API) or `responses` (Responses API, requires a text model that supports the `image_generation` tool) |
 | `model` | Model ID list, separated by `, ` |
 | `selectedModel` | Currently selected model for this profile, used when the profile is active; must be in the `model` list |
-| `showInModelList` | Show this profile and its models in the home input model selector (default `false`); the active profile is always visible |
+| `showInModelList` | Show this profile and its models in the home input model selector (default `false`); the active profile is always visible, and all profiles are shown when `showAllProfilesInModelList` is enabled |
 | `reasoningEffort` | Text model reasoning effort: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 | `imageGenerationModel` | Image model used by the `image_generation` tool under Responses API; leave empty for the API default |
 | `svgModel` | SVG authoring model; defaults to `gpt-6.2-sol` under Images API when empty, or the outer Responses model / default authoring model under Responses API; unnecessary for models with native SVG support |

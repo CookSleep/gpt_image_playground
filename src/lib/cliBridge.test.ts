@@ -1063,6 +1063,12 @@ describe('CLI 参考图数量校验', () => {
 })
 
 describe('CLI API 配置与服务商管理', () => {
+  it('通过设置接口读写首页模型列表的全局偏好', async () => {
+    const saved = await send('update_settings', { settings: { showAllProfilesInModelList: true } })
+    expect(saved.result.data.settings.showAllProfilesInModelList).toBe(true)
+    expect((await send('get_settings', {})).result.data.settings.showAllProfilesInModelList).toBe(true)
+  })
+
   it('save_api_profile 支持修改 showInModelList 并拒绝不可写字段', async () => {
     const enabled = await send('save_api_profile', { id: 'gpt', profile: { showInModelList: true } })
     expect(enabled.error).toBeUndefined()

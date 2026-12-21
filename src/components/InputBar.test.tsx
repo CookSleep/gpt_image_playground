@@ -65,6 +65,20 @@ describe('参考图超限提示', () => {
     vi.unstubAllGlobals()
   })
 
+  it('首页模型列表随显示全部配置开关展示或隐藏未勾选的配置', () => {
+    act(() => useStore.getState().setSettings({
+      profiles: [profile, { ...profile, id: 'example', name: 'Example', model: 'example-model' }],
+    }))
+    const picker = container.querySelector('[data-model-picker]')!
+    act(() => picker.querySelector('button')!.click())
+    expect(picker.textContent).not.toContain('example-model')
+
+    act(() => useStore.getState().setSettings({ showAllProfilesInModelList: true }))
+    expect(picker.textContent).toContain('example-model')
+    act(() => useStore.getState().setSettings({ showAllProfilesInModelList: false }))
+    expect(picker.textContent).not.toContain('example-model')
+  })
+
   it('按单项声明在 Grok 面板显示水印和图片搜索', ({ onTestFinished }) => {
     const fields = getImageModelFields('grok')
     onTestFinished(() => {

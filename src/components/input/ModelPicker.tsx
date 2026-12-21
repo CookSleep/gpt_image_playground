@@ -25,7 +25,7 @@ interface ModelPickerProps {
   onOpenSettings: () => void
 }
 
-/** 首页输入框模型列表：当前配置和勾选了展示在列表中的配置按配置分组，可搜索，选择其他配置时同时切换配置 */
+/** 首页模型列表按配置分组，支持搜索和跨配置切换模型 */
 export default function ModelPicker({ value, groups, activeProfileId, canSwitchProfile, getUnsupportedReason, onChange, onOpenSettings }: ModelPickerProps) {
   const language = useLanguage()
   const [open, setOpen] = useState(false)
@@ -115,7 +115,18 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
 
   return (
     <div className="min-w-0 max-sm:flex-auto">
-      <div ref={rootRef} className="relative flex min-w-0 flex-col justify-center max-sm:h-8" data-model-picker>
+      <div
+        ref={rootRef}
+        className="relative flex min-w-0 flex-col justify-center max-sm:h-8"
+        data-model-picker
+        onKeyDown={(event) => {
+          if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return
+          event.preventDefault()
+          dismissAllTooltips()
+          setOpen(false)
+          triggerRef.current?.focus()
+        }}
+      >
         <button
           ref={triggerRef}
           type="button"
@@ -187,6 +198,7 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                           setHoveredModel(null)
                           setOpen(false)
                           onChange(group.profileId, model)
+                          triggerRef.current?.focus()
                         }}
                         onMouseEnter={() => setHoveredModel(key)}
                         onMouseLeave={() => setHoveredModel(null)}

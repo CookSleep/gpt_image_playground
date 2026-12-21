@@ -11,7 +11,7 @@ vi.mock('../ViewportTooltip', () => ({
   default: ({ visible, children }: { visible: boolean; children: ReactNode }) => visible ? <span data-tooltip>{children}</span> : null,
 }))
 
-describe('模型列表触摸交互', () => {
+describe('模型列表交互', () => {
   let container: HTMLDivElement
   let root: Root
   let trigger: HTMLButtonElement
@@ -55,6 +55,25 @@ describe('模型列表触摸交互', () => {
     vi.unstubAllGlobals()
   })
 
+  it('Escape 关闭模型列表并将焦点归还按钮，忽略输入法组合和已处理的按键', () => {
+    const input = container.querySelector('input')!
+    expect(document.activeElement).toBe(input)
+    const options = { key: 'Escape', bubbles: true, cancelable: true }
+    const handled = new KeyboardEvent('keydown', options)
+    handled.preventDefault()
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { ...options, isComposing: true }))
+      input.dispatchEvent(handled)
+    })
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+
+    const escape = new KeyboardEvent('keydown', options)
+    act(() => { input.dispatchEvent(escape) })
+    expect(escape.defaultPrevented).toBe(true)
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger)
+  })
+
   it('长按后即使收到兼容点击也不切换配置，下一次轻触仍可选择', () => {
     dispatch(option, 'touchstart')
     act(() => { vi.advanceTimersByTime(500) })
@@ -69,6 +88,7 @@ describe('模型列表触摸交互', () => {
     dispatch(option, 'click')
     expect(onChange).toHaveBeenCalledExactlyOnceWith('b', 'm2')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger)
   })
 
   it('长按后没有兼容点击时，下一次鼠标点击仍可选择', () => {

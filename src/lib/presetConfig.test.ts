@@ -28,11 +28,13 @@ describe('preset config policy', () => {
     const { normalizeSettings, getApiProfileModelGroups } = await import('../providers')
     const policy = await import('./presetConfig')
     const settings = normalizeSettings({ profiles: [
-      { id: 'preset' }, { id: 'local', showInModelList: true }, { id: 'other-preset', showInModelList: true },
+      { id: 'preset' }, { id: 'local', showInModelList: true }, { id: 'other-preset', showInModelList: true }, { id: 'hidden-preset' },
     ] })
     policy.setPresetConfig({ customProviders: [], profiles: settings.profiles.filter((p) => p.id !== 'local') })
     expect(getApiProfileModelGroups(settings).map((group) => group.profileId))
       .toEqual(only ? ['preset', 'other-preset'] : ['preset', 'local', 'other-preset'])
+    expect(getApiProfileModelGroups({ ...settings, showAllProfilesInModelList: true }).map((group) => group.profileId))
+      .toEqual(only ? ['preset', 'other-preset', 'hidden-preset'] : ['preset', 'local', 'other-preset', 'hidden-preset'])
     expect(getApiProfileModelGroups(settings, 'local', false).map((group) => group.profileId)).toEqual(only ? [] : ['local'])
   })
 

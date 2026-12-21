@@ -43,6 +43,7 @@
 
 | 键 | 含义 |
 |---|---|
+| `showAllProfilesInModelList` | 在首页输入框的模型列表中显示全部 API 配置及其模型（默认 `false`） |
 | `showBatchPrompt` | 在首页提供多提示词批量提交 |
 | `batchPromptEnabled` | 开启批量提交：输入框中以空两行分隔的提示词拆成多个任务 |
 | `batchPromptMode` | `queue` 逐条提交、`concurrent` 同时提交 |
@@ -88,7 +89,7 @@
 | `apiMode` | `images`（Images API）或 `responses`（Responses API，需要支持 `image_generation` 工具的文本模型） |
 | `model` | 模型 ID 列表，多个以 `, ` 分隔 |
 | `selectedModel` | 该配置当前选中的模型，启用配置后用于生成，值须在 `model` 列表中 |
-| `showInModelList` | 在首页输入框的模型列表中展示此配置及其模型，默认 `false`；当前启用的配置始终可见 |
+| `showInModelList` | 在首页输入框的模型列表中展示此配置及其模型，默认 `false`；当前启用的配置始终可见，开启 `showAllProfilesInModelList` 时所有配置都会显示 |
 | `reasoningEffort` | 文本模型推理强度：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
 | `imageGenerationModel` | Responses API 下 `image_generation` 工具使用的图像模型；留空时使用接口默认值 |
 | `svgModel` | SVG 编写模型；Images API 留空使用 `gpt-6.2-sol`，Responses API 留空由接口使用外层 Responses 模型或默认编写模型；原生支持 SVG 的模型无需填写 |

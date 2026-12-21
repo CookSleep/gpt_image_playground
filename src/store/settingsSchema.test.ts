@@ -7,7 +7,15 @@ import {
   SYNC_PREFERENCE_SETTING_KEYS,
 } from './settingsSchema'
 
-describe('settingsSchema showTaskNavigationBar', () => {
+describe('settingsSchema', () => {
+  it('仅在布尔值为 true 时显示全部配置，默认关闭', () => {
+    expect(DEFAULT_SETTINGS.showAllProfilesInModelList).toBe(false)
+    expect(normalizeSettings({}).showAllProfilesInModelList).toBe(false)
+    expect(normalizeSettings({ showAllProfilesInModelList: 'true' }).showAllProfilesInModelList).toBe(false)
+    expect(normalizeSettings({ showAllProfilesInModelList: false }).showAllProfilesInModelList).toBe(false)
+    expect(normalizeSettings({ showAllProfilesInModelList: true }).showAllProfilesInModelList).toBe(true)
+  })
+
   it('defaults showTaskNavigationBar to true and normalizes invalid values', () => {
     expect(DEFAULT_SETTINGS.showTaskNavigationBar).toBe(true)
     expect(normalizeSettings({}).showTaskNavigationBar).toBe(true)
