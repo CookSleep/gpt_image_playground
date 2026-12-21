@@ -310,7 +310,7 @@ export default function ImageEditTreeModal({ tree, onClose }: ImageEditTreeModal
           <div className="flex min-w-0 items-center gap-2">
             <GitBranchIcon className="h-5 w-5 shrink-0 text-tone-blue" />
             <h3 className="shrink-0 text-base font-bold text-fg">{t('imageEditTree.title')}</h3>
-            <TruncatedText text={formatTreeStats(tree)} className="min-w-0 truncate rounded-full bg-fill px-2 py-0.5 text-xs text-fg-muted" />
+            <TruncatedText text={formatTreeStats(tree)} showOnClick className="min-w-0 truncate rounded-full bg-fill px-2 py-0.5 text-xs text-fg-muted" />
           </div>
           <button type="button" onClick={onClose} className="modal-close" aria-label={t('common.close')}>
             <CloseIcon className="h-5 w-5" />
@@ -336,7 +336,7 @@ export default function ImageEditTreeModal({ tree, onClose }: ImageEditTreeModal
             />
 
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-t border-line px-3 py-2.5 md:px-4 md:py-3.5">
-              <TruncatedText as="p" text={getNodePrompt(selectedNode)} className="col-span-2 line-clamp-2 text-sm leading-5 text-fg-body" />
+              <TruncatedText as="p" text={getNodePrompt(selectedNode)} showOnClick className="col-span-2 line-clamp-2 text-sm leading-5 text-fg-body" />
               <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-fg-faint sm:flex-nowrap">
                 {selectedTask ? (
                   <>
@@ -345,7 +345,7 @@ export default function ImageEditTreeModal({ tree, onClose }: ImageEditTreeModal
                       {selectedTask.apiModel && (
                         <>
                           <span aria-hidden>·</span>
-                          <TruncatedText text={selectedTask.apiModel} className="min-w-0 truncate" />
+                          <TruncatedText text={selectedTask.apiModel} showOnClick className="min-w-0 truncate" />
                         </>
                       )}
                     </span>
@@ -361,7 +361,7 @@ export default function ImageEditTreeModal({ tree, onClose }: ImageEditTreeModal
                     )}
                   </>
                 ) : (
-                  <TruncatedText text={t('imageEditTree.externalSourceHint')} className="truncate" />
+                  <TruncatedText text={t('imageEditTree.externalSourceHint')} showOnClick className="truncate" />
                 )}
               </div>
               {selectedTask && (isCurrentSelection ? (

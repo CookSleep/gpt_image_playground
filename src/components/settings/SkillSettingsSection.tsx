@@ -29,6 +29,7 @@ function Row({ icon, title, path, note, warn, children }: { icon: ReactNode; tit
           <TruncatedText
             text={path}
             selectable
+            showOnClick
             className={`${SUBTITLE} truncate max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]`}
             tooltipClassName="max-w-sm break-all"
           />

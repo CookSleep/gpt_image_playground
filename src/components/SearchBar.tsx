@@ -141,7 +141,8 @@ export default function SearchBar() {
                 tooltip={failedCount > 0 ? t('searchBar.clearFailedTasks', { count: failedCount }) : t('searchBar.noFailedTasks')}
                 onClick={handleClearFailed}
                 disabled={failedCount === 0}
-                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-transparent bg-fill text-fg-faint transition-all hover:bg-fill-hover hover:text-fg-secondary focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-fill disabled:hover:text-fg-faint"
+                showOnClick={failedCount === 0}
+                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-transparent bg-fill text-fg-faint transition-all hover:bg-fill-hover hover:text-fg-secondary focus:outline-none focus:ring-2 focus:ring-blue-500/30 aria-disabled:cursor-not-allowed aria-disabled:opacity-55 aria-disabled:hover:bg-fill aria-disabled:hover:text-fg-faint"
               >
                 <TrashIcon className="h-[18px] w-[18px]" />
               </TooltipButton>

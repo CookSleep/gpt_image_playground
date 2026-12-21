@@ -1,19 +1,16 @@
 // @vitest-environment jsdom
 
-import { act, type ReactNode } from 'react'
+import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLanguage } from '../../lib/i18n'
 import { createDefaultOpenAIProfile, getApiProfileModelGroups } from '../../providers/profileConfig'
 import ModelPicker from './ModelPicker'
 
-vi.mock('../ViewportTooltip', () => ({
-  default: ({ visible, children }: { visible: boolean; children: ReactNode }) => visible ? <span data-tooltip>{children}</span> : null,
-}))
-
 describe('模型列表交互', () => {
   let container: HTMLDivElement
   let root: Root
+  const tooltip = () => document.body.querySelector('.fixed.pointer-events-none')
   let trigger: HTMLButtonElement
   let option: HTMLButtonElement
   const onChange = vi.fn()
@@ -36,8 +33,9 @@ describe('模型列表交互', () => {
         canSwitchProfile
         groups={[
           { profileId: 'a', name: 'A', provider: 'openai', providerLabel: 'OpenAI', models: ['m1'] },
-          { profileId: 'b', name: 'B', provider: 'openai', providerLabel: 'OpenAI', models: ['m2'] },
+          { profileId: 'b', name: 'B', provider: 'openai', providerLabel: 'OpenAI', models: ['m2', 'm3'] },
         ]}
+        getUnsupportedReason={(_, model) => model === 'm3' ? '当前配置不支持该模型' : null}
         onChange={onChange}
         onOpenSettings={vi.fn()}
       />)
@@ -74,10 +72,33 @@ describe('模型列表交互', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it('点击或聚焦禁用项显示模型名和原因，点外部关闭后可再次点击或长按查看', () => {
+    const disabled = container.querySelector<HTMLButtonElement>('button[aria-disabled="true"]')!
+    const reason = 'm3\n当前配置不支持该模型'
+    act(() => disabled.focus())
+    expect(tooltip()?.textContent).toBe(reason)
+    act(() => disabled.blur())
+    expect(tooltip()).toBeNull()
+
+    for (let i = 0; i < 2; i++) {
+      act(() => disabled.click())
+      expect(tooltip()?.textContent).toBe(reason)
+      dispatch(option, 'pointerdown')
+      expect(tooltip()).toBeNull()
+    }
+
+    dispatch(disabled, 'touchstart')
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(tooltip()?.textContent).toBe(reason)
+    dispatch(disabled, 'touchend')
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
   it('长按后即使收到兼容点击也不切换配置，下一次轻触仍可选择', () => {
     dispatch(option, 'touchstart')
     act(() => { vi.advanceTimersByTime(500) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toBe('m2')
+    expect(tooltip()?.textContent).toBe('m2')
     dispatch(option, 'touchend')
     dispatch(option, 'click')
     expect(onChange).not.toHaveBeenCalled()
@@ -105,7 +126,7 @@ describe('模型列表交互', () => {
     act(() => { vi.advanceTimersByTime(200) })
     dispatch(option, type)
     act(() => { vi.advanceTimersByTime(500) })
-    expect(container.querySelector('[data-tooltip]')).toBeNull()
+    expect(tooltip()).toBeNull()
     expect(onChange).not.toHaveBeenCalled()
   })
 
@@ -114,7 +135,7 @@ describe('模型列表交互', () => {
     dispatch(trigger, 'click')
     act(() => { vi.advanceTimersByTime(500) })
     dispatch(trigger, 'click')
-    expect(container.querySelector('[data-tooltip]')).toBeNull()
+    expect(tooltip()).toBeNull()
     expect(onChange).not.toHaveBeenCalled()
   })
 
@@ -196,11 +217,8 @@ describe('模型列表交互', () => {
     expect(disabledBtn.getAttribute('aria-disabled')).toBe('true')
     expect(disabledBtn.className).toContain('opacity-50')
     expect(disabledBtn.className).toContain('cursor-not-allowed')
-    dispatch(disabledBtn, 'click')
-    expect(onChange).not.toHaveBeenCalled()
-
     act(() => { disabledBtn.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toBe('bad-2\n不支持 bad-2')
+    expect(tooltip()?.textContent).toBe('bad-2\n不支持 bad-2')
     act(() => { disabledBtn.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })) })
 
     // 搜索过滤后组内仍保持支持模型在前、不支持模型在后

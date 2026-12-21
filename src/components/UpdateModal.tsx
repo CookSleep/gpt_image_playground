@@ -9,6 +9,7 @@ import { isTauri, openExternal } from '../lib/platform'
 import { compareVersions, extractReleaseNotes, MANUAL_CHECK_MIN_INTERVAL_MS, RELEASES_PAGE_URL, shouldShowUpdate } from '../lib/releaseUpdates'
 import { useStore } from '../store'
 import MarkdownRenderer from './MarkdownRenderer'
+import TruncatedText from './TruncatedText'
 import { CloseIcon, ExternalLinkIcon } from './icons'
 import { t, translateMessage, useLanguage, type Language } from '../lib/i18n'
 
@@ -156,7 +157,7 @@ function UpdateModalContent() {
             {/* 检查失败时列表可能来自过期缓存，不能断言已是最新；有新版本时仍以新版本信息优先 */}
             <div className={`mt-1.5 flex min-w-0 items-center gap-2 text-xs ${status.text}`}>
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ring-[3px] ${status.dot}`} />
-              <span title={status.label} className="min-w-0 truncate">{status.label}</span>
+              <TruncatedText text={status.label} showOnClick className="min-w-0 truncate" />
               <span data-selectable-text className="shrink-0 font-mono text-fg-faint">
                 {hasUpdate ? `v${__APP_VERSION__} → ${latest?.tag}` : `v${__APP_VERSION__}`}
               </span>

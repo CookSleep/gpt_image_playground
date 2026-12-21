@@ -173,10 +173,9 @@ export function FavoriteCollectionOverviewCard({
                   <FavoriteActionButton
                     tooltip={canDelete ? t('common.deleteCollection') : t('common.keepAtLeastOneCollection')}
                     disabled={!canDelete}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      handleDelete(card.collection!, card.tasks)
-                    }}
+                    showOnClick={!canDelete}
+                    stopPropagation
+                    onClick={() => handleDelete(card.collection!, card.tasks)}
                     className={`p-1.5 rounded-md transition ${canDelete ? 'hover:bg-danger-hover text-fg-faint hover:text-tone-red' : 'text-fg-disabled cursor-not-allowed'}`}
                   >
                     <TrashIcon className="w-4 h-4" />

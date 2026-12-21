@@ -53,7 +53,6 @@ export default function DetailModal() {
   const [showEditTreeModal, setShowEditTreeModal] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
   const infoScrollRef = useRef<HTMLDivElement>(null)
-  const retriedAtTooltip = useTooltip()
   const copyTaskIdTooltip = useTooltip()
   const copyImageIdTooltip = useTooltip()
 
@@ -391,19 +390,15 @@ export default function DetailModal() {
               <div className={`text-xs text-fg-faint ${isTauri ? 'mb-2' : 'mb-4'}`}>
                 <span>{t('detailModal.created')}{formatTime(task.createdAt)}</span>
                 {task.startedAt != null && task.startedAt > task.createdAt && (
-                  <span className="relative ml-1 inline-flex align-middle">
-                    <button
-                      type="button"
-                      {...retriedAtTooltip.handlers}
-                      className="inline-flex text-fg-faint transition hover:text-fg-secondary"
-                      aria-label={t('detailModal.showRetryTime')}
-                    >
-                      <InfoCircleIcon className="h-3.5 w-3.5" />
-                    </button>
-                    <ViewportTooltip {...retriedAtTooltip.tooltipProps} className="whitespace-nowrap">
-                      {t('detailModal.retried')} {formatTime(task.startedAt)}
-                    </ViewportTooltip>
-                  </span>
+                  <TooltipButton
+                    tooltip={`${t('detailModal.retried')} ${formatTime(task.startedAt)}`}
+                    ariaLabel={t('detailModal.showRetryTime')}
+                    showOnClick
+                    wrapperClassName="relative ml-1 inline-flex align-middle"
+                    className="inline-flex text-fg-faint transition hover:text-fg-secondary"
+                  >
+                    <InfoCircleIcon className="h-3.5 w-3.5" />
+                  </TooltipButton>
                 )}
                 {duration && <span>{t('detailModal.duration')}{duration}</span>}
               </div>

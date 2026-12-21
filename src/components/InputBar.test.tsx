@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { act, type ReactNode } from 'react'
+import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type TaskRecord } from '../types'
-import { useStore } from '../store'
+import { submitTask, useStore } from '../store'
+import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { createDefaultFalProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
 import { getImageModelFields } from '../domain/image'
@@ -23,30 +24,29 @@ vi.mock('../store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../store')>()
   return {
     ...actual,
+    submitTask: vi.fn(),
     addImageFromFile: async (file: File) => {
       actual.useStore.getState().addInputImage({ id: file.name, dataUrl: 'data:image/png;base64,aW1hZ2U=' })
     },
   }
 })
 
-vi.mock('./ViewportTooltip', () => ({
-  default: ({ visible, children }: { visible: boolean; children: ReactNode }) => visible ? <span data-tooltip>{children}</span> : null,
-}))
-
 describe('参考图超限提示', () => {
   let root: Root
   let container: HTMLDivElement
+  const getTip = () => document.body.querySelector('.fixed.pointer-events-none')
   const images = Array.from({ length: 4 }, (_, idx) => ({ id: `input-${idx}`, dataUrl: `data:image/png;base64,${idx}` }))
   const profile = createDefaultFalProfile({ id: 'fal', model: 'xai/grok-imagine-image' })
 
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.mocked(submitTask).mockClear()
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
     vi.stubGlobal('innerWidth', 400)
     useStore.setState({
       settings: normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id }),
-      appMode: 'gallery', inputImages: images, maskDraft: null, prompt: '',
+      showSettings: false, appMode: 'gallery', inputImages: images, maskDraft: null, prompt: '',
       params: { ...DEFAULT_PARAMS },
       reusedTaskApiProfileId: null, reusedTaskApiModel: null, tasks: [],
       lightboxImageId: null, confirmDialog: null, maskEditorImageId: null, sketchBoard: null,
@@ -101,7 +101,7 @@ describe('参考图超限提示', () => {
     expect(container.querySelectorAll('[data-input-image-index]')).toHaveLength(4)
     expect(thumb.querySelector('.grayscale')).not.toBeNull()
     act(() => { thumb.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('3 张参考图上限')
+    expect(getTip()?.textContent).toContain('3 张参考图上限')
     act(() => useStore.getState().setSettings({ profiles: [{ ...profile, model: 'xai/grok-imagine-image/v2.0' }] }))
     expect(container.querySelectorAll('.grayscale')).toHaveLength(0)
     expect(useStore.getState().inputImages).toEqual(images)
@@ -123,17 +123,17 @@ describe('参考图超限提示', () => {
       prompt: '测试', inputImages: [], params: { ...DEFAULT_PARAMS, output_format: 'gif', n: 4 },
     }))
     const button = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
-    expect(button.disabled).toBe(false)
+    expect(button.getAttribute('aria-disabled')).toBe('false')
     act(() => useStore.getState().setInputImages(images.slice(0, 3)))
     const thumbs = Array.from(container.querySelectorAll<HTMLElement>('[data-input-image-index]'))
     expect(thumbs.map((el) => Boolean(el.querySelector('.grayscale')))).toEqual([!editGif, true, true])
     act(() => { thumbs[1].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain(editGif ? '1 张参考图上限' : 'GIF 输出不支持参考图')
+    expect(getTip()?.textContent).toContain(editGif ? '1 张参考图上限' : 'GIF 输出不支持参考图')
     expect(useStore.getState().params).toMatchObject({ output_format: 'gif', n: 4 })
-    expect(button.disabled).toBe(true)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
     act(() => useStore.getState().setInputImages(images.slice(0, editGif ? 1 : 0)))
     expect(useStore.getState().params).toMatchObject({ output_format: 'gif', n: 4 })
-    expect(button.disabled).toBe(false)
+    expect(button.getAttribute('aria-disabled')).toBe('false')
     act(() => useStore.getState().setInputImages(images.slice(0, 3)))
     const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
     act(() => more.click())
@@ -142,7 +142,7 @@ describe('参考图超限提示', () => {
     const png = Array.from(formatRow.querySelectorAll('span')).find((el) => el.textContent === 'PNG')!
     act(() => png.click())
     expect(useStore.getState().params).toMatchObject({ output_format: 'png', n: 1 })
-    expect(button.disabled).toBe(false)
+    expect(button.getAttribute('aria-disabled')).toBe('false')
     expect(container.querySelectorAll('.grayscale')).toHaveLength(0)
   })
 
@@ -167,7 +167,7 @@ describe('参考图超限提示', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '3')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(label.textContent).toContain('最大请求数量为 1')
+    expect(getTip()?.textContent).toContain('最大请求数量为 1')
     act(() => input.blur())
     expect(input.value).toBe('1')
     expect(useStore.getState().params.n).toBe(1)
@@ -180,11 +180,20 @@ describe('参考图超限提示', () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, invalid)
         input.dispatchEvent(new Event('input', { bubbles: true }))
       })
-      expect(label.textContent).toContain(hint)
+      expect(getTip()?.textContent).toContain(hint)
       act(() => input.blur())
       expect(input.value).toBe('2')
       expect(useStore.getState().params.n).toBe(2)
     }
+  })
+
+  it('点击禁用的数量控件后，原因气泡在 2 秒后仍可见', () => {
+    act(() => useStore.setState({ appMode: 'agent', inputImages: [] }))
+    const label = Array.from(container.querySelectorAll('label')).find((el) => el.textContent?.includes('数量'))!
+    act(() => label.click())
+    expect(getTip()?.textContent).toContain('数量由模型根据提示词自动决定')
+    act(() => vi.advanceTimersByTime(2000))
+    expect(getTip()?.textContent).toContain('数量由模型根据提示词自动决定')
   })
 
   it('切换屏幕宽度时保留数量草稿，触顶时提示并拦截加号和上箭头', () => {
@@ -202,8 +211,10 @@ describe('参考图超限提示', () => {
       const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
       act(() => { input.dispatchEvent(event) })
       expect(event.defaultPrevented).toBe(true)
-      expect(input.parentElement?.textContent).toContain(`最大请求数量为 ${input.max}`)
+      expect(getTip()?.textContent).toContain(`最大请求数量为 ${input.max}`)
     }
+    act(() => vi.advanceTimersByTime(2000))
+    expect(getTip()).toBeNull()
     act(() => input.blur())
     expect(useStore.getState().params.n).toBe(Number(input.max))
   })
@@ -269,7 +280,54 @@ describe('参考图超限提示', () => {
     act(() => useStore.getState().setSettings({ profiles: [{ ...useStore.getState().settings.profiles[0], model: 'example-fixed' }] }))
     expect(useStore.getState().params).toMatchObject({ n: 1, output_format: 'jpeg', quality: 'auto' })
     expect(container.querySelector<HTMLInputElement>('input[type="number"]')?.disabled).toBe(true)
-    expect(container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')?.disabled).toBe(false)
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')?.getAttribute('aria-disabled')).toBe('false')
+  })
+
+  function openCompression(codexCli = false) {
+    act(() => useStore.setState({
+      settings: normalizeSettings({ profiles: [{ id: 'example', provider: 'openai', model: 'gpt-image-2.6-example', codexCli }], activeProfileId: 'example' }),
+      appMode: 'agent', inputImages: [], params: { ...DEFAULT_PARAMS, output_format: 'webp', output_compression: 65 },
+    }))
+    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    act(() => more.click())
+    return container.querySelector<HTMLInputElement>('[aria-label="压缩率"]')!
+  }
+
+  it('长按合法的压缩率输入框不拦截点击或弹出气泡，输入越界值时立即提示', () => {
+    const input = openCompression()
+    expect(input.disabled).toBe(false)
+    expect(input.value).toBe('65')
+    act(() => { input.dispatchEvent(new Event('touchstart', { bubbles: true })) })
+    act(() => vi.advanceTimersByTime(550))
+    expect(getTip()).toBeNull()
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+    act(() => {
+      input.dispatchEvent(new Event('touchend', { bubbles: true }))
+      input.dispatchEvent(click)
+    })
+    expect(click.defaultPrevented).toBe(false)
+    expect(getTip()).toBeNull()
+    act(() => {
+      input.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '101')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(getTip()?.textContent).toContain('压缩率须为')
+  })
+
+  it('点击禁用的压缩率行获焦后，鼠标移出立即收起气泡，悬停审核行只显示审核提示', () => {
+    const row = openCompression(true).parentElement!
+    act(() => {
+      row.focus()
+      row.click()
+    })
+    expect(document.activeElement).toBe(row)
+    expect(getTip()?.textContent).toContain('Codex CLI 不支持压缩率参数')
+    const moderation = row.nextElementSibling!
+    act(() => { row.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: container })) })
+    expect(getTip()).toBeNull()
+    act(() => { moderation.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(getTip()?.textContent).toContain('Codex CLI 不支持审核参数')
   })
 
   it('WebP 可同时设置背景和压缩率，必填压缩率清空后恢复原值', () => {
@@ -291,15 +349,16 @@ describe('参考图超限提示', () => {
     for (const [draft, reason] of [['101', '压缩率须为'], ['65.5', '此值须为整数'], ['', '当前接口需要参数 output_compression']]) {
       act(() => {
         input.focus()
+        input.click()
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, draft)
         input.dispatchEvent(new Event('input', { bubbles: true }))
       })
-      expect(input.parentElement?.querySelector('[data-tooltip]')?.textContent).toContain(reason)
+      expect(getTip()?.textContent).toContain(reason)
       act(() => input.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: container })))
-      expect(input.parentElement?.querySelector('[data-tooltip]')?.textContent).toContain(reason)
+      expect(getTip()?.textContent).toContain(reason)
       act(() => input.blur())
       expect(input.value).toBe('65')
-      expect(input.parentElement?.querySelector('[data-tooltip]')).toBeNull()
+      expect(getTip()).toBeNull()
       expect(useStore.getState().params.output_compression).toBe(65)
     }
   })
@@ -316,15 +375,16 @@ describe('参考图超限提示', () => {
       inputImages: [], params: { ...DEFAULT_PARAMS, aspect_ratio: 'auto', resolution: '2K' },
     }))
     const button = (label: string) => Array.from(container.querySelectorAll('button')).find((el) => el.textContent === label)!
+    const isDisabled = (label: string) => button(label).getAttribute('aria-disabled') === 'true'
     act(() => button('尺寸2K').click())
     act(() => button('按比例').click())
-    expect(button('16:9').disabled).toBe(true)
+    expect(isDisabled('16:9')).toBe(true)
     act(() => button('1K').click())
-    expect(button('16:9').disabled).toBe(false)
+    expect(isDisabled('16:9')).toBe(false)
     act(() => button('16:9').click())
-    expect(button('2K').disabled).toBe(false)
+    expect(isDisabled('2K')).toBe(false)
     act(() => button('2K').click())
-    expect(button('16:9').disabled).toBe(true)
+    expect(isDisabled('16:9')).toBe(true)
     act(() => button('确定').click())
     expect(useStore.getState().params).toMatchObject({ aspect_ratio: '1:1', resolution: '2K' })
   })
@@ -346,13 +406,12 @@ describe('参考图超限提示', () => {
     act(() => button('确定').click())
     expect(useStore.getState().params).toMatchObject({ size: '3840x2160', aspect_ratio: '16:9', resolution: '4K' })
     act(() => button('尺寸3840x2160').click())
-    expect(button('自动比例').disabled).toBe(false)
+    expect(button('自动比例').getAttribute('aria-disabled')).toBe('false')
     act(() => button('自动比例').click())
-    expect(button('4K').disabled).toBe(true)
+    expect(button('4K').getAttribute('aria-disabled')).toBe('true')
     expect(button('4K').closest('.grid-cols-4')).toBeTruthy()
-    act(() => button('4K').parentElement!.dispatchEvent(new Event('touchend', { bubbles: true })))
-    act(() => button('4K').parentElement!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: container })))
-    expect(container.textContent).toContain('自动比例不支持 4K 分辨率')
+    act(() => button('4K').click())
+    expect(getTip()?.textContent).toContain('自动比例不支持 4K 分辨率')
     act(() => button('确定').click())
     expect(useStore.getState().params).toMatchObject({ size: '2K', aspect_ratio: 'auto', resolution: '2K' })
   })
@@ -370,7 +429,7 @@ describe('参考图超限提示', () => {
     const button = (label: string) => Array.from(container.querySelectorAll('button')).find((el) => el.textContent === label)!
     act(() => button('尺寸2K').click())
     act(() => button('按比例').click())
-    expect(button('1.5K').disabled).toBe(true)
+    expect(button('1.5K').getAttribute('aria-disabled')).toBe('true')
     act(() => button('16:9').click())
     expect(container.textContent).toContain('2730x1536')
     expect(button('确定').disabled).toBe(false)
@@ -390,15 +449,16 @@ describe('参考图超限提示', () => {
       params: { ...DEFAULT_PARAMS, size: '1024x1024' }, inputImages: [],
     }))
     const button = (label: string) => Array.from(container.querySelectorAll('button')).find((el) => el.textContent === label)!
+    const isDisabled = (label: string) => button(label).getAttribute('aria-disabled') === 'true'
     act(() => button('尺寸1024x1024').click())
-    expect(button('4K').disabled).toBe(true)
-    expect(button('16:9').disabled).toBe(true)
-    act(() => button('4K').parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
-    expect(container.querySelector('[data-tooltip]')?.textContent).toBe('当前配置只支持两种宽高')
-    expect(button('2K').disabled).toBe(false)
+    expect(isDisabled('4K')).toBe(true)
+    expect(isDisabled('16:9')).toBe(true)
+    act(() => button('4K').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })))
+    expect(getTip()?.textContent).toBe('当前配置只支持两种宽高')
+    expect(isDisabled('2K')).toBe(false)
     act(() => button('2K').click())
-    expect(button('1:1').disabled).toBe(true)
-    expect(button('16:9').disabled).toBe(false)
+    expect(isDisabled('1:1')).toBe(true)
+    expect(isDisabled('16:9')).toBe(false)
     expect(button('确定').disabled).toBe(false)
     act(() => button('确定').click())
     expect(useStore.getState().params.size).toBe('2560x1440')
@@ -409,8 +469,10 @@ describe('参考图超限提示', () => {
     const start = new Event('touchstart', { bubbles: true, cancelable: true })
     Object.defineProperty(start, 'touches', { value: [{ clientX: 10, clientY: 10 }] })
     act(() => { thumb.dispatchEvent(start) })
-    act(() => vi.advanceTimersByTime(450))
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('3 张参考图上限')
+    act(() => vi.advanceTimersByTime(499))
+    expect(getTip()).toBeNull()
+    act(() => vi.advanceTimersByTime(1))
+    expect(getTip()?.textContent).toContain('3 张参考图上限')
     // 继续按住 600ms 阅读提示再松手，依然拦截兼容点击
     act(() => {
       vi.advanceTimersByTime(600)
@@ -479,8 +541,13 @@ describe('参考图超限提示', () => {
 
   it('达到上限后仍能打开添加菜单', () => {
     const add = container.querySelector<HTMLButtonElement>('button[aria-label="添加图片"]')!
+    act(() => add.focus())
+    expect(getTip()?.textContent).toBe('添加图片')
     act(() => add.click())
     expect(add.getAttribute('aria-expanded')).toBe('true')
+    expect(getTip()).toBeNull()
+    act(() => { add.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(getTip()).toBeNull()
   })
 
   it('添加参考图后保留已选的 SVG，用户可以改选 PNG', () => {
@@ -489,12 +556,12 @@ describe('参考图超限提示', () => {
       useStore.setState({ prompt: '测试', inputImages: [], params: { ...DEFAULT_PARAMS, output_format: 'svg' } })
     })
     const button = () => container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
-    expect(button().disabled).toBe(false)
+    expect(button().getAttribute('aria-disabled')).toBe('false')
     act(() => useStore.setState({ inputImages: images.slice(0, 1) }))
     expect(useStore.getState().params.output_format).toBe('svg')
-    expect(button().disabled).toBe(true)
+    expect(button().getAttribute('aria-disabled')).toBe('true')
     act(() => useStore.getState().setParams({ output_format: 'png' }))
-    expect(button().disabled).toBe(false)
+    expect(button().getAttribute('aria-disabled')).toBe('false')
   })
 
   it.each(['gif', 'svg'] as const)('进入 Agent 清理 %s、数量和透明输出，切回画廊不恢复', (output_format) => {
@@ -524,17 +591,92 @@ describe('参考图超限提示', () => {
     expect(useStore.getState().sketchBoard).toMatchObject({ replaceImageId: images[0].id })
   })
 
-  it('读取草稿参考图期间仍可编辑，图片就绪后可以发送', () => {
+  it('展开和恢复输入框时同步按钮的按下状态', () => {
+    const editor = container.querySelector<HTMLElement>('[contenteditable]')!
+    Object.defineProperty(editor, 'scrollHeight', { value: 1000 })
+    act(() => useStore.setState({ prompt: '测试' }))
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="展开输入框"]')!
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+    act(() => button.click())
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+    act(() => button.click())
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('长按可用的生成按钮松手后仍可提交', () => {
     act(() => {
-      useStore.getState().setSettings({ profiles: [{ ...profile, apiKey: 'test-key' }] })
+      useStore.getState().setSettings({ profiles: [{ ...profile, apiKey: 'example' }] })
+      useStore.setState({ prompt: '测试', inputImages: [] })
+    })
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
+    act(() => { button.dispatchEvent(new Event('touchstart', { bubbles: true })) })
+    act(() => vi.advanceTimersByTime(550))
+    act(() => {
+      button.dispatchEvent(new Event('touchend', { bubbles: true }))
+      button.click()
+    })
+    expect(submitTask).toHaveBeenCalledTimes(1)
+  })
+
+  it('读取参考图时点击或长按可查看禁用原因，关闭后可重弹，图片就绪后才提交', () => {
+    act(() => {
+      useStore.getState().setSettings({ profiles: [{ ...profile, apiKey: 'example' }] })
       useStore.setState({ prompt: '参考这张图', inputImages: [{ ...images[0], dataUrl: '' }] })
     })
-    const buttons = container.querySelectorAll<HTMLButtonElement>('button[aria-label="生成图像"]')
-    expect(buttons.length).toBeGreaterThan(0)
-    for (const button of buttons) expect(button.disabled).toBe(true)
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
+    expect(button.disabled).toBe(false)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
     expect(container.querySelector('[contenteditable="true"]')).not.toBeNull()
+    act(() => button.click())
+    expect(getTip()?.textContent).toBe('正在读取参考图')
     act(() => useStore.getState().setInputImages([images[0]]))
-    for (const button of buttons) expect(button.disabled).toBe(false)
+    expect(button.getAttribute('aria-disabled')).toBe('false')
+    expect(getTip()).toBeNull()
+    act(() => useStore.getState().setInputImages([{ ...images[0], dataUrl: '' }]))
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(getTip()).toBeNull()
+    act(() => button.click())
+    expect(getTip()?.textContent).toBe('正在读取参考图')
+    act(() => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })) })
+    expect(getTip()).toBeNull()
+    act(() => button.click())
+    expect(getTip()?.textContent).toBe('正在读取参考图')
+    act(() => dismissAllTooltips())
+    expect(getTip()).toBeNull()
+    act(() => { button.dispatchEvent(new Event('touchstart', { bubbles: true })) })
+    act(() => vi.advanceTimersByTime(500))
+    expect(getTip()?.textContent).toBe('正在读取参考图')
+    act(() => {
+      button.dispatchEvent(new Event('touchend', { bubbles: true }))
+      button.click()
+    })
+    expect(submitTask).not.toHaveBeenCalled()
+    act(() => useStore.getState().setInputImages([images[0]]))
+    expect(button.getAttribute('aria-disabled')).toBe('false')
+    expect(getTip()).toBeNull()
+    act(() => button.click())
+    expect(submitTask).toHaveBeenCalledTimes(1)
+  })
+
+  it('禁用的背景选项点击外部关闭提示后，再次点击可查看原因', () => {
+    act(() => useStore.setState({
+      inputImages: [],
+      params: { ...DEFAULT_PARAMS, output_format: 'svg' },
+      settings: normalizeSettings({
+        activeProfileId: 'example',
+        profiles: [{ id: 'example', provider: 'google', model: 'gemini-nano-banana-3' }],
+      }),
+    }))
+    const more = Array.from(container.querySelectorAll('button')).find((el) => el.textContent?.startsWith('更多'))!
+    act(() => more.click())
+    const row = Array.from(container.querySelectorAll('span')).find((el) => el.textContent === '背景')!.parentElement!
+    const trigger = row.querySelector<HTMLElement>('.cursor-pointer')!
+    act(() => trigger.click())
+    expect(getTip()?.textContent).toBe('SVG 输出不支持背景选项')
+    act(() => { row.parentElement!.dispatchEvent(new Event('pointerdown', { bubbles: true })) })
+    expect(getTip()).toBeNull()
+    act(() => trigger.click())
+    expect(getTip()?.textContent).toBe('SVG 输出不支持背景选项')
   })
 
   it('已有遮罩不支持时置灰并提示，切回支持的模型后恢复', () => {
@@ -544,23 +686,23 @@ describe('参考图超限提示', () => {
     })
     const submits = container.querySelectorAll<HTMLButtonElement>('button[aria-label="遮罩编辑"]')
     expect(submits.length).toBeGreaterThan(0)
-    for (const button of submits) expect(button.disabled).toBe(true)
+    for (const button of submits) expect(button.getAttribute('aria-disabled')).toBe('true')
     const thumb = container.querySelector<HTMLElement>('[data-input-image-index="0"]')!
     expect(thumb.querySelector('.grayscale')).not.toBeNull()
     expect(Array.from(container.querySelectorAll('button')).some((button) => button.textContent === '移除遮罩')).toBe(false)
     act(() => { thumb.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('当前模型不支持遮罩编辑')
+    expect(getTip()?.textContent).toContain('当前模型不支持遮罩编辑')
     act(() => { thumb.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })) })
     const start = new Event('touchstart', { bubbles: true, cancelable: true })
     Object.defineProperty(start, 'touches', { value: [{ clientX: 10, clientY: 10 }] })
     act(() => { thumb.dispatchEvent(start) })
-    act(() => vi.advanceTimersByTime(450))
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('当前模型不支持遮罩编辑')
+    act(() => vi.advanceTimersByTime(500))
+    expect(getTip()?.textContent).toContain('当前模型不支持遮罩编辑')
     act(() => useStore.getState().setSettings({ profiles: [{ ...profile, model: 'openai/gpt-image-2.6/sunburst', apiKey: 'test-key' }] }))
     expect(thumb.querySelector('.grayscale')).toBeNull()
     expect(useStore.getState().maskDraft).not.toBeNull()
     expect(useStore.getState().inputImages).toEqual(images)
-    for (const button of submits) expect(button.disabled).toBe(false)
+    for (const button of submits) expect(button.getAttribute('aria-disabled')).toBe('false')
   })
 
   it('不支持的遮罩主图预览提供移除遮罩，普通参考图仍可替换', async () => {
@@ -630,8 +772,8 @@ describe('参考图超限提示', () => {
       act(() => { thumb.dispatchEvent(event) })
       expect(event.defaultPrevented).toBe(false)
     }
-    act(() => vi.advanceTimersByTime(450))
-    expect(container.querySelector('[data-tooltip]')).toBeNull()
+    act(() => vi.advanceTimersByTime(500))
+    expect(getTip()).toBeNull()
     expect(document.body.style.overflow).not.toBe('hidden')
     expect(useStore.getState().inputImages).toEqual(images)
   })
@@ -639,9 +781,13 @@ describe('参考图超限提示', () => {
   it('滚动参考图区时关闭缩略图提示', () => {
     const thumb = container.querySelector<HTMLElement>('[data-input-image-index="3"]')!
     act(() => { thumb.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')).not.toBeNull()
+    expect(getTip()).not.toBeNull()
+    act(() => dismissAllTooltips())
+    expect(getTip()).toBeNull()
+    act(() => { thumb.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(getTip()).not.toBeNull()
     act(() => { container.querySelector('[role="region"][aria-label="参考图"]')!.dispatchEvent(new Event('scroll')) })
-    expect(container.querySelector('[data-tooltip]')).toBeNull()
+    expect(getTip()).toBeNull()
   })
 
   it('在首页提示词中粘贴图文时同时插入文字和参考图', async () => {
@@ -700,14 +846,14 @@ describe('参考图超限提示', () => {
       })
     })
     const galleryBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
-    expect(galleryBtn.disabled).toBe(true)
+    expect(galleryBtn.getAttribute('aria-disabled')).toBe('true')
     act(() => { galleryBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('DALL·E')
+    expect(getTip()?.textContent).toContain('DALL·E')
 
     // 回车提交也被锁定，不创建任务
     const editor = container.querySelector<HTMLElement>('[contenteditable="true"]')!
     act(() => { editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
-    expect(useStore.getState().tasks).toHaveLength(0)
+    expect(submitTask).not.toHaveBeenCalled()
 
     // 未配置 API Key 时优先提示尚未完成 API 配置，且按钮保持可点击以打开设置
     act(() => {
@@ -721,7 +867,11 @@ describe('参考图超限提示', () => {
     const noKeyBtn = container.querySelector<HTMLButtonElement>('button[aria-label="请先配置 API"]')!
     expect(noKeyBtn.disabled).toBe(false)
     act(() => { noKeyBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('尚未完成 API 配置')
+    expect(getTip()?.textContent).toContain('尚未完成 API 配置')
+    act(() => noKeyBtn.click())
+    expect(useStore.getState().showSettings).toBe(true)
+    expect(getTip()).toBeNull()
+    act(() => useStore.getState().setShowSettings(false))
 
     // new-api Responses 模式下选中 Gemini 文本模型时在画廊同样锁定发送
     act(() => {
@@ -733,9 +883,9 @@ describe('参考图超限提示', () => {
       })
     })
     const geminiTextBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
-    expect(geminiTextBtn.disabled).toBe(true)
+    expect(geminiTextBtn.getAttribute('aria-disabled')).toBe('true')
     act(() => { geminiTextBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('不支持直接生成图像')
+    expect(getTip()?.textContent).toContain('不支持直接生成图像')
 
     // 输出 SVG 且 svgModel 不受支持时锁定发送
     act(() => {
@@ -748,7 +898,7 @@ describe('参考图超限提示', () => {
       })
     })
     const svgBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
-    expect(svgBtn.disabled).toBe(true)
+    expect(svgBtn.getAttribute('aria-disabled')).toBe('true')
 
     // Nano Banana 3 使用原生分层 SVG，不受隐藏的旧 svgModel 影响
     act(() => {
@@ -760,7 +910,7 @@ describe('参考图超限提示', () => {
         }),
       })
     })
-    expect(container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!.disabled).toBe(false)
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!.getAttribute('aria-disabled')).toBe('false')
 
     // Agent 混合模式：文本模型不受支持时锁定发送按钮
     act(() => {
@@ -781,9 +931,9 @@ describe('参考图超限提示', () => {
       })
     })
     const agentTextBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
-    expect(agentTextBtn.disabled).toBe(true)
+    expect(agentTextBtn.getAttribute('aria-disabled')).toBe('true')
     act(() => { agentTextBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('不是支持的文本或图像生成模型')
+    expect(getTip()?.textContent).toContain('不是支持的文本或图像生成模型')
 
     // Agent 混合模式：图像模型不受支持时同样锁定发送按钮
     act(() => {
@@ -801,9 +951,9 @@ describe('参考图超限提示', () => {
       })
     })
     const agentImgBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
-    expect(agentImgBtn.disabled).toBe(true)
+    expect(agentImgBtn.getAttribute('aria-disabled')).toBe('true')
     act(() => { agentImgBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('Imagen')
+    expect(getTip()?.textContent).toContain('Imagen')
   })
 
   it('Agent 模式首页模型选择器禁灰当前模式不可用的模型，且 Nano Banana 3 SVG 下隐藏背景摘要并显示中文禁用标签', () => {
@@ -853,9 +1003,9 @@ describe('参考图超限提示', () => {
       })
     })
     const nativeGeminiBtn = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
-    expect(nativeGeminiBtn.disabled).toBe(true)
+    expect(nativeGeminiBtn.getAttribute('aria-disabled')).toBe('true')
     act(() => { nativeGeminiBtn.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('原生 Agent 模式仅支持 Responses API 文本模型')
+    expect(getTip()?.textContent).toContain('原生 Agent 模式仅支持 Responses API 文本模型')
 
     // 混合 Agent 模式：图像配置同时含文本模型和图像模型时，文本模型在图像侧禁灰
     act(() => {
@@ -957,9 +1107,9 @@ describe('参考图超限提示', () => {
       })
     })
     const imgOnlySubmit = container.querySelector<HTMLButtonElement>('button[aria-label="生成图像"]')!
-    expect(imgOnlySubmit.disabled).toBe(true)
+    expect(imgOnlySubmit.getAttribute('aria-disabled')).toBe('true')
     act(() => { imgOnlySubmit.parentElement!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(container.querySelector('[data-tooltip]')?.textContent).toContain('图像模型')
+    expect(getTip()?.textContent).toContain('图像模型')
   })
 
   it('fal.ai Nano Banana 在「更多」最后显示安全容忍度与说明气泡，切换非 fal 隐藏并清理', () => {
@@ -983,11 +1133,20 @@ describe('参考图超限提示', () => {
 
     // 悬停显示说明气泡，展开下拉菜单后隐藏气泡
     act(() => { lastRow.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(lastRow.querySelector('[data-tooltip]')?.textContent).toBe('1 最严格，6 最宽松，默认为 4')
+    expect(getTip()?.textContent).toBe('1 最严格，6 最宽松，默认为 4')
     act(() => lastRow.querySelector<HTMLElement>('.cursor-pointer')!.click())
-    expect(lastRow.querySelector('[data-tooltip]')).toBeNull()
-    const option6 = Array.from(lastRow.querySelectorAll('span')).find((el) => el.textContent === '6')!
-    act(() => option6.click())
+    expect(getTip()).toBeNull()
+    const option6 = lastRow.querySelector<HTMLElement>('[data-option-value="6"]')!
+    act(() => { option6.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect(getTip()).toBeNull()
+    act(() => { option6.dispatchEvent(new Event('touchstart', { bubbles: true })) })
+    act(() => vi.advanceTimersByTime(550))
+    expect(getTip()).toBeNull()
+    act(() => {
+      option6.dispatchEvent(new Event('touchend', { bubbles: true }))
+      option6.click()
+    })
+    expect(getTip()).toBeNull()
     expect(useStore.getState().params.safety_tolerance).toBe('6')
     expect(moreBtn.textContent).toMatch(/安全容忍度 6$/)
 

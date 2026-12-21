@@ -202,6 +202,7 @@ export function FavoriteCollectionListModal({
                         <FavoriteActionButton
                           tooltip={canDelete ? t('common.delete') : t('common.keepAtLeastOneCollection')}
                           disabled={!canDelete}
+                          showOnClick={!canDelete}
                           stopPropagation
                           onClick={(e) => {
                             e.preventDefault()

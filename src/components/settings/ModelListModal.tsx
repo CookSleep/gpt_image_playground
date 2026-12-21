@@ -183,16 +183,20 @@ export default function ModelListModal({ profile, customProvider, onClose, onSav
                   {visibleUnsupported.map((item) => (
                     <div
                       key={item.model}
-                      className="relative"
+                      className="relative cursor-not-allowed"
+                      tabIndex={0}
                       {...longPress.bind(() => setHoveredModel(item.model), { onCancel: () => setHoveredModel(null) })}
+                      onClick={() => setHoveredModel(item.model)}
                       onMouseEnter={() => setHoveredModel(item.model)}
                       onMouseLeave={() => setHoveredModel(null)}
+                      onFocus={() => setHoveredModel(item.model)}
+                      onBlur={() => setHoveredModel(null)}
                     >
                       <Checkbox
                         checked={false}
                         disabled
                         onChange={() => {}}
-                        className="min-h-11 break-all rounded-2xl bg-fill px-3.5 py-2 opacity-50 cursor-not-allowed"
+                        className="pointer-events-none min-h-11 break-all rounded-2xl bg-fill px-3.5 py-2 opacity-50"
                         label={item.model}
                       />
                       <ViewportTooltip

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, type ReactNode } from 'react'
+import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type AgentConversation, type AgentMessage, type AgentRound, type TaskRecord } from '../types'
@@ -26,12 +26,9 @@ vi.mock('../lib/imageCache', async (importOriginal) => ({
   subscribeImageThumbnail: () => () => {},
 }))
 
-vi.mock('./ViewportTooltip', () => ({
-  default: ({ visible, children }: { visible: boolean; children: ReactNode }) => visible ? <span role="tooltip">{children}</span> : null,
-}))
-
 let el: HTMLDivElement
 let root: ReturnType<typeof createRoot>
+const getTooltip = () => document.body.querySelector('.fixed.pointer-events-none')
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -80,8 +77,9 @@ async function renderImages(overrides: Partial<TaskRecord>) {
     ...overrides,
   }
   useStore.setState({ tasks: [task], detailTaskId: task.id })
+  const onCardClick = vi.fn()
   await act(async () => root.render(<>
-    <section data-testid="card"><TaskCard task={task} onReuse={() => {}} onEditOutputs={() => {}} onDelete={() => {}} onClick={() => {}} /></section>
+    <section data-testid="card"><TaskCard task={task} onReuse={() => {}} onEditOutputs={() => {}} onDelete={() => {}} onClick={onCardClick} /></section>
     <section data-testid="detail"><DetailModal /></section>
   </>))
   const img = el.querySelector<HTMLImageElement>(`[data-testid="detail"] img[data-image-id="${task.outputImages[0]}"]`)
@@ -92,6 +90,7 @@ async function renderImages(overrides: Partial<TaskRecord>) {
   }
   return {
     task,
+    onCardClick,
     card: el.querySelector('[data-testid="card"]')!,
     detail: el.querySelector('[data-testid="detail"] .grid.grid-cols-2')!,
   }
@@ -157,8 +156,18 @@ describe('图片结果参数', () => {
     expect(result.task.params).toMatchObject({ aspect_ratio: '16:9', resolution: '1K' })
     const badge = Array.from(result.card.querySelectorAll('[role="button"]')).find((item) => item.textContent === '2K')!
     expect(badge.className).toContain('bg-tint-yellow-strong')
-    await act(async () => badge.dispatchEvent(new MouseEvent('click', { bubbles: true })))
-    expect(result.card.querySelector('[role="tooltip"]')?.textContent).toBe('图片实际值')
+  })
+
+  it('点击实际值徽章不触发卡片点击，点外部关闭后可再次显示', async () => {
+    const { card, onCardClick } = await renderImages({})
+    const badge = Array.from(card.querySelectorAll<HTMLElement>('[role="button"]')).find((item) => item.textContent === '2K')!
+    act(() => badge.click())
+    expect(getTooltip()?.textContent).toBe('图片实际值')
+    act(() => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })) })
+    expect(getTooltip()).toBeNull()
+    act(() => badge.click())
+    expect(getTooltip()?.textContent).toBe('图片实际值')
+    expect(onCardClick).not.toHaveBeenCalled()
   })
 
   it('自动比例保留卡片省略和详情灰色对比', async () => {
@@ -195,7 +204,7 @@ describe('图片结果参数', () => {
     expect(result.detail.textContent).toContain('质量low|high')
     const badge = Array.from(result.detail.querySelectorAll('[role="button"]')).find((item) => item.textContent === 'high')!
     await act(async () => badge.dispatchEvent(new MouseEvent('click', { bubbles: true })))
-    expect(result.detail.querySelector('[role="tooltip"]')?.textContent).toBe('API 实际响应值')
+    expect(getTooltip()?.textContent).toBe('API 实际响应值')
   })
 
   it('切换结果图时详情按当前图片计算，卡片仍对应封面图', async () => {

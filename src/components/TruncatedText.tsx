@@ -10,45 +10,47 @@ interface TruncatedTextProps {
   className?: string
   tooltipClassName?: string
   selectable?: boolean
+  showOnClick?: boolean
 }
 
-/** 仅在文本发生横向或纵向截断时弹出气泡，桌面悬停或触屏长按查看完整内容 */
+/** 仅在文本发生横向或纵向截断时弹出气泡 */
 export default function TruncatedText({
   text,
   as = 'span',
   className = '',
   tooltipClassName = DEFAULT_TOOLTIP_CLASS,
   selectable = false,
+  showOnClick = false,
 }: TruncatedTextProps) {
   const ref = useRef<HTMLDivElement & HTMLParagraphElement & HTMLSpanElement>(null)
   const lastTouchAtRef = useRef(0)
-  const tooltip = useTooltip()
-
-  useEffect(() => {
-    tooltip.dismiss()
-  }, [text, tooltip.dismiss])
 
   const isTruncated = () => {
     const el = ref.current
     return Boolean(el && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1))
   }
+  const tooltip = useTooltip({ showOnClick, enabled: isTruncated })
 
-  const showIfTruncated = () => {
-    if (isTruncated()) tooltip.show()
-  }
+  useEffect(() => {
+    tooltip.dismiss()
+  }, [text, tooltip.dismiss])
 
   const handlers = {
     ...tooltip.handlers,
     onMouseEnter: () => {
-      // 忽略触屏轻点后浏览器补发的兼容 mouseenter，移动端仅靠长按展开气泡
-      if (Date.now() - lastTouchAtRef.current < 800) return
-      showIfTruncated()
+      // 忽略触屏轻点后浏览器补发的兼容 mouseenter
+      if (!showOnClick && Date.now() - lastTouchAtRef.current < 800) return
+      tooltip.show()
     },
-    onFocus: showIfTruncated,
-    onClick: tooltip.dismiss,
+    onClick: () => {
+      if (!showOnClick || (selectable && window.getSelection()?.toString())) {
+        tooltip.dismiss()
+        return
+      }
+      tooltip.handlers.onClick()
+    },
     onTouchStart: (e: ReactTouchEvent) => {
       lastTouchAtRef.current = Date.now()
-      if (!isTruncated()) return
       tooltip.handlers.onTouchStart(e)
     },
   }

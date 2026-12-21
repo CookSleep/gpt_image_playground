@@ -237,7 +237,7 @@ body.drag-selecting * {
     @apply bg-blue-500 text-white;
   }
 
-  .btn-primary:hover:where(:not(:disabled)) {
+  .btn-primary:hover:where(:not(:disabled):not([aria-disabled="true"])) {
     @apply bg-blue-600;
   }
 
@@ -245,7 +245,7 @@ body.drag-selecting * {
     @apply border border-transparent bg-fill text-fg-secondary transition;
   }
 
-  .btn-secondary:hover:where(:not(:disabled)) {
+  .btn-secondary:hover:where(:not(:disabled):not([aria-disabled="true"])) {
     @apply bg-fill-hover;
   }
 
@@ -257,7 +257,7 @@ body.drag-selecting * {
     @apply border border-transparent bg-danger-soft text-tone-red transition;
   }
 
-  .btn-danger-soft:hover:where(:not(:disabled)) {
+  .btn-danger-soft:hover:where(:not(:disabled):not([aria-disabled="true"])) {
     @apply bg-danger-soft-hover text-tone-red-strong;
   }
 

@@ -346,7 +346,7 @@ describe('任务原始数据弹窗', () => {
   })
 })
 
-describe('编辑历史', () => {
+describe('任务详情与编辑历史', () => {
   const editTask = (id: string, createdAt: number, inputImageIds: string[], outputImages: string[]): TaskRecord => ({
     id, prompt: `${id} prompt`, params: DEFAULT_PARAMS, inputImageIds, outputImages,
     status: 'done', error: null, createdAt, finishedAt: createdAt + 1, elapsed: 1,
@@ -364,8 +364,8 @@ describe('编辑历史', () => {
     return renderToStaticMarkup(<DetailModal />)
   }
 
-  const mountDetail = async (detailTaskId: string) => {
-    useStore.setState({ tasks, detailTaskId, detailTaskImageIndex: 0, detailTaskSource: null })
+  const mountDetail = async (detailTaskId: string, list = tasks) => {
+    useStore.setState({ tasks: list, detailTaskId, detailTaskImageIndex: 0, detailTaskSource: null })
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     const el = document.createElement('div')
     const root = createRoot(el)
@@ -379,6 +379,13 @@ describe('编辑历史', () => {
 
   const findButton = (el: Element, text: string) => [...el.querySelectorAll<HTMLElement>('button, [role="button"]')].find((item) => item.textContent?.includes(text))!
   const click = (target: Element) => act(async () => (target as HTMLElement).click())
+
+  it('点击重试时间图标显示本次重试时间', async () => {
+    const startedAt = 2000
+    const el = await mountDetail('retry', [{ ...editTask('retry', 1000, [], ['img']), startedAt, finishedAt: 3000 }])
+    await click(el.querySelector('[aria-label="查看重试时间"]')!)
+    expect(document.body.querySelector('.fixed.pointer-events-none')?.textContent).toBe(`重试于 ${new Date(startedAt).toLocaleString('zh-CN')}`)
+  })
 
   it('源图和编辑结果显示编辑历史入口，无关联编辑或无输出时不显示', () => {
     for (const id of ['root', 'batch', 'leaf']) expect(renderDetail(id)).toContain('共 4 个版本 · 2 条分支')
@@ -436,7 +443,7 @@ describe('编辑历史', () => {
     expect(el.querySelector('.max-w-5xl')).toBeNull()
   })
 
-  it('仅在文本实际截断时悬停显示气泡提示', async () => {
+  it('仅在预览提示词截断时悬停或点击显示完整内容', async () => {
     const el = await mountDetail('leaf')
     await click(el.querySelector('button[aria-label="编辑历史"]')!)
     const modal = el.querySelector('.max-w-5xl')!
@@ -444,6 +451,8 @@ describe('编辑历史', () => {
     const bodyTextCount = () => [...document.body.querySelectorAll('div.fixed')].filter((n) => n.textContent === 'leaf prompt').length
 
     // 未截断时不弹出气泡
+    await click(promptEl)
+    expect(bodyTextCount()).toBe(0)
     await act(async () => {
       promptEl.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     })
@@ -461,6 +470,9 @@ describe('编辑历史', () => {
       promptEl.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
     })
     expect(bodyTextCount()).toBe(0)
+
+    await click(promptEl)
+    expect(bodyTextCount()).toBe(1)
   })
 
   it('点击编辑历史入口打开弹窗时自动收起底层气泡', async () => {
@@ -475,7 +487,7 @@ describe('编辑历史', () => {
     })
     expect(document.body.querySelector('.fixed.pointer-events-none')).not.toBeNull()
 
-    await click(entryButton)
+    await click(statsEl)
     expect(el.querySelector('.max-w-5xl')).not.toBeNull()
     expect(document.body.querySelector('.fixed.pointer-events-none')).toBeNull()
   })

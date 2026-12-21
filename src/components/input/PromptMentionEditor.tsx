@@ -9,7 +9,7 @@ import { collectAgentRoundOutputImageSlots } from '../../lib/agentImageReference
 import { getContentEditableCursor, getContentEditablePlainText, getContentEditableSelection, getMentionTagHtml, setContentEditableCursor, setContentEditableSelection, syncMentionTagSelection } from '../../lib/contentEditableMentions'
 import { useVisibleTasks } from '../../hooks/usePrivacyMode'
 import { CloseIcon, CollapseIcon, ExpandIcon } from '../icons'
-import ButtonTooltip from './buttonTooltip'
+import { TooltipButton } from '../TooltipButton'
 
 type AtImageOption =
   | { type: 'input'; key: string; label: string; imageId: string; dataUrl: string; imageIndex: number }
@@ -82,8 +82,6 @@ export default function PromptMentionEditor({
   const prevHeightRef = useRef(42)
   const [isSingleLine, setIsSingleLine] = useState(true)
   const [promptCanExpand, setPromptCanExpand] = useState(false)
-  const [clearPromptHover, setClearPromptHover] = useState(false)
-  const [expandPromptHover, setExpandPromptHover] = useState(false)
   const [atImageMenuIndex, setAtImageMenuIndex] = useState(0)
   const [atImageMenuDismissed, setAtImageMenuDismissed] = useState(false)
   const isUserInputRef = useRef(false)
@@ -533,47 +531,25 @@ export default function PromptMentionEditor({
         </div>
       )}
       {prompt.length > 0 && (
-        <div
-          className={`absolute z-10 ${
-            isSingleLine ? 'right-3 top-1/2 -translate-y-1/2' : 'right-3 top-3'
-          }`}
-          onMouseEnter={() => setClearPromptHover(true)}
-          onMouseLeave={() => setClearPromptHover(false)}
+        <TooltipButton
+          tooltip={t('promptMentionEditor.clearText')}
+          wrapperClassName={`absolute z-10 ${isSingleLine ? 'right-3 top-1/2 -translate-y-1/2' : 'right-3 top-3'}`}
+          className="modal-close flex items-center justify-center transition-all duration-200 focus:outline-none"
+          onClick={handleClearPrompt}
         >
-          <ButtonTooltip visible={clearPromptHover} text={t('promptMentionEditor.clearText')} />
-          <button
-            type="button"
-            onClick={() => {
-              setClearPromptHover(false)
-              handleClearPrompt()
-            }}
-            className="modal-close flex items-center justify-center transition-all duration-200 focus:outline-none"
-            aria-label={t('promptMentionEditor.clearText')}
-          >
-            <CloseIcon className="w-3.5 h-3.5" />
-          </button>
-        </div>
+          <CloseIcon className="w-3.5 h-3.5" />
+        </TooltipButton>
       )}
       {showPromptExpand && (
-        <div
-          className="absolute bottom-2.5 right-2.5 z-10"
-          onMouseEnter={() => setExpandPromptHover(true)}
-          onMouseLeave={() => setExpandPromptHover(false)}
+        <TooltipButton
+          tooltip={promptExpanded ? t('promptMentionEditor.restoreInputSize') : t('common.expandInput')}
+          ariaPressed={promptExpanded}
+          wrapperClassName="absolute bottom-2.5 right-2.5 z-10"
+          className="flex items-center justify-center rounded-md p-1 text-fg-faint transition-colors hover:bg-fill hover:text-fg-secondary focus:outline-none"
+          onClick={onToggleExpanded}
         >
-          <ButtonTooltip visible={expandPromptHover} text={promptExpanded ? t('promptMentionEditor.restoreInputSize') : t('common.expandInput')} />
-          <button
-            type="button"
-            onClick={() => {
-              setExpandPromptHover(false)
-              onToggleExpanded()
-            }}
-            className="flex items-center justify-center rounded-md p-1 text-fg-faint transition-colors hover:bg-fill hover:text-fg-secondary focus:outline-none"
-            aria-label={promptExpanded ? t('promptMentionEditor.restoreInputSize') : t('common.expandInput')}
-            aria-pressed={promptExpanded}
-          >
-            {promptExpanded ? <CollapseIcon className="h-4 w-4" /> : <ExpandIcon className="h-4 w-4" />}
-          </button>
-        </div>
+          {promptExpanded ? <CollapseIcon className="h-4 w-4" /> : <ExpandIcon className="h-4 w-4" />}
+        </TooltipButton>
       )}
     </div>
   )

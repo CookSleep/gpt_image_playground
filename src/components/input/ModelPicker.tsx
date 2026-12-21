@@ -194,7 +194,10 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                         {...longPress.bind(() => setHoveredModel(key), { onCancel: () => setHoveredModel(null) })}
                         onClick={() => {
                           longPress.clearTimer()
-                          if (disabled) return
+                          if (disabled) {
+                            setHoveredModel(key)
+                            return
+                          }
                           setHoveredModel(null)
                           setOpen(false)
                           onChange(group.profileId, model)
@@ -202,6 +205,8 @@ export default function ModelPicker({ value, groups, activeProfileId, canSwitchP
                         }}
                         onMouseEnter={() => setHoveredModel(key)}
                         onMouseLeave={() => setHoveredModel(null)}
+                        onFocus={() => setHoveredModel(key)}
+                        onBlur={() => setHoveredModel(null)}
                         className={`relative flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
                           disabled
                             ? 'cursor-not-allowed opacity-50 text-fg-muted'

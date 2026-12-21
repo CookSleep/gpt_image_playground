@@ -8,10 +8,11 @@ import { getAgentTextModelUnsupportedReason, getHybridPreferredImageModel, getIm
 import { getInputImageUrls } from '../lib/inputImages'
 import { splitBatchPrompts } from '../lib/batchPrompts'
 import { suppressGlobalClicks } from '../lib/clickSuppression'
+import { useTooltip } from '../hooks/useTooltip'
 import SizePickerModal from './SizePickerModal'
+import ViewportTooltip from './ViewportTooltip'
 import { ImportIcon, LinkIcon, PlusIcon, SketchIcon } from './icons'
 import AddImageUrlsModal from './input/addImageUrlsModal'
-import ButtonTooltip from './input/buttonTooltip'
 import DragUploadOverlay from './input/dragUploadOverlay'
 import InputBatchBars from './input/inputBatchBars'
 import InputParamsPanel from './input/inputParamsPanel'
@@ -56,11 +57,10 @@ export default function InputBar() {
   const { isDragging, handleFileUpload } = useImageUpload()
   const [promptExpanded, setPromptExpanded] = useState(false)
   const [promptExpandedTop, setPromptExpandedTop] = useState(0)
-  const [submitHover, setSubmitHover] = useState(false)
-  const [attachHover, setAttachHover] = useState(false)
   const [mobileCollapsed, setMobileCollapsed] = useState(false)
   const [showSizePicker, setShowSizePicker] = useState(false)
   const [showUploadMenu, setShowUploadMenu] = useState(false)
+  const addImageTooltip = useTooltip({ enabled: () => !showUploadMenu })
   const [showAddImageUrls, setShowAddImageUrls] = useState(false)
   const handleRef = useRef<HTMLDivElement>(null)
   const dragTouchRef = useRef({ startY: 0, moved: false })
@@ -225,7 +225,14 @@ export default function InputBar() {
     : appMode === 'agent' ? t('inputBar.aGalleryBatchIsRunningWaitFor') : t('inputBar.aBatchIsRunningWaitForIt'))
   const canSubmit = Boolean(prompt.trim() && !activeAgentIsRunning && !submitDisabledReason)
   const submitTooltipText = activeAgentIsRunning ? t('inputBar.stopGeneration') : submitDisabledReason
-  const showSubmitTooltip = submitHover && Boolean(submitTooltipText)
+  const submitDisabled = hasSubmitApiConfig && !activeAgentIsRunning && !canSubmit
+  const submitTooltip = useTooltip({
+    showOnClick: submitDisabled && Boolean(submitTooltipText),
+    enabled: () => Boolean(submitTooltipText),
+  })
+  useEffect(() => {
+    if (!submitTooltipText) submitTooltip.dismiss()
+  }, [submitTooltipText, submitTooltip.dismiss])
   const promptPlaceholder = batchEnabled
     ? t('inputBar.leaveTwoBlankLinesBetweenPromptsEnter')
     : t('inputBar.describeTheImageYouWantToGenerate')
@@ -312,16 +319,14 @@ export default function InputBar() {
     }
   }, [])
   const addImageButton = (
-    <div
-      data-add-image-menu
-      className="relative flex-shrink-0"
-      onMouseEnter={() => setAttachHover(true)}
-      onMouseLeave={() => setAttachHover(false)}
-    >
-      {!isMobile && <ButtonTooltip visible={attachHover && !showUploadMenu} text={uploadImageTooltipText} />}
+    <div data-add-image-menu className="relative flex-shrink-0">
+      <ViewportTooltip {...addImageTooltip.tooltipProps} className="whitespace-nowrap">
+        {uploadImageTooltipText}
+      </ViewportTooltip>
       <button
+        {...addImageTooltip.handlers}
         onClick={() => {
-          setAttachHover(false)
+          addImageTooltip.dismiss()
           setShowUploadMenu(!showUploadMenu)
         }}
         className="p-2.5 rounded-xl transition-all shadow-sm bg-gray-200 dark:bg-white/[0.06] hover:bg-gray-300 dark:hover:bg-white/[0.1] text-fg-muted hover:shadow"
@@ -473,22 +478,29 @@ export default function InputBar() {
             </div>
             <div className="flex items-center gap-2 sm:shrink-0">
               {addImageButton}
-              <div
-                className="relative flex-1 sm:flex-none"
-                onMouseEnter={() => setSubmitHover(true)}
-                onMouseLeave={() => setSubmitHover(false)}
-              >
-                <ButtonTooltip visible={showSubmitTooltip} text={submitTooltipText} />
+              <div className="relative flex-1 sm:flex-none" {...submitTooltip.handlers}>
+                <ViewportTooltip {...submitTooltip.tooltipProps} className="w-max max-w-[calc(100vw-1rem)] break-words whitespace-normal">
+                  {submitTooltipText}
+                </ViewportTooltip>
                 <button
-                  onClick={() => activeAgentIsRunning ? stopActiveAgentResponse() : hasSubmitApiConfig ? submitCurrentMode() : setShowSettings(true)}
-                  disabled={activeAgentIsRunning ? false : hasSubmitApiConfig ? !canSubmit : false}
+                  onClick={() => {
+                    if (submitDisabled) return
+                    submitTooltip.dismiss()
+                    if (activeAgentIsRunning) stopActiveAgentResponse()
+                    else if (hasSubmitApiConfig) submitCurrentMode()
+                    else setShowSettings(true)
+                  }}
+                  disabled={submitDisabled && !submitTooltipText}
+                  aria-disabled={submitDisabled}
                   aria-label={submitButtonAriaLabel}
                   className={`w-full flex items-center justify-center gap-2 py-2.5 sm:p-2.5 rounded-xl text-sm font-medium transition-all shadow-sm sm:hover:shadow ${
                     activeAgentIsRunning
                       ? 'btn-danger'
                       : !hasSubmitApiConfig
                       ? 'bg-gray-300 dark:bg-white/[0.06] text-white cursor-pointer'
-                      : 'btn-primary disabled:bg-gray-300 dark:disabled:bg-white/[0.04] disabled:opacity-50 disabled:cursor-not-allowed'
+                      : submitDisabled
+                      ? 'bg-gray-300 dark:bg-white/[0.04] text-white opacity-50 cursor-not-allowed'
+                      : 'btn-primary'
                   }`}
                 >
                   {activeAgentIsRunning ? (

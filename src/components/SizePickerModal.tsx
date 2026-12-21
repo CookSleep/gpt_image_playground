@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { t, translateMessage, useLanguage } from '../lib/i18n'
 import type { TaskParams } from '../types'
 import type { SizePolicy } from '../domain/image'
 import { SIZE_PATTERN, SIZE_RATIOS, parseRatio } from '../lib/size'
 import { useDialogLayer } from '../hooks/useDialogLayer'
+import { useLongPress } from '../hooks/useLongPress'
 import { CloseIcon, InfoCircleIcon } from './icons'
+import { TooltipButton } from './TooltipButton'
 import ViewportTooltip from './ViewportTooltip'
 
 const TOOLTIP_CLASS = 'w-max max-w-[min(16rem,calc(100vw-1rem))] text-center'
@@ -85,14 +87,8 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
   const [customW, setCustomW] = useState(currentPixels?.[1] ?? '1024')
   const [customH, setCustomH] = useState(currentPixels?.[2] ?? '1024')
 
-  const [hintVisible, setHintVisible] = useState(false)
-  const hintTimerRef = useRef<number | null>(null)
-  // 当前显示原因的置灰按钮
   const [disabledHint, setDisabledHint] = useState<string | null>(null)
-
-  useEffect(() => () => {
-    if (hintTimerRef.current != null) window.clearTimeout(hintTimerRef.current)
-  }, [])
+  const longPress = useLongPress()
 
   const activeRatio = ratio === 'custom' ? customRatio : ratio
   const parsedCustomRatio = parseRatio(customRatio)
@@ -129,37 +125,43 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
     || mode === 'resolution' && customSize !== previewSize)
   const candidateRatios = [...new Set([...presetRatios, customRatio, ...sizePolicy.ratios])]
 
-  const showHint = () => setHintVisible(true)
-  const hideHint = () => {
-    setHintVisible(false)
-    clearHintTimer()
+  function sizeButton(key: string, reason: string | undefined, className: string, onClick: () => void, children: ReactNode = key) {
+    const disabled = Boolean(reason)
+    const show = () => setDisabledHint(key)
+    const hide = () => setDisabledHint(null)
+    return (
+      <button
+        key={key}
+        type="button"
+        aria-disabled={disabled}
+        className={`${className} aria-disabled:cursor-not-allowed aria-disabled:opacity-40`}
+        {...disabled && {
+          ...longPress.bind(show, { onCancel: hide }),
+          onMouseEnter: show,
+          // 触屏松手时也会触发 pointerleave，气泡保留到下次点按。
+          onPointerLeave: (event: React.PointerEvent) => {
+            if (event.pointerType !== 'touch') hide()
+          },
+          onFocus: show,
+          onBlur: hide,
+        }}
+        onClick={() => {
+          if (disabled) {
+            show()
+            return
+          }
+          onClick()
+        }}
+      >
+        {children}
+        {reason && (
+          <ViewportTooltip visible={disabledHint === key} onDismiss={hide} className={TOOLTIP_CLASS}>
+            {translateMessage(reason)}
+          </ViewportTooltip>
+        )}
+      </button>
+    )
   }
-  const clearHintTimer = () => {
-    if (hintTimerRef.current != null) {
-      window.clearTimeout(hintTimerRef.current)
-      hintTimerRef.current = null
-    }
-  }
-  const startHintTouch = () => {
-    hintTimerRef.current = window.setTimeout(() => {
-      setHintVisible(true)
-      hintTimerRef.current = null
-    }, 450)
-  }
-
-  // 置灰按钮不响应鼠标和点击事件，由外层容器在悬停或轻点时显示原因，移开或点别处时关闭
-  const disabledHintHandlers = (key: string, disabled: boolean) => ({
-    onMouseEnter: () => {
-      if (disabled) setDisabledHint(key)
-    },
-    // 触屏轻点后浏览器会模拟鼠标移出，提示由下一次点击关闭。
-    onPointerLeave: (e: React.PointerEvent) => {
-      if (e.pointerType !== 'touch') setDisabledHint(null)
-    },
-    onTouchEnd: () => {
-      if (disabled) setDisabledHint(key)
-    },
-  })
 
   const changeMode = (next: Mode) => {
     setDisabledHint(null)
@@ -211,18 +213,13 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
 
         <div className="space-y-6">
           <div className="flex rounded-xl bg-fill p-1">
-            <div className="relative flex flex-1" {...disabledHintHandlers('auto', Boolean(autoDisabledReason))}>
-              <button
-                onClick={() => changeMode('auto')}
-                disabled={Boolean(autoDisabledReason)}
-                className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${mode === 'auto' ? 'raised text-fg' : 'text-fg-muted hover:text-fg-body'}`}
-              >
-                {tieredAuto ? t('sizePickerModal.autoAspectRatio') : t('common.auto')}
-              </button>
-              <ViewportTooltip visible={disabledHint === 'auto'} onDismiss={() => setDisabledHint(null)} className={TOOLTIP_CLASS}>
-                {autoDisabledReason && translateMessage(autoDisabledReason)}
-              </ViewportTooltip>
-            </div>
+            {sizeButton(
+              'auto',
+              autoDisabledReason,
+              `flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'auto' ? 'raised text-fg' : autoDisabledReason ? 'text-fg-muted' : 'text-fg-muted hover:text-fg-body'}`,
+              () => changeMode('auto'),
+              tieredAuto ? t('sizePickerModal.autoAspectRatio') : t('common.auto'),
+            )}
             <button
               onClick={() => changeMode('ratio')}
               className={`flex-1 rounded-lg py-1.5 text-sm font-medium transition ${mode === 'ratio' ? 'raised text-fg' : 'text-fg-muted hover:text-fg-body'}`}
@@ -251,12 +248,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                     <div className={`mt-4 grid ${tierGrid} gap-2`}>
                       {sizePolicy.resolutionChoices.map((item) => {
                         const reason = resolveSelection(item, 'auto', item, 'tier').error
-                        return (
-                          <div key={item} className="relative" {...disabledHintHandlers(item, Boolean(reason))}>
-                            <button className={`${buttonClass(tier === item)} w-full disabled:cursor-not-allowed disabled:opacity-40`} disabled={Boolean(reason)} onClick={() => setTier(item)}>{item}</button>
-                            <ViewportTooltip visible={disabledHint === item} onDismiss={() => setDisabledHint(null)} className={TOOLTIP_CLASS}>{reason && translateMessage(reason)}</ViewportTooltip>
-                          </div>
-                        )
+                        return sizeButton(item, reason, buttonClass(tier === item), () => setTier(item))
                       })}
                     </div>
                   )}
@@ -282,29 +274,15 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                       const currentReason = ratioReason(item, activeRatio, 'tier')
                       const alternative = currentReason ? candidateRatios.find((aspect) => aspect !== 'auto' && aspect !== activeRatio && !ratioReason(item, aspect, 'tier')) : undefined
                       const reason = sizePolicy.codexCliSize && !sizePolicy.resolutions.includes(item) ? t('sizePickerModal.codexCliDoesNotSupportResolutionsAbove') : alternative ? undefined : currentReason
-                      const disabled = Boolean(reason)
-                      return (
-                        <div key={item} className="relative" {...disabledHintHandlers(item, disabled)}>
-                          <button
-                            className={`${buttonClass(tier === item)} w-full disabled:cursor-not-allowed disabled:opacity-40`}
-                            onClick={() => {
-                              setTier(item)
-                              if (!alternative) return
-                              if (presetRatios.includes(alternative)) setRatio(alternative)
-                              else {
-                                setRatio('custom')
-                                setCustomRatio(alternative)
-                              }
-                            }}
-                            disabled={disabled}
-                          >
-                            {item}
-                          </button>
-                          <ViewportTooltip visible={disabledHint === item} onDismiss={() => setDisabledHint(null)} className={TOOLTIP_CLASS}>
-                            {reason && translateMessage(reason)}
-                          </ViewportTooltip>
-                        </div>
-                      )
+                      return sizeButton(item, reason, buttonClass(tier === item), () => {
+                        setTier(item)
+                        if (!alternative) return
+                        if (presetRatios.includes(alternative)) setRatio(alternative)
+                        else {
+                          setRatio('custom')
+                          setCustomRatio(alternative)
+                        }
+                      })
                     })}
                   </div>
                 </section>
@@ -317,26 +295,23 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                       const isHorizontal = w > h
                       const isSquare = w === h
                       const reason = ratioReason(tier, aspect, 'ratio')
-                      return (
-                        <div key={aspect} className="relative" {...disabledHintHandlers(aspect, Boolean(reason))}>
-                          <button
-                            className={`${buttonClass(ratio === aspect)} flex w-full flex-col items-center justify-center gap-1.5 !py-2.5 disabled:cursor-not-allowed disabled:opacity-40`}
-                            disabled={Boolean(reason)}
-                            onClick={() => setRatio(aspect)}
-                          >
-                            <div className="flex h-5 w-5 items-center justify-center">
-                              <div
-                                className="border-[1.5px] border-current rounded-[3px] opacity-60"
-                                style={{
-                                  width: isHorizontal || isSquare ? '100%' : `${(w / h) * 100}%`,
-                                  height: !isHorizontal || isSquare ? '100%' : `${(h / w) * 100}%`,
-                                }}
-                              />
-                            </div>
-                            <span className="text-xs">{aspect}</span>
-                          </button>
-                          <ViewportTooltip visible={disabledHint === aspect} onDismiss={() => setDisabledHint(null)} className={TOOLTIP_CLASS}>{reason && translateMessage(reason)}</ViewportTooltip>
-                        </div>
+                      return sizeButton(
+                        aspect,
+                        reason,
+                        `${buttonClass(ratio === aspect)} flex flex-col items-center justify-center gap-1.5 !py-2.5`,
+                        () => setRatio(aspect),
+                        <>
+                          <div className="flex h-5 w-5 items-center justify-center">
+                            <div
+                              className="border-[1.5px] border-current rounded-[3px] opacity-60"
+                              style={{
+                                width: isHorizontal || isSquare ? '100%' : `${(w / h) * 100}%`,
+                                height: !isHorizontal || isSquare ? '100%' : `${(h / w) * 100}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="text-xs">{aspect}</span>
+                        </>,
                       )
                     })}
                     <button className={`${buttonClass(ratio === 'custom')} col-span-4`} onClick={() => setRatio('custom')}>
@@ -413,20 +388,14 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, autoDi
                 {previewSize ? selection.params.size : t('sizePickerModal.invalidSize')}
               </span>
               {isClamped && (
-                <div
-                  className="relative flex items-center"
-                  onMouseEnter={showHint}
-                  onMouseLeave={hideHint}
-                  onTouchStart={startHintTouch}
-                  onTouchEnd={clearHintTimer}
-                  onTouchCancel={hideHint}
-                  onClick={showHint}
+                <TooltipButton
+                  showOnClick
+                  tooltip={t('sizePickerModal.theImageSizeWasAdjustedToFit')}
+                  tooltipClassName={`${TOOLTIP_CLASS} whitespace-pre-line`}
+                  className="text-yellow-500 cursor-pointer"
                 >
-                  <InfoCircleIcon className="w-5 h-5 text-yellow-500 cursor-pointer" />
-                  <ViewportTooltip visible={hintVisible} className={`${TOOLTIP_CLASS} whitespace-pre-line`}>
-                    {t('sizePickerModal.theImageSizeWasAdjustedToFit')}
-                  </ViewportTooltip>
-                </div>
+                  <InfoCircleIcon className="w-5 h-5" />
+                </TooltipButton>
               )}
             </div>
             {previewError && <p className="mt-1 text-xs text-red-500" role="status">{translateMessage(previewError)}</p>}
