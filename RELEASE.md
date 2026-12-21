@@ -1,27 +1,27 @@
-## v0.10.6（2026-12-21）
+## v0.10.7（2026-12-22）
 
 ### 变更
 
-- 提取公共的截断文本气泡组件并复用到设置中的 Skill 路径等位置，文本未截断时不再弹出多余气泡。
+- 统一全站提示气泡交互规范：有主操作的按钮、链接与卡片内文本保持悬停或触屏长按查看提示；说明图标、实际参数徽章、解释禁用原因的控件以及无点击操作的静态截断文本统一支持点击与长按展开，长按触发时长统一为 500ms。
+- 统一底层提示气泡实现并移除旧的输入栏提示封装，同时为更新弹窗的状态文字补充截断气泡提示。
 
 ### 修复
 
-- 修复手机横屏或矮屏视口下编辑历史树被预览区挤出可视区域的问题，现在可纵向滚动完整查看与切换历史节点。
-- 修复极窄屏幕下编辑历史预览底部模型名被压缩至不可见、参考图胶囊与详情按钮重叠的问题。
-- 修复截断文本气泡展开后再次点击未能收起，以及打开编辑历史弹窗时底层详情气泡可能残留的问题。
-- 修复长文本气泡在上下空间均不足时容易超出视口底部的问题，改为优先向空间更大的一侧展开并保持在视口范围内。
+- 修复输入栏禁用提交按钮、添加图片、清空提示词与展开输入框按钮缺少触屏查看提示或键盘聚焦支持的问题。
+- 修复输入栏参数提示、实际参数徽章与尺寸修正图标在点击外部关闭气泡后，再次点击无法重新弹出的问题。
+- 修复尺寸弹窗的禁用选项在触屏滑动松手时误弹提示，以及任务卡片内点击实际参数徽章会误打开详情弹窗的问题。
 
 ---
 
-## v0.10.6 (2026-12-21)
+## v0.10.7 (2026-12-22)
 
 ### Changed
 
-- Extracted a shared truncated-text tooltip component and reused it for the Skill path in Settings so tooltips only appear when text is actually truncated.
+- Unified tooltip interaction across the app: controls with primary actions keep hover and touch long-press tooltips, while info icons, actual-value badges, disabled controls explaining why they are unavailable, and static non-clickable truncated text support both click/tap and long-press, with a consistent 500ms long-press delay.
+- Consolidated underlying tooltip logic and removed legacy input-bar tooltip wrappers, and replaced the native `title` attribute on the update modal status label with the shared truncated-text tooltip.
 
 ### Fixed
 
-- Fixed an issue where the edit history tree could be pushed out of view on mobile landscape or short viewports by enabling vertical scrolling to browse and switch nodes.
-- Fixed an issue on narrow mobile screens where the model name in the edit history preview footer collapsed and the reference badge overlapped the details button.
-- Fixed tooltips staying open when tapping truncated text again or lingering above the edit history modal when opened from task details.
-- Fixed long-text tooltips overflowing past the bottom of the viewport by preferring the side with more space and clamping the vertical position within viewport bounds.
+- Fixed the disabled submit button, add-image button, clear-prompt button, and expand-input button in the input bar missing touch or keyboard focus tooltip support.
+- Fixed tooltips on input parameter hints, actual-value badges, and the clamped-size info icon failing to reopen after being dismissed by clicking or tapping outside.
+- Fixed disabled options in the size picker falsely showing tooltips after scrolling on touch screens, and fixed clicking an actual-value badge on a task card unintentionally opening the task detail modal.
