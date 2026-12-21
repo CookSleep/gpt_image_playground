@@ -878,12 +878,20 @@
     "imageCopied": "图片已复制"
   },
   "imageEditTree": {
-    "additionalReferences": "其他参考图",
-    "currentImage": "当前图片",
+    "branchCount": "{{count}} 条分支",
+    "currentDetail": "当前详情",
+    "currentTaskDetail": "当前所在任务",
     "editResult": "编辑结果",
-    "referenceImage": "打开其他参考图 {{index}}",
-    "sourceImage": "来源图片",
-    "title": "图片编辑树"
+    "externalSourceHint": "外部原图，无对应任务",
+    "extraReferences": "参考图 +{{count}}",
+    "imageCount": "{{count}} 张",
+    "openDetailShort": "打开详情",
+    "openTaskDetail": "查看任务详情",
+    "previewing": "预览中",
+    "selectOutputImage": "预览第 {{index}} 张结果",
+    "sourceImage": "源图",
+    "title": "编辑历史",
+    "versionCount": "共 {{count}} 个版本"
   },
   "imageMessages": {
     "1IsStrictest6IsMostPermissive": "1 最严格，6 最宽松，默认为 4",

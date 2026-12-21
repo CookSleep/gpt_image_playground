@@ -899,12 +899,24 @@
     "imageCopied": "Image copied"
   },
   "imageEditTree": {
-    "additionalReferences": "Additional references",
-    "currentImage": "Current image",
+    "branchCount_one": "{{count}} branch",
+    "branchCount_other": "{{count}} branches",
+    "currentDetail": "Current",
+    "currentTaskDetail": "Current task",
     "editResult": "Edit result",
-    "referenceImage": "Open additional reference {{index}}",
-    "sourceImage": "Source image",
-    "title": "Image edit tree"
+    "externalSourceHint": "External source image",
+    "extraReferences_one": "+{{count}} ref",
+    "extraReferences_other": "+{{count}} refs",
+    "imageCount_one": "{{count}} image",
+    "imageCount_other": "{{count}} images",
+    "openDetailShort": "Details",
+    "openTaskDetail": "Open task details",
+    "previewing": "Preview",
+    "selectOutputImage": "Preview output {{index}}",
+    "sourceImage": "Source",
+    "title": "Edit history",
+    "versionCount_one": "{{count}} version",
+    "versionCount_other": "{{count}} versions"
   },
   "imageMessages": {
     "1IsStrictest6IsMostPermissive": "1 is strictest, 6 is most permissive, and 4 is the default",
