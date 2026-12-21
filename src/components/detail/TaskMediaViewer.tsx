@@ -1,17 +1,33 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { TaskRecord } from '../../types'
 import { removeTaskOutput, retryTask, useStore } from '../../store'
 import { copyTextToClipboard, getClipboardFailureMessage } from '../../lib/clipboard'
 import { downloadImageEntriesAsZip, downloadImageIds, getDownloadErrorMessage, getImageZipEntries, notifyDownloadResult } from '../../lib/downloadImages'
 import type { getTaskLifecycle, getTaskOutputSlots } from '../../lib/taskState'
 import { dismissAllTooltips } from '../../lib/tooltipDismiss'
-import { CodeIcon, CopyIcon, DownloadIcon, ExclamationIcon, HistoryIcon, LinkIcon, RefreshIcon, SpinnerIcon, TrashIcon } from '../icons'
+import { CodeIcon, CopyIcon, DownloadIcon, ExclamationIcon, HistoryIcon, ImageIcon, LinkIcon, RefreshIcon, SpinnerIcon, TrashIcon } from '../icons'
 import { TooltipButton } from '../TooltipButton'
 import { t, translateMessage, useLanguage } from '../../lib/i18n'
 
 interface PaginationProps {
   imageIndex: number
   setImageIndex: (index: number) => void
+}
+
+interface TaskImageStageProps extends PaginationProps {
+  className: string
+  src: string
+  imageId: string
+  ratio: string
+  size: string
+  fallbackChip?: ReactNode
+  count: number
+  onOpen: () => void
+  topRightBefore?: ReactNode
+  downloadImageId?: string
+  downloadAllImageIds?: string[]
+  downloadFileNameBase?: string
+  children?: ReactNode
 }
 
 interface TaskMediaViewerProps extends PaginationProps {
@@ -52,6 +68,102 @@ function Pagination({ imageIndex, setImageIndex, count }: PaginationProps & { co
         {imageIndex + 1} / {count}
       </span>
     </>
+  )
+}
+
+// 详情与编辑历史共用的图片预览舞台；有 imageId 但原图尚未读取时显示占位图标
+export function TaskImageStage({
+  className, src, imageId, ratio, size, fallbackChip, count, imageIndex, setImageIndex, onOpen,
+  topRightBefore, downloadImageId, downloadAllImageIds, downloadFileNameBase, children,
+}: TaskImageStageProps) {
+  useLanguage()
+  const showToast = useStore((s) => s.showToast)
+  const zipDownloadRoutes = useStore((s) => s.settings.zipDownloadRoutes)
+  const batchIds = downloadAllImageIds && downloadAllImageIds.length > 1 ? downloadAllImageIds : undefined
+  const showTopRight = Boolean(topRightBefore || downloadImageId || batchIds)
+
+  const handleDownloadSingle = async (e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (!downloadImageId) return
+    try {
+      const result = await downloadImageIds([downloadImageId], downloadFileNameBase || `image-${downloadImageId}`)
+      notifyDownloadResult(result, showToast, t('common.downloadComplete'))
+    } catch (err) {
+      console.error(err)
+      showToast(getDownloadErrorMessage(err), 'error')
+    }
+  }
+
+  const handleDownloadAll = async () => {
+    if (!batchIds) return
+    try {
+      const fileNameBase = downloadFileNameBase || `image-${batchIds[0]}`
+      const result = zipDownloadRoutes.includes('task-detail-all')
+        ? await downloadImageEntriesAsZip(getImageZipEntries(batchIds, fileNameBase), fileNameBase)
+        : await downloadImageIds(batchIds, fileNameBase)
+      notifyDownloadResult(result, showToast)
+    } catch (err) {
+      console.error(err)
+      showToast(getDownloadErrorMessage(err), 'error')
+    }
+  }
+
+  return (
+    <div className={`relative flex items-center justify-center bg-sunken ${className}`}>
+      {showTopRight && (
+        <div className="absolute right-3 top-[15px] z-20 flex items-center gap-1.5">
+          {topRightBefore}
+          {downloadImageId && (
+            <TooltipButton
+              tooltip={t('common.downloadImage')}
+              wrapperClassName="relative group flex"
+              onClick={(e) => void handleDownloadSingle(e)}
+              className="scrim-btn px-1.5 py-0.5"
+            >
+              <DownloadIcon className="h-4 w-4" />
+            </TooltipButton>
+          )}
+          {batchIds && (
+            <TooltipButton
+              tooltip={t('common.downloadAll')}
+              wrapperClassName="relative group flex"
+              stopPropagation
+              onClick={() => void handleDownloadAll()}
+              className="scrim-btn pl-1.5 pr-2 py-0.5 gap-0.5"
+            >
+              <DownloadIcon className="h-4 w-4" />
+              <span className="text-[9px] font-bold leading-none mt-[1px]">{t('taskMediaViewer.allOutputsBadge')}</span>
+            </TooltipButton>
+          )}
+        </div>
+      )}
+      {src ? (
+        <>
+          <img
+            src={src}
+            data-image-id={imageId}
+            data-output-image-ids={batchIds ? batchIds.join(',') : undefined}
+            className="saveable-image max-w-[calc(100%-2rem)] max-h-[calc(100%-2rem)] object-contain cursor-pointer"
+            onClick={onOpen}
+            alt=""
+          />
+          <div data-selectable-text className="absolute left-4 top-[15px] flex items-center gap-1.5">
+            {ratio && size ? (
+              <>
+                <span className="scrim-chip text-xs px-2 py-0.5 font-mono">
+                  {ratio}
+                </span>
+                <span className="scrim-chip text-white/90 text-xs px-2 py-0.5 font-medium">
+                  {size}
+                </span>
+              </>
+            ) : fallbackChip}
+          </div>
+        </>
+      ) : imageId && <ImageIcon className="w-10 h-10 text-fg-faint" />}
+      <Pagination count={count} imageIndex={imageIndex} setImageIndex={setImageIndex} />
+      {children}
+    </div>
   )
 }
 
@@ -112,29 +224,26 @@ export default function TaskMediaViewer({
     }
   }
 
-  const downloadOutput = async (e: React.MouseEvent, original = false) => {
+  const downloadOriginalOutput = async (e: React.MouseEvent) => {
     e.stopPropagation()
-    const id = original ? currentOriginalOutputImageId : currentOutputImageId
-    if (!id) return
+    if (!currentOriginalOutputImageId) return
     try {
-      const result = await downloadImageIds([id], `task-${task.id}${original ? '-orig' : ''}`)
-      notifyDownloadResult(result, showToast, original ? t('taskMediaViewer.originalImageDownloaded') : t('common.downloadComplete'))
+      const result = await downloadImageIds([currentOriginalOutputImageId], `task-${task.id}-orig`)
+      notifyDownloadResult(result, showToast, t('taskMediaViewer.originalImageDownloaded'))
     } catch (err) {
       console.error(err)
       showToast(getDownloadErrorMessage(err), 'error')
     }
   }
 
-  const downloadBatch = async (route: 'task-detail-all' | 'task-detail-partial') => {
-    const partial = route === 'task-detail-partial'
-    const ids = partial ? streamPartialImageIds : task.outputImages
-    if (!ids.length) return
+  const downloadPartialOutputs = async () => {
+    if (!streamPartialImageIds.length) return
     try {
-      const fileNameBase = `task-${task.id}${partial ? '-partial' : ''}`
-      const result = zipDownloadRoutes.includes(route)
-        ? await downloadImageEntriesAsZip(getImageZipEntries(ids, fileNameBase), fileNameBase)
-        : await downloadImageIds(ids, fileNameBase)
-      notifyDownloadResult(result, showToast, partial ? (n) => t('taskMediaViewer.downloadedIntermediateImages', { count: n }) : undefined)
+      const fileNameBase = `task-${task.id}-partial`
+      const result = zipDownloadRoutes.includes('task-detail-partial')
+        ? await downloadImageEntriesAsZip(getImageZipEntries(streamPartialImageIds, fileNameBase), fileNameBase)
+        : await downloadImageIds(streamPartialImageIds, fileNameBase)
+      notifyDownloadResult(result, showToast, (n) => t('taskMediaViewer.downloadedIntermediateImages', { count: n }))
     } catch (err) {
       console.error(err)
       showToast(getDownloadErrorMessage(err), 'error')
@@ -142,93 +251,55 @@ export default function TaskMediaViewer({
   }
 
   return (
-    <div className="md:w-1/2 w-full h-64 md:h-auto bg-sunken relative flex items-center justify-center flex-shrink-0 min-h-[16rem]">
-      {task.status === 'done' && outputLen > 0 && (
-        <div className="absolute right-3 top-[15px] z-20 flex items-center gap-1.5">
-          {currentOutputSlot && outputLen > 1 && (
-            <TooltipButton
-              tooltip={t('taskMediaViewer.deleteResult')}
-              wrapperClassName="relative group flex"
-              onClick={() => {
-                setConfirmDialog({
-                  title: t('taskMediaViewer.deleteResult'),
-                  message: t('taskMediaViewer.deleteThisResult'),
-                  tone: 'danger',
-                  awaitAction: true,
-                  busyText: t('taskMediaViewer.deleting'),
-                  action: () => removeTaskOutput(task.id, currentOutputSlot),
-                })
-              }}
-              className="scrim-btn px-1.5 py-0.5 hover:text-red-400 transition-colors"
-            >
-              <TrashIcon className="h-4 w-4" />
-            </TooltipButton>
-          )}
-          {currentOutputImageId && (
-            <TooltipButton
-              tooltip={t('common.downloadImage')}
-              wrapperClassName="relative group flex"
-              onClick={(e) => void downloadOutput(e)}
-              className="scrim-btn px-1.5 py-0.5"
-            >
-              <DownloadIcon className="h-4 w-4" />
-            </TooltipButton>
-          )}
-          {task.outputImages.length > 1 && (
-            <TooltipButton
-              tooltip={t('common.downloadAll')}
-              wrapperClassName="relative group flex"
-              stopPropagation
-              onClick={() => void downloadBatch('task-detail-all')}
-              className="scrim-btn pl-1.5 pr-2 py-0.5 gap-0.5"
-            >
-              <DownloadIcon className="h-4 w-4" />
-              <span className="text-[9px] font-bold leading-none mt-[1px]">{t('taskMediaViewer.allOutputsBadge')}</span>
-            </TooltipButton>
-          )}
-        </div>
+    <TaskImageStage
+      className="md:w-1/2 w-full h-64 md:h-auto flex-shrink-0 min-h-[16rem]"
+      src={task.status === 'done' ? previewSrc : ''}
+      imageId={task.status === 'done' ? currentOutputImageId : ''}
+      ratio={imageRatio}
+      size={imageSize}
+      fallbackChip={duration && (
+        <span className="scrim-chip flex items-center gap-1 text-xs px-2 py-0.5 font-mono">
+          <HistoryIcon className="w-3 h-3" />
+          {duration}
+        </span>
       )}
-      {task.status === 'done' && outputLen > 0 && previewSrc && (
-        <>
-          <img
-            src={previewSrc}
-            data-image-id={currentOutputImageId}
-            className="saveable-image max-w-[calc(100%-2rem)] max-h-[calc(100%-2rem)] object-contain cursor-pointer"
-            onClick={onOpenOutput}
-            alt=""
-          />
-          <div data-selectable-text className="absolute left-4 top-[15px] flex items-center gap-1.5">
-            {imageRatio && imageSize ? (
-              <>
-                <span className="scrim-chip text-xs px-2 py-0.5 font-mono">
-                  {imageRatio}
-                </span>
-                <span className="scrim-chip text-white/90 text-xs px-2 py-0.5 font-medium">
-                  {imageSize}
-                </span>
-              </>
-            ) : (
-              duration && (
-                <span className="scrim-chip flex items-center gap-1 text-xs px-2 py-0.5 font-mono">
-                  <HistoryIcon className="w-3 h-3" />
-                  {duration}
-                </span>
-              )
-            )}
-          </div>
-          <Pagination count={outputLen} imageIndex={imageIndex} setImageIndex={setImageIndex} />
-          {currentOriginalOutputImageId && (
-            <TooltipButton
-              tooltip={t('taskMediaViewer.downloadOriginal')}
-              wrapperClassName="absolute bottom-4 right-4 z-20 flex"
-              onClick={(e) => void downloadOutput(e, true)}
-              className="scrim-btn gap-0.5 py-0.5 pl-1.5 pr-2"
-            >
-              <DownloadIcon className="h-4 w-4" />
-              <span className="text-[9px] font-bold leading-none mt-[1px] uppercase">{t('taskMediaViewer.originalBadge')}</span>
-            </TooltipButton>
-          )}
-        </>
+      count={task.status === 'done' || task.status === 'running' ? count : 0}
+      imageIndex={imageIndex}
+      setImageIndex={setImageIndex}
+      onOpen={onOpenOutput}
+      topRightBefore={task.status === 'done' && currentOutputSlot && outputLen > 1 && (
+        <TooltipButton
+          tooltip={t('taskMediaViewer.deleteResult')}
+          wrapperClassName="relative group flex"
+          onClick={() => {
+            setConfirmDialog({
+              title: t('taskMediaViewer.deleteResult'),
+              message: t('taskMediaViewer.deleteThisResult'),
+              tone: 'danger',
+              awaitAction: true,
+              busyText: t('taskMediaViewer.deleting'),
+              action: () => removeTaskOutput(task.id, currentOutputSlot),
+            })
+          }}
+          className="scrim-btn px-1.5 py-0.5 hover:text-red-400 transition-colors"
+        >
+          <TrashIcon className="h-4 w-4" />
+        </TooltipButton>
+      )}
+      downloadImageId={task.status === 'done' && outputLen > 0 ? currentOutputImageId : ''}
+      downloadAllImageIds={task.status === 'done' && outputLen > 0 ? task.outputImages : undefined}
+      downloadFileNameBase={`task-${task.id}`}
+    >
+      {task.status === 'done' && previewSrc && currentOriginalOutputImageId && (
+        <TooltipButton
+          tooltip={t('taskMediaViewer.downloadOriginal')}
+          wrapperClassName="absolute bottom-4 right-4 z-20 flex"
+          onClick={(e) => void downloadOriginalOutput(e)}
+          className="scrim-btn gap-0.5 py-0.5 pl-1.5 pr-2"
+        >
+          <DownloadIcon className="h-4 w-4" />
+          <span className="text-[9px] font-bold leading-none mt-[1px] uppercase">{t('taskMediaViewer.originalBadge')}</span>
+        </TooltipButton>
       )}
       {task.status === 'done' && currentOutputSlot && (remoteUrl || currentOutputError) && (
         <div className={`w-full max-w-md px-4 text-center ${remoteUrl ? 'text-tone-amber' : 'text-red-500'}`}>
@@ -246,7 +317,6 @@ export default function TaskMediaViewer({
           ) : (
             <p className="mt-2 line-clamp-[8] whitespace-pre-line text-sm leading-relaxed break-words">{currentOutputError && translateMessage(currentOutputError)}</p>
           )}
-          <Pagination count={outputLen} imageIndex={imageIndex} setImageIndex={setImageIndex} />
         </div>
       )}
       {(phase === 'running' || phase === 'recovering') && (
@@ -274,7 +344,6 @@ export default function TaskMediaViewer({
                   {t('taskMediaViewer.streamingPreview')}
                 </span>
               )}
-              <Pagination count={streamPreviewLen} imageIndex={imageIndex} setImageIndex={setImageIndex} />
             </>
           )}
         </>
@@ -341,7 +410,7 @@ export default function TaskMediaViewer({
               <TooltipButton
                 tooltip={t('taskMediaViewer.downloadIntermediateImages')}
                 wrapperClassName="relative group"
-                onClick={() => void downloadBatch('task-detail-partial')}
+                onClick={() => void downloadPartialOutputs()}
                 className="inline-flex items-center justify-center rounded-full border border-amber-200/80 bg-tint-amber px-3 py-1.5 text-tone-amber transition hover:bg-tint-amber-strong dark:border-amber-500/20"
               >
                 <DownloadIcon className="h-4 w-4" />
@@ -361,6 +430,6 @@ export default function TaskMediaViewer({
           </div>
         </div>
       )}
-    </div>
+    </TaskImageStage>
   )
 }

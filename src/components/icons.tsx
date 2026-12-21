@@ -385,3 +385,14 @@ export function DatabaseIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   )
 }
+
+export function GitBranchIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" {...props}>
+      <circle cx="6" cy="5" r="2" />
+      <circle cx="6" cy="19" r="2" />
+      <circle cx="18" cy="6" r="2" />
+      <path d="M6 7v10M18 8c0 6-4 11-10 11" />
+    </svg>
+  )
+}

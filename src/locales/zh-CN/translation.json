@@ -877,6 +877,22 @@
     "couldNotAddReferenceImage": "加入参考图失败：{{detail}}",
     "imageCopied": "图片已复制"
   },
+  "imageEditTree": {
+    "branchCount": "{{count}} 条分支",
+    "currentDetail": "当前详情",
+    "currentTaskDetail": "当前所在任务",
+    "editResult": "编辑结果",
+    "externalSourceHint": "外部原图，无对应任务",
+    "extraReferences": "参考图 +{{count}}",
+    "imageCount": "{{count}} 张",
+    "openDetailShort": "打开详情",
+    "openTaskDetail": "查看任务详情",
+    "previewing": "预览中",
+    "selectOutputImage": "预览第 {{index}} 张结果",
+    "sourceImage": "源图",
+    "title": "编辑历史",
+    "versionCount": "共 {{count}} 个版本"
+  },
   "imageMessages": {
     "1IsStrictest6IsMostPermissive": "1 最严格，6 最宽松，默认为 4",
     "agentModeSupportsBitmapOutputOnly": "Agent 模式只能输出位图格式",

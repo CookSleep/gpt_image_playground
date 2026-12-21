@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PARAMS, type TaskRecord } from '../types'
+import type { PrivacyInputSnapshot } from '../lib/privacyMode'
 import { useStore } from '../store'
 import { createDefaultOpenAIProfile } from '../providers/profileConfig'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../store/settingsSchema'
@@ -13,6 +14,14 @@ import { setLanguage } from '../lib/i18n'
 import { callImageApi } from '../providers/registry'
 import DetailModal from './DetailModal'
 import TaskCard from './TaskCard'
+
+vi.mock('../lib/imageCache', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/imageCache')>(),
+  ensureImageCached: async () => undefined,
+  ensureImageDimensionsCached: async () => undefined,
+  ensureImageThumbnailCached: async () => undefined,
+  subscribeImageThumbnail: () => () => {},
+}))
 
 vi.mock('../store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../store')>()
@@ -334,5 +343,96 @@ describe('任务原始数据弹窗', () => {
     expect(writeText).toHaveBeenLastCalledWith(urls.join('\n'))
     await act(async () => links.querySelector<HTMLButtonElement>('button[aria-label="复制第 2 张图片链接"]')!.click())
     expect(writeText).toHaveBeenLastCalledWith(urls[1])
+  })
+})
+
+describe('编辑历史', () => {
+  const editTask = (id: string, createdAt: number, inputImageIds: string[], outputImages: string[]): TaskRecord => ({
+    id, prompt: `${id} prompt`, params: DEFAULT_PARAMS, inputImageIds, outputImages,
+    status: 'done', error: null, createdAt, finishedAt: createdAt + 1, elapsed: 1,
+  })
+  const tasks = [
+    editTask('root', 1, [], ['img-a']),
+    editTask('batch', 3, ['img-a'], ['img-b1', 'img-b2']),
+    editTask('leaf', 5, ['img-b2', 'ref-x'], ['img-c']),
+    editTask('sibling', 7, ['img-b1'], ['img-d']),
+    editTask('alone', 9, [], ['img-z']),
+  ]
+
+  const renderDetail = (detailTaskId: string, list = tasks) => {
+    useStore.setState({ tasks: list, detailTaskId, detailTaskImageIndex: 0, detailTaskSource: null })
+    return renderToStaticMarkup(<DetailModal />)
+  }
+
+  const mountDetail = async (detailTaskId: string) => {
+    useStore.setState({ tasks, detailTaskId, detailTaskImageIndex: 0, detailTaskSource: null })
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const el = document.createElement('div')
+    const root = createRoot(el)
+    onTestFinished(async () => {
+      await act(async () => root.unmount())
+      vi.unstubAllGlobals()
+    })
+    await act(async () => root.render(<DetailModal />))
+    return el
+  }
+
+  const findButton = (el: Element, text: string) => [...el.querySelectorAll<HTMLElement>('button, [role="button"]')].find((item) => item.textContent?.includes(text))!
+  const click = (target: Element) => act(async () => (target as HTMLElement).click())
+
+  it('源图和编辑结果显示编辑历史入口，无关联编辑或无输出时不显示', () => {
+    for (const id of ['root', 'batch', 'leaf']) expect(renderDetail(id)).toContain('共 4 个版本 · 2 条分支')
+    expect(renderDetail('alone')).not.toContain('编辑历史')
+    const failed = tasks.map((task) => task.id === 'root' ? { ...task, outputImages: [], outputErrors: [{ requestIndex: 0, error: '失败' }] } : task)
+    expect(renderDetail('root', failed)).not.toContain('编辑历史')
+  })
+
+  it('隐私模式下隐藏的任务不出现在编辑历史中', async () => {
+    useStore.setState({ privacyMode: { startedAt: 4, hiddenTaskIds: new Set(['sibling']), hiddenConversationIds: new Set(), inputSnapshot: {} as PrivacyInputSnapshot, stoppedBatchPrompts: 0 } })
+    onTestFinished(() => {
+      useStore.setState({ privacyMode: null })
+    })
+    const html = renderDetail('leaf')
+    expect(html).toContain('共 2 个版本')
+    expect(html).not.toContain('条分支')
+
+    const el = await mountDetail('leaf')
+    await click(el.querySelector('button[aria-label="编辑历史"]')!)
+    const modal = el.querySelector('.max-w-5xl')!
+    expect(modal.textContent).toContain('外部原图，无对应任务')
+    for (const prompt of ['root prompt', 'batch prompt', 'sibling prompt']) expect(modal.textContent).not.toContain(prompt)
+  })
+
+  it('点选版本只切换预览，确认后跳转到对应任务与输出', async () => {
+    const el = await mountDetail('leaf')
+    await click(el.querySelector('button[aria-label="编辑历史"]')!)
+    const modal = el.querySelector('.max-w-5xl')!
+    expect(findButton(modal, '当前所在任务').hasAttribute('disabled')).toBe(true)
+
+    await click(findButton(modal, 'root prompt'))
+    expect(modal.querySelector('p')!.textContent).toBe('root prompt')
+    expect(useStore.getState().detailTaskId).toBe('leaf')
+
+    const second = modal.querySelector('[aria-label="预览第 2 张结果"]')!
+    await click(second)
+    expect(second.getAttribute('aria-pressed')).toBe('true')
+    expect(modal.querySelector('p')!.textContent).toBe('batch prompt')
+    expect(modal.querySelector('[aria-label="下载图片"]')).not.toBeNull()
+    expect(modal.querySelector('[aria-label="下载全部"]')).not.toBeNull()
+    expect(modal.querySelector('[aria-label="删除结果"]')).toBeNull()
+
+    const [prev, next] = modal.querySelectorAll('.bg-sunken > button')
+    expect(modal.textContent).toContain('2 / 2')
+    await click(prev)
+    expect(modal.querySelector('[aria-label="预览第 1 张结果"]')!.getAttribute('aria-pressed')).toBe('true')
+    expect(modal.textContent).toContain('1 / 2')
+    await click(next)
+    expect(second.getAttribute('aria-pressed')).toBe('true')
+    expect(useStore.getState().detailTaskId).toBe('leaf')
+
+    await click(findButton(modal, '查看任务详情'))
+    expect(useStore.getState().detailTaskId).toBe('batch')
+    expect(useStore.getState().detailTaskImageIndex).toBe(1)
+    expect(el.querySelector('.max-w-5xl')).toBeNull()
   })
 })
