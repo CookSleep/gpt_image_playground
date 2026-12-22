@@ -82,7 +82,7 @@ Update with `profile save <JSON> --id <profile-id>`, including only the fields t
 | Field | Meaning |
 |---|---|
 | `name` | Profile name |
-| `provider` | `openai` (OpenAI-compatible), `google` (Google), `xai` (xAI), `bytedance` (ByteDance), `new-api` (New API — preferred for New API channels), `sb2api-async` (sub2api async), `fal` (fal.ai), or a custom provider ID. Changing the provider restores the previously saved URL and models for that provider on this profile |
+| `provider` | `openai` (OpenAI-compatible), `google` (Google), `xai` (xAI), `bytedance` (ByteDance), `new-api` (New API — preferred for New API channels), `sb2api-async` (sub2api async), `fal` (fal.ai), `imagineart` (ImagineArt), or a custom provider ID. Changing the provider restores the previously saved URL and models for that provider on this profile |
 | `baseUrl` | API endpoint URL, e.g. `https://api.openai.com/v1`. When ending with `/`, API paths are appended directly without adding `/v1`. For New API, enter the site URL (trailing `/v1`, `/v1beta`, etc. are stripped automatically) |
 | `apiProxy` | Use the deployment's server-side API proxy (web-only feature; unused in the desktop client) |
 | `apiKey` | API key (write-only) |

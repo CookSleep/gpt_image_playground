@@ -2,6 +2,7 @@ import type {
   CustomProviderContentType,
   CustomProviderDefinition,
   CustomProviderFileMapping,
+  CustomProviderImageSize,
   CustomProviderModelMapping,
   CustomProviderPollMapping,
   CustomProviderRequestMethod,
@@ -84,6 +85,71 @@ export const SUB2API_PROVIDER: CustomProviderDefinition = {
       b64JsonPaths: ['result.data.*.b64_json'],
     },
   },
+}
+
+const IMAGINEART_IMAGE_SIZE: CustomProviderImageSize = {
+  mode: 'aspect-ratio',
+  ratios: ['auto', '1:1', '9:16', '16:9', '4:3', '3:4', '2:3', '3:2', '21:9', '4:5', '5:4'],
+  resolutions: [],
+}
+
+const IMAGINEART_POLL: CustomProviderPollMapping = {
+  path: 'generations/{task_id}/status',
+  method: 'GET',
+  intervalSeconds: 3,
+  statusPath: 'data.status',
+  successValues: ['completed'],
+  failureValues: ['failed'],
+  errorPath: 'data.message',
+  result: { imageUrlPaths: ['data.images.*.url'] },
+}
+
+const IMAGINEART_SUBMIT: CustomProviderSubmitMapping = {
+  path: 'image/generate',
+  method: 'POST',
+  contentType: 'json',
+  body: {
+    model: '$profile.model',
+    input: { prompt: '$prompt', aspect_ratio: '$params.aspect_ratio' },
+  },
+  omitValues: { '$params.aspect_ratio': ['auto'] },
+  taskIdPath: 'data.id',
+}
+
+const IMAGINEART_EDIT_SUBMIT: CustomProviderSubmitMapping = {
+  ...IMAGINEART_SUBMIT,
+  body: {
+    model: '$profile.model',
+    input: {
+      prompt: '$prompt',
+      image_urls: '$inputImages.urls',
+      aspect_ratio: '$params.aspect_ratio',
+    },
+  },
+}
+
+export const IMAGINEART_PROVIDER: CustomProviderDefinition = {
+  id: 'imagineart',
+  name: 'ImagineArt',
+  template: 'http-image',
+  imageSize: IMAGINEART_IMAGE_SIZE,
+  capabilityRules: [{
+    params: { input_image_count: { max: 0 } },
+    reason: 'imagineart-2.0 不支持参考图，请切换到 imagineart-2.0-edit',
+  }],
+  submit: IMAGINEART_SUBMIT,
+  poll: IMAGINEART_POLL,
+  modelOverrides: [{
+    models: ['imagineart-2.0-edit'],
+    imageSize: IMAGINEART_IMAGE_SIZE,
+    capabilityRules: [{
+      params: { input_image_count: { min: 1, max: 3 } },
+      reason: 'imagineart-2.0-edit 需要 1–3 张链接参考图',
+    }],
+    submit: IMAGINEART_EDIT_SUBMIT,
+    editSubmit: IMAGINEART_EDIT_SUBMIT,
+    poll: IMAGINEART_POLL,
+  }],
 }
 
 function isCustomProviderTemplate(value: unknown): value is CustomProviderTemplate {

@@ -180,6 +180,7 @@
     "forSvgOutputTheImageModelGenerates": "For SVG output, the image model generates a bitmap and the text model converts it to vector artwork.",
     "googleModelsDescription": "Supports Gemini image models such as <code>{{defaultModel}}</code> and text models for Hybrid Agent mode.",
     "hideApiKey": "Hide API key",
+    "imagineArtModelsDescription": "Supports <code>imagineart-2.0</code> text-to-image and <code>imagineart-2.0-edit</code> editing. For editing, switch to the edit model first, then add 1–3 reference images by link.",
     "higherReasoningLevelsTakeLongerAndCan2": "Higher reasoning levels take longer and can help the SVG authoring model handle complex tasks. Support varies by model. The default uses the model’s own setting.",
     "imageModelDescription": "The <code>image_generation</code> tool uses this GPT Image model (for example <code>{{defaultModel}}</code>). Leave blank to use the API default. Import using this URL parameter: <code>?imageGenerationModel=</code>.",
     "inTheBrowser": "in the browser",

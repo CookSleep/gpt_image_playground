@@ -14,7 +14,7 @@
 
 **An image generation and editing playground for GPT Image, Gemini (Nano Banana), Grok, and Seedream**
 
-Available as a Web UI and Windows desktop app. Supports OpenAI-compatible, Google, xAI, ByteDance, New API, sub2api, and fal.ai endpoints, plus custom provider configurations for nonstandard APIs.<br>
+Available as a Web UI and Windows desktop app. Supports OpenAI-compatible, Google, xAI, ByteDance, New API, sub2api, fal.ai, and ImagineArt endpoints, plus custom provider configurations for nonstandard APIs.<br>
 Supports text-to-image, reference-image editing, canvas annotations, mask editing, and multi-turn Agent conversations, with images and history stored locally.
 
 <br>
@@ -481,7 +481,7 @@ Fields for each item in `profiles`:
 | `description` | No | Profile description (supports Markdown), shown in the info card below **Current configuration**. |
 | `showInModelList` | No | Show this profile and its models in the prompt input's model list (default `false`). The active profile's models are always shown. |
 | `name` | Yes | Profile display name. |
-| `provider` | Yes | `"openai"` (OpenAI-compatible), `"google"` (Google), `"xai"` (xAI), `"bytedance"` (ByteDance), `"new-api"` (New API; recommended for New API channels), `"sb2api-async"` (sub2api async, supports OpenAI and Grok groups), `"fal"` (fal.ai), or a custom provider ID from `customProviders`. |
+| `provider` | Yes | `"openai"` (OpenAI-compatible), `"google"` (Google), `"xai"` (xAI), `"bytedance"` (ByteDance), `"new-api"` (New API; recommended for New API channels), `"sb2api-async"` (sub2api async, supports OpenAI and Grok groups), `"fal"` (fal.ai), `"imagineart"` (ImagineArt), or a custom provider ID from `customProviders`. |
 | `baseUrl` | Yes | API base URL (see trailing `/` rules below); may be omitted for fal.ai. |
 | `apiProxy` | No | Whether the web app routes requests through the deployment API proxy (default `false`). Ignored by desktop and CLI. |
 | `apiKey` | No | API key. Recommended to omit so users enter their own. |
@@ -500,7 +500,7 @@ Notes:
 
 - **`id`**: Future links (`profileId` query parameter or `?settings=` links) or preset JSON carrying the same ID update this profile in place instead of creating a duplicate. Standard share links copied in-app omit this field.
 - **`baseUrl`**: Without a trailing `/`, `/v1` is appended for OpenAI-compatible endpoints (`/v1beta` for Google, `/v3` for ByteDance). With a trailing `/`, requests are appended directly to the given URL. For New API, provide the site URL (trailing `/v1`, `/v1beta`, etc. are stripped automatically).
-- **`transparentBackgroundMethod` defaults**: `"api"` for OpenAI-compatible, ByteDance, and fal.ai; `"local"` for xAI; automatic per model for Google and New API; `"api"` for custom providers when both generation and editing map `$params.background`, otherwise `"local"`.
+- **`transparentBackgroundMethod` defaults**: `"api"` for OpenAI-compatible, ByteDance, and fal.ai; `"local"` for xAI and ImagineArt; automatic per model for Google and New API; `"api"` for custom providers when both generation and editing map `$params.background`, otherwise `"local"`.
 
 ### Example: OpenAI-Compatible Only
 
@@ -652,7 +652,7 @@ A single built-in provider profile can be shared via URL query parameters. For c
 | Parameter | Description | Example |
 |------|------|------|
 | `profileId` | Target profile ID; updates an existing profile with the same ID in place | `?profileId=my-service` |
-| `provider` | Built-in provider ID: `openai`, `google`, `xai`, `bytedance`, `new-api`, `sb2api-async`, or `fal` (default `openai`) | `?provider=new-api` |
+| `provider` | Built-in provider ID: `openai`, `google`, `xai`, `bytedance`, `new-api`, `sb2api-async`, `fal`, or `imagineart` (default `openai`) | `?provider=new-api` |
 | `showInModelList` | Show this profile and its models in the input model list (default `false`) | `?showInModelList=true` |
 | `profileName` | Profile name | `?profileName=MyConfig` |
 | `apiUrl` | API Base URL | `?apiUrl=https://api.example.com/v1` |

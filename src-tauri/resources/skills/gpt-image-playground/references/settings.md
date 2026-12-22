@@ -82,7 +82,7 @@
 | 字段 | 含义 |
 |---|---|
 | `name` | 配置名称 |
-| `provider` | `openai`（OpenAI 兼容接口）、`google`（Google）、`xai`（xAI）、`bytedance`（字节跳动）、`new-api`（New API，New API 渠道优先使用）、`sb2api-async`（sub2api 异步）、`fal`（fal.ai），或自定义服务商的 id。改服务商时，应用会恢复该配置在这个服务商下保存过的地址和模型 |
+| `provider` | `openai`（OpenAI 兼容接口）、`google`（Google）、`xai`（xAI）、`bytedance`（字节跳动）、`new-api`（New API，New API 渠道优先使用）、`sb2api-async`（sub2api 异步）、`fal`（fal.ai）、`imagineart`（ImagineArt），或自定义服务商的 id。改服务商时，应用会恢复该配置在这个服务商下保存过的地址和模型 |
 | `baseUrl` | API 地址，如 `https://api.openai.com/v1`。末尾带 `/` 时直接在该地址后拼接口路径，不补 `/v1`。New API 填站点地址（末尾 `/v1`、`/v1beta` 等后缀会自动去除） |
 | `apiProxy` | 使用部署端的 API 代理（网页版功能，客户端不使用） |
 | `apiKey` | API Key，只能写入 |

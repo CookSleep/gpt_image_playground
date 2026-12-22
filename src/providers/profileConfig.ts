@@ -13,10 +13,10 @@ import { isRecord } from '../lib/isRecord'
 import { isTauri } from '../lib/platform'
 import { isPresetConfigOnlyEnabled, isPresetProfile } from '../lib/presetRegistry'
 import { readRuntimeEnv } from '../lib/runtimeEnv'
-import { getCustomProviderIds, remapStoredProviderIds, normalizeCustomProviderDefinitions, SUB2API_PROVIDER } from './customProviderSchema'
-import { BUILT_IN_PROVIDER_IDS, DEFAULT_FAL_BASE_URL, getNativeImageProvider, getProfileOptions, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
+import { getCustomProviderIds, remapStoredProviderIds, normalizeCustomProviderDefinitions, IMAGINEART_PROVIDER, SUB2API_PROVIDER } from './customProviderSchema'
+import { BUILT_IN_PROVIDER_IDS, DEFAULT_FAL_BASE_URL, DEFAULT_IMAGINEART_BASE_URL, getNativeImageProvider, getProfileOptions, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
 
-export { BUILT_IN_PROVIDER_IDS, DEFAULT_FAL_BASE_URL, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
+export { BUILT_IN_PROVIDER_IDS, DEFAULT_FAL_BASE_URL, DEFAULT_IMAGINEART_BASE_URL, NATIVE_IMAGE_PROVIDERS } from './providerOptions'
 
 type ApiProfileProviderDraft = NonNullable<ApiProfile['providerDrafts']>[ApiProvider]
 
@@ -39,6 +39,7 @@ export const DEFAULT_FAL_MODEL_LIST = [
   'xai/grok-imagine-image/v2.0/text-to-image',
   'bytedance/seedream/v5.5/text-to-image',
 ].join(', ')
+export const DEFAULT_IMAGINEART_MODEL_LIST = 'imagineart-2.0, imagineart-2.0-edit'
 export const DEFAULT_OPENAI_PROFILE_ID = 'default-openai'
 export const DEFAULT_API_TIMEOUT = 600
 
@@ -193,8 +194,27 @@ export function switchApiProfileProvider(profile: ApiProfile, provider: ApiProvi
     }
   }
 
+  if (provider === 'imagineart') {
+    return {
+      ...profile,
+      provider,
+      baseUrl: savedDraft?.baseUrl ?? DEFAULT_IMAGINEART_BASE_URL,
+      model: savedDraft?.model ?? DEFAULT_IMAGINEART_MODEL_LIST,
+      imageGenerationModel: savedDraft?.imageGenerationModel ?? profile.imageGenerationModel,
+      apiMode: 'images',
+      reasoningEffort: savedDraft?.reasoningEffort,
+      codexCli: false,
+      apiProxy: false,
+      responseFormatB64Json: undefined,
+      streamImages: false,
+      streamPartialImages: savedDraft?.streamPartialImages ?? DEFAULT_STREAM_PARTIAL_IMAGES,
+      transparentBackgroundMethod: 'local',
+      providerDrafts,
+    }
+  }
+
   if (customProvider) {
-    const shouldUseOpenAIDefaults = profile.provider === 'fal'
+    const shouldUseOpenAIDefaults = profile.provider === 'fal' || profile.provider === 'imagineart'
     const supportsNativeTransparentBackground = customProviderSupportsNativeTransparentBackground(customProvider)
     return {
       ...profile,
@@ -248,7 +268,7 @@ function normalizeProviderDraft(
 ): ApiProfileProviderDraft {
   if (!isRecord(input)) return undefined
   const nativeProvider = getNativeImageProvider(provider)
-  const nativeTransparentBackgroundUnavailable = nativeProvider?.nativeTransparent === false
+  const nativeTransparentBackgroundUnavailable = provider === 'imagineart' || nativeProvider?.nativeTransparent === false
     || (customProviderIds.has(provider) && !nativeTransparentProviderIds.has(provider))
   const transparentBackgroundMethod = nativeTransparentBackgroundUnavailable ? 'local' : 'api'
   const apiMode = input.apiMode === 'responses' ? 'responses' : input.apiMode === 'images' ? 'images' : undefined
@@ -317,6 +337,8 @@ export function normalizeApiProfile(
       transparentBackgroundMethod: nativeProvider.nativeTransparent ? 'api' as const : 'local' as const,
       ...fallback,
     }
+    : provider === 'imagineart'
+    ? { baseUrl: DEFAULT_IMAGINEART_BASE_URL, model: DEFAULT_IMAGINEART_MODEL_LIST, streamImages: false, transparentBackgroundMethod: 'local' as const, ...fallback }
     : provider === 'new-api' || provider === 'sb2api-async'
     ? { baseUrl: provider === 'new-api' ? '' : DEFAULT_BASE_URL, model: getDefaultModelForMode(apiMode), streamImages: getDefaultStreamImages(provider, apiMode), transparentBackgroundMethod: 'api' as const, ...fallback }
     : customProviderIds.has(provider)
@@ -329,7 +351,7 @@ export function normalizeApiProfile(
   const streamImages = options.streaming
     ? typeof record.streamImages === 'boolean' ? record.streamImages : defaults.streamImages
     : false
-  const nativeTransparentBackgroundUnavailable = nativeProvider?.nativeTransparent === false || (customProviderIds.has(provider) && !nativeTransparentProviderIds.has(provider))
+  const nativeTransparentBackgroundUnavailable = provider === 'imagineart' || nativeProvider?.nativeTransparent === false || (customProviderIds.has(provider) && !nativeTransparentProviderIds.has(provider))
 
   return {
     ...defaults,
@@ -350,7 +372,7 @@ export function normalizeApiProfile(
     apiMode,
     reasoningEffort: normalizeReasoningEffort(record.reasoningEffort),
     codexCli: options.codexCli && Boolean(record.codexCli),
-    apiProxy: provider === 'sb2api-async' ? false : typeof record.apiProxy === 'boolean' ? record.apiProxy : defaults.apiProxy,
+    apiProxy: provider === 'sb2api-async' || provider === 'imagineart' ? false : typeof record.apiProxy === 'boolean' ? record.apiProxy : defaults.apiProxy,
     responseFormatB64Json: typeof record.responseFormatB64Json === 'boolean' ? record.responseFormatB64Json : undefined,
     streamImages,
     streamPartialImages: normalizeStreamPartialImages(record.streamPartialImages, defaults.streamPartialImages),
@@ -409,6 +431,7 @@ export function normalizeProfileCollection(input: unknown) {
 
 export function getCustomProviderDefinition(settings: Pick<AppSettings, 'customProviders'>, provider: ApiProvider): CustomProviderDefinition | null {
   if (provider === 'sb2api-async') return SUB2API_PROVIDER
+  if (provider === 'imagineart') return IMAGINEART_PROVIDER
   return settings.customProviders.find((item) => item.id === provider) ?? null
 }
 
@@ -418,11 +441,12 @@ export function getApiProviderLabel(settings: Pick<AppSettings, 'customProviders
   if (provider === 'new-api') return 'New API'
   if (provider === 'openai') return 'OpenAI'
   if (provider === 'sb2api-async') return SUB2API_PROVIDER.name
+  if (provider === 'imagineart') return IMAGINEART_PROVIDER.name
   return getCustomProviderDefinition(settings, provider)?.name ?? provider
 }
 
 export function isOpenAICompatibleProvider(settings: Pick<AppSettings, 'customProviders'>, provider: ApiProvider): boolean {
-  return supportsResponsesApi(provider) || Boolean(getCustomProviderDefinition(settings, provider))
+  return supportsResponsesApi(provider) || (provider !== 'imagineart' && Boolean(getCustomProviderDefinition(settings, provider)))
 }
 
 /** 拆分模型列表，兼容中英文逗号并去重 */

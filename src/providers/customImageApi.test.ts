@@ -779,6 +779,104 @@ describe('callImageApi (custom providers)', () => {
     expect(result).toEqual({ images: ['data:image/png;base64,aW1hZ2U='] })
   })
 
+  it('uses the built-in ImagineArt generation endpoint and result mapping', async () => {
+    const onCustomTaskEnqueued = vi.fn()
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({
+        status: 'success',
+        data: { id: 'gen-1', status: 'pending' },
+      }, 202))
+      .mockResolvedValueOnce(jsonResponse({
+        status: 'success',
+        data: {
+          id: 'gen-1',
+          status: 'completed',
+          images: [{ url: 'data:image/png;base64,aW1hZ2U=' }],
+        },
+      }))
+
+    const result = await callImageApi({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        profiles: [{
+          ...DEFAULT_SETTINGS.profiles[0],
+          id: 'imagineart-profile',
+          provider: 'imagineart',
+          baseUrl: 'https://api.imagine.art/v1',
+apiKey: <redacted>
+          model: 'imagineart-2.0, imagineart-2.0-edit',
+          selectedModel: 'imagineart-2.0',
+        }],
+        activeProfileId: 'imagineart-profile',
+      },
+      prompt: 'a lighthouse at dawn',
+      params: { ...DEFAULT_PARAMS, aspect_ratio: '16:9' },
+      inputImageDataUrls: [],
+      onCustomTaskEnqueued,
+    })
+
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.imagine.art/v1/image/generate')
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      method: 'POST',
+      headers: expect.objectContaining({ Authorization: 'Bearer test-key' }),
+    })
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toEqual({
+      model: 'imagineart-2.0',
+      input: { prompt: 'a lighthouse at dawn', aspect_ratio: '16:9' },
+    })
+    expect(fetchMock.mock.calls[1][0]).toBe('https://api.imagine.art/v1/generations/gen-1/status')
+    expect(onCustomTaskEnqueued).toHaveBeenCalledWith({ taskId: 'gen-1' })
+    expect(result).toEqual({ images: ['data:image/png;base64,aW1hZ2U='] })
+  })
+
+  it('sends linked reference images to the built-in ImagineArt edit model', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({
+        status: 'success',
+        data: { id: 'edit-1', status: 'pending' },
+      }, 202))
+      .mockResolvedValueOnce(jsonResponse({
+        status: 'success',
+        data: {
+          id: 'edit-1',
+          status: 'completed',
+          images: [{ url: 'data:image/png;base64,ZWRpdA==' }],
+        },
+      }))
+
+    const result = await callImageApi({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        profiles: [{
+          ...DEFAULT_SETTINGS.profiles[0],
+          id: 'imagineart-edit-profile',
+          provider: 'imagineart',
+          baseUrl: 'https://api.imagine.art/v1',
+apiKey: <redacted>
+          model: 'imagineart-2.0, imagineart-2.0-edit',
+          selectedModel: 'imagineart-2.0-edit',
+        }],
+        activeProfileId: 'imagineart-edit-profile',
+      },
+      prompt: 'make it watercolor',
+      params: { ...DEFAULT_PARAMS, aspect_ratio: '3:4' },
+      inputImageDataUrls: ['data:image/png;base64,aW1hZ2U='],
+      inputImageUrls: ['https://cdn.example.com/reference.png'],
+    })
+
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.imagine.art/v1/image/generate')
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toEqual({
+      model: 'imagineart-2.0-edit',
+      input: {
+        prompt: 'make it watercolor',
+        image_urls: ['https://cdn.example.com/reference.png'],
+        aspect_ratio: '3:4',
+      },
+    })
+    expect(fetchMock.mock.calls[1][0]).toBe('https://api.imagine.art/v1/generations/edit-1/status')
+    expect(result).toEqual({ images: ['data:image/png;base64,ZWRpdA=='] })
+  })
+
   it('does not apply submit timeout to custom async polling after receiving a task id', async () => {
     vi.useFakeTimers()
     vi.spyOn(globalThis, 'fetch')

@@ -176,6 +176,7 @@
     "forSvgOutputTheImageModelGenerates": "输出 SVG 时，图像模型先生成位图，再由文本模型转换为矢量图。",
     "googleModelsDescription": "支持 Gemini 图像模型（如 <code>{{defaultModel}}</code>）和文本模型（可用于混合 Agent）。",
     "hideApiKey": "隐藏 API Key",
+    "imagineArtModelsDescription": "支持 <code>imagineart-2.0</code> 文生图和 <code>imagineart-2.0-edit</code> 编辑；编辑时请先切换到编辑模型，再通过链接添加 1–3 张参考图。",
     "higherReasoningLevelsTakeLongerAndCan2": "SVG 编写模型的思考深度，档位越高耗时越长，有助于完成复杂任务。并非所有模型都支持全部档位，默认使用模型自身设置。",
     "imageModelDescription": "<code>image_generation</code> 工具调用的 GPT Image 模型，留空使用接口默认，例如 <code>{{defaultModel}}</code>。支持通过链接参数导入：<code>?imageGenerationModel=</code>。",
     "inTheBrowser": "浏览器中",

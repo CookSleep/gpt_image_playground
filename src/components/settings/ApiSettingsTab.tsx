@@ -401,6 +401,8 @@ export default function ApiSettingsTab({
             <MarkdownRenderer
               content={t('apiSettingsTab.supportsGptImageHttpsFalAiExplore')}
             />
+          ) : activeProfile.provider === 'imagineart' ? (
+            <Trans i18n={i18n} i18nKey="apiSettingsTab.imagineArtModelsDescription" components={{ code: inlineCode }} />
           ) : activeProfile.provider === 'google' ? (
             <Trans i18n={i18n} i18nKey="apiSettingsTab.googleModelsDescription" values={{ defaultModel }} components={{ code: inlineCode }} />
           ) : activeProfile.provider === 'new-api' && isResponsesProfile ? (

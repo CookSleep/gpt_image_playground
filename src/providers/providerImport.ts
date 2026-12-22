@@ -2,7 +2,7 @@ import type { AgentApiConfigMode, ApiProfile, CustomProviderDefinition, PresetAg
 import { t, translateMessage } from '../lib/i18n'
 import { isRecord } from '../lib/isRecord'
 import { getProfileUnsupportedModelWarnings, hasSupportedAgentTextModel } from '../lib/modelSupportHelpers'
-import { getCustomProviderIds, normalizeCustomProviderDefinition, normalizeCustomProviderDefinitions, SUB2API_PROVIDER, validateCustomProviderIds, validateCustomProviderTaskMappings } from './customProviderSchema'
+import { getCustomProviderIds, normalizeCustomProviderDefinition, normalizeCustomProviderDefinitions, IMAGINEART_PROVIDER, SUB2API_PROVIDER, validateCustomProviderIds, validateCustomProviderTaskMappings } from './customProviderSchema'
 import { BUILT_IN_PROVIDER_IDS, createImportedProfileId, createPresetProfileId, normalizeApiProfile } from './profileConfig'
 
 export function validateDeploymentProviderIds(input: unknown) {
@@ -150,6 +150,8 @@ export function importCustomProviderSettingsFromJson(
     for (const profile of profiles) {
       const customProvider = profile.provider === 'sb2api-async'
         ? SUB2API_PROVIDER
+        : profile.provider === 'imagineart'
+        ? IMAGINEART_PROVIDER
         : customProviders.find((item) => item.id === profile.provider) ?? null
       validateImportedProfileModels(profile, customProvider)
     }

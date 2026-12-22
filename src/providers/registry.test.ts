@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type CustomProviderDefinition } from '../types'
-import { createDefaultOpenAIProfile, DEFAULT_BASE_URL, DEFAULT_FAL_BASE_URL, DEFAULT_FAL_MODEL_LIST, DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL, NATIVE_IMAGE_PROVIDERS } from './profileConfig'
-import { OPENAI_IMAGE_TASK_PROVIDER, SUB2API_PROVIDER } from './customProviderSchema'
+import { createDefaultOpenAIProfile, DEFAULT_BASE_URL, DEFAULT_FAL_BASE_URL, DEFAULT_FAL_MODEL_LIST, DEFAULT_IMAGINEART_BASE_URL, DEFAULT_IMAGINEART_MODEL_LIST, DEFAULT_IMAGES_MODEL, DEFAULT_RESPONSES_MODEL, NATIVE_IMAGE_PROVIDERS } from './profileConfig'
+import { IMAGINEART_PROVIDER, OPENAI_IMAGE_TASK_PROVIDER, SUB2API_PROVIDER } from './customProviderSchema'
 import { getProviderAdapter, pollProviderAsyncJob } from './registry'
 import * as fal from './fal'
 
@@ -70,6 +70,32 @@ describe('内置服务商', () => {
     const result = await pollProviderAsyncJob(settings, { ...profile, provider }, job, DEFAULT_PARAMS, signal)
     expect(result.images).toEqual([image])
     expect(fetch).toHaveBeenCalledWith(`https://example.test/${path}/example%2F1`, expect.objectContaining({ method: 'GET', signal }))
+  })
+
+  it('ImagineArt 使用异步任务协议且不提供模型列表拉取', async () => {
+    const adapter = getProviderAdapter(settings, 'imagineart')
+    expect(adapter).toMatchObject({
+      id: 'imagineart', label: 'ImagineArt', kind: 'builtin', customProvider: IMAGINEART_PROVIDER,
+      defaults: { baseUrl: DEFAULT_IMAGINEART_BASE_URL, apiVersion: 'v1', defaultModel: DEFAULT_IMAGINEART_MODEL_LIST },
+      features: {
+        apiModes: ['images'], modelList: false, codexCli: false, apiProxy: false,
+        responseFormatB64Json: false, streaming: false, asyncRecovery: true, openAICompatible: false,
+      },
+    })
+    expect(adapter.fetchModels).toBeUndefined()
+    expect(adapter.features.nativeTransparent('imagineart-2.0')).toBe(false)
+
+    const fetch = vi.fn().mockResolvedValue(Response.json({
+      status: 'success',
+      data: { id: 'example/1', status: 'completed', images: [{ url: image }] },
+    }))
+    vi.stubGlobal('fetch', fetch)
+    const config = { ...profile, provider: 'imagineart', baseUrl: DEFAULT_IMAGINEART_BASE_URL, model: 'imagineart-2.0' }
+    await expect(pollProviderAsyncJob(settings, config, job, DEFAULT_PARAMS, signal)).resolves.toMatchObject({ images: [image] })
+    expect(fetch).toHaveBeenCalledWith(
+      'https://api.imagine.art/v1/generations/example%2F1/status',
+      expect.objectContaining({ method: 'GET', signal }),
+    )
   })
 
   it('fal.ai 恢复已保存的端点，缺少端点时报告错误', async () => {

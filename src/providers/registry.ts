@@ -4,13 +4,13 @@ import { localizeApiProviderLabel, t } from '../lib/i18n'
 import { supportsNativeTransparentBackground } from '../domain/image/modelCatalog'
 import { getActiveApiProfile, normalizeSettings } from '../store/settingsSchema'
 import { callModelCompatImageApi, fetchOpenAICompatModels, fetchXaiModels } from './compatAdapters'
-import { OPENAI_IMAGE_TASK_PROVIDER, SUB2API_PROVIDER } from './customProviderSchema'
+import { IMAGINEART_PROVIDER, OPENAI_IMAGE_TASK_PROVIDER, SUB2API_PROVIDER } from './customProviderSchema'
 import { callFalAiImageApi, fetchFalModels, getFalQueuedImageResult } from './fal'
 import { callGoogleImageApi, fetchGoogleModels } from './google'
 import { callCustomHttpImageApi, getCustomQueuedImageResult, pollCustomTaskResult } from './httpTemplate'
 import { callConcurrentImageRequests, prepareImageApiRequest, prepareImagePipelineRequest, type CallApiOptions, type CallApiResult } from './imagePipeline'
 import { callOpenAIImageApi } from './openai'
-import { DEFAULT_BASE_URL, DEFAULT_FAL_BASE_URL, DEFAULT_FAL_MODEL_LIST, getDefaultModelForMode, getDefaultStreamImages, NATIVE_IMAGE_PROVIDERS } from './profileConfig'
+import { DEFAULT_BASE_URL, DEFAULT_FAL_BASE_URL, DEFAULT_FAL_MODEL_LIST, DEFAULT_IMAGINEART_BASE_URL, DEFAULT_IMAGINEART_MODEL_LIST, getDefaultModelForMode, getDefaultStreamImages, NATIVE_IMAGE_PROVIDERS } from './profileConfig'
 import { BUILT_IN_PROFILE_OPTIONS, CUSTOM_PROFILE_OPTIONS } from './providerOptions'
 import type { ProviderAdapter } from './types'
 
@@ -63,6 +63,7 @@ function customAdapter(provider: CustomProviderDefinition): ProviderAdapter {
 }
 
 const sub2api = customAdapter(SUB2API_PROVIDER)
+const imagineart = customAdapter(IMAGINEART_PROVIDER)
 const openai: ProviderAdapter = {
   id: 'openai', label: 'OpenAI 兼容接口', kind: 'builtin',
   defaults: { ...COMPATIBLE_DEFAULTS, defaultStreamImages: (mode) => getDefaultStreamImages('openai', mode) },
@@ -125,6 +126,15 @@ const builtins = {
     async pollAsyncJob(profile, job, params, signal) {
       if (!job.endpoint) throw new Error(t('runtimeErrors.falAsyncTaskMissingEndpoint'))
       return getFalQueuedImageResult(profile, job.endpoint, job.jobId, params, signal)
+    },
+  },
+  imagineart: {
+    ...imagineart, kind: 'builtin',
+    defaults: { baseUrl: DEFAULT_IMAGINEART_BASE_URL, apiVersion: 'v1', apiKeyPlaceholder: 'IMAGINE_API_KEY', defaultModel: DEFAULT_IMAGINEART_MODEL_LIST },
+    features: {
+      ...imagineart.features, ...BUILT_IN_PROFILE_OPTIONS.imagineart,
+      modelList: false, apiProxy: false, openAICompatible: false, asyncRecovery: true,
+      nativeTransparent: () => false,
     },
   },
 } satisfies Record<BuiltInApiProvider, ProviderAdapter>
