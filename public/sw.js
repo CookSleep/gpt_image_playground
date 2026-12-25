@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gpt-image-playground-v0.10.7'
+const CACHE_NAME = 'gpt-image-playground-v0.10.8'
 const APP_SHELL = ['./', './index.html', './en/index.html', './manifest.webmanifest', './pwa-icon.svg', './pwa-maskable-icon.svg', './color-mode.js']
 const APP_SHELL_URLS = new Set(APP_SHELL.map((path) => new URL(path, self.registration.scope).href))
 const EN_PATH = new URL('./en', self.registration.scope).pathname
