@@ -51,11 +51,11 @@ export function parseGptImageVersion(model: string) {
 }
 
 export function isSeedreamModel(model: string) {
-  return /(?:^|\/)(?:doubao-)?seedream(?:$|[-_./ \d]|v\d)/.test(normalizeModelId(model))
+  return /(?:^|\/)(?:doubao-|dola-)?seedream(?:$|[-_./ \d]|v\d)/.test(normalizeModelId(model))
 }
 
 function parseSeedreamVersion(model: string) {
-  const match = model.match(/(?:^|\/)(?:doubao-)?seedream[-_/ ]*v?(\d+)(?:[._-](\d+))?(?:$|[-_./ ])/)
+  const match = model.match(/(?:^|\/)(?:doubao-|dola-)?seedream[-_/ ]*v?(\d+)(?:[._-](\d+))?(?:$|[-_./ ])/)
   if (!match || match[1].length >= 4) return null
   const major = Number(match[1])
   // 4 位及以上数字为日期后缀（如 260128），不作为次版本号

@@ -43,6 +43,8 @@ describe('getUnsupportedModelReason', () => {
     ['bytedance', 'doubao-seedream-4-0', '仅支持 Seedream 5.5 及以上模型'],
     ['bytedance', 'doubao-seedream-4-5-251128', '仅支持 Seedream 5.5 及以上模型'],
     ['bytedance', 'doubao-seedream-5-0-260128', '仅支持 Seedream 5.5 及以上模型'],
+    ['bytedance', 'dola-seedream-4-5-251128', '仅支持 Seedream 5.5 及以上模型'],
+    ['bytedance', 'dola-seedream-5-0-260128', '仅支持 Seedream 5.5 及以上模型'],
     ['fal', 'bytedance/seedream/v4.5/text-to-image', '仅支持 Seedream 5.5 及以上模型'],
     ['custom-example', 'seedream-5.0', '仅支持 Seedream 5.5 及以上模型'],
     ['bytedance', 'doubao-1.5-pro', '字节跳动供应商仅支持 Seedream 5.5 及以上模型'],
@@ -159,6 +161,9 @@ describe('getUnsupportedModelReason', () => {
     ['xai', 'grok-imagine-v2.0'],
     ['xai', 'xai/grok-imagine/v2.0/text-to-image'],
     ['bytedance', 'doubao-seedream-5-5-261028'],
+    ['bytedance', 'dola-seedream-5-5-261028'],
+    ['bytedance', 'bytedance/dola-seedream-5-5-261028'],
+    ['bytedance', 'dola-seedream-6'],
     ['bytedance', 'seedream-5-5'],
     ['bytedance', 'seedream-6'],
     ['fal', 'bytedance/seedream/v6.0/text-to-image'],
@@ -249,11 +254,11 @@ describe('基础模型识别辅助函数', () => {
   })
 
   it('isSeedreamModel 仅识别家族，isSeedream55Plus 负责 5.5+ 版本准入', () => {
-    for (const model of ['doubao-seedream-4-0', 'seedream-5.4', 'bytedance/seedream/v5.0/text-to-image']) {
+    for (const model of ['doubao-seedream-4-0', 'dola-seedream-5-0-260128', 'seedream-5.4', 'bytedance/seedream/v5.0/text-to-image']) {
       expect(isSeedreamModel(model)).toBe(true)
       expect(isSeedream55Plus(model)).toBe(false)
     }
-    for (const model of ['doubao-seedream-5-5-261028', 'seedream-5.10', 'bytedance/seedream/v6.0/text-to-image']) {
+    for (const model of ['doubao-seedream-5-5-261028', 'dola-seedream-5-5-261028', 'seedream-5.10', 'bytedance/seedream/v6.0/text-to-image']) {
       expect(isSeedreamModel(model)).toBe(true)
       expect(isSeedream55Plus(model)).toBe(true)
     }
