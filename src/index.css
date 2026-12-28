@@ -579,7 +579,7 @@ input[type="number"] {
   to   { opacity: 1; transform: scale(1); }
 }
 .animate-zoom-in {
-  animation: zoom-in 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: zoom-in 0.25s cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 /* 确认对话框：从下方弹入 */

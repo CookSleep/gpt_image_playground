@@ -912,4 +912,24 @@ describe('Lightbox 跨任务与组内导航', () => {
       appDialogs.remove()
     }
   })
+
+  it('放大预览容器不设置 will-change: transform，避免高分原图缩放被锁定在 1x 纹理', () => {
+    act(() => {
+      useStore.setState({ lightboxImageId: 'img-1a', lightboxImageList: ['img-1a'], lightboxContext: null })
+      root.render(<Lightbox />)
+    })
+
+    const rootEl = container.querySelector<HTMLElement>('[data-lightbox-root]')!
+    const img = container.querySelector<HTMLImageElement>('img[data-image-id="img-1a"]')!
+    const zoomWrapper = img.parentElement as HTMLElement
+
+    expect(zoomWrapper.style.willChange).toBe('')
+    expect(zoomWrapper.style.transform).toContain('scale(1)')
+
+    act(() => {
+      rootEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }))
+    })
+    expect(zoomWrapper.style.willChange).toBe('')
+    expect(zoomWrapper.style.transform).toContain('scale(1.15)')
+  })
 })

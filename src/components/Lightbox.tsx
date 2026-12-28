@@ -909,12 +909,12 @@ function LightboxInner({
     >
       <div className="absolute inset-0 bg-black/35 dark:bg-black/70 backdrop-blur-md animate-fade-in" />
       <div className="relative animate-zoom-in">
+        {/* 不设 will-change: transform，避免 Chromium 将缩放层锁定在 1x 纹理导致高分原图放大发糊 */}
         <div
           className="relative flex items-center justify-center"
           style={{
             transform: `translate(${tx}px, ${ty}px) scale(${s})`,
             transition: isDragging ? 'none' : 'transform 0.2s ease-out',
-            willChange: 'transform',
           }}
         >
           {hasDisplayableImage && src ? (
